@@ -1,0 +1,33 @@
+# Shared subobjects, lookup, access and conversions
+ok	struct A{};struct B:virtual A{};B b;
+ok	struct A{int x;};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};D d;int x=d.x;
+ok	struct A{int x;};struct B:virtual public A{};struct C:public virtual A{};struct D:B,C{};D d;A* a=&d;
+ok	struct A{};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};void f(A&);void g(D& d){f(d);}
+LGT-000D0006	struct A{};struct B:virtual A{};struct C:A{};struct D:B,C{};D d;A* p=&d;
+LGT-00030006	struct A{int x;};struct B:virtual A{};struct C:A{};struct D:B,C{};D d;int x=d.x;
+ok	struct A{int x;};struct B:virtual A{int x;};struct C:virtual A{};struct D:B,C{};D d;int y=d.x;
+LGT-00030006	struct A{int x;};struct B:virtual A{int x;};struct C:virtual A{int x;};struct D:B,C{};D d;int y=d.x;
+ok	struct A{int x;};struct B:private virtual A{};struct C:virtual A{};struct D:B,C{};D d;int y=d.x;
+LGT-000D0007	struct A{int x;};struct B:private virtual A{};struct C:private virtual A{};struct D:B,C{};D d;int y=d.x;
+# Final overriders and abstract classes
+LGT-000D000C	struct A{virtual int f();};struct B:virtual A{int f()override;};struct C:virtual A{int f()override;};struct D:B,C{};
+ok	struct A{virtual int f();};struct B:virtual A{int f()override;};struct C:virtual A{int f()override;};struct D:B,C{int f()override;};D d;
+ok	struct A{virtual int f()=0;};struct B:virtual A{int f()override;};struct C:virtual A{};struct D:B,C{};D d;int x=d.f();
+LGT-000C000E	struct A{virtual int f()=0;};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};D d;
+ok	struct A{virtual int f()=0;};struct B:virtual A{};struct C:virtual A{};struct D:B,C{int f()override;};D d;
+# Nested virtual bases
+ok	struct A{int x;};struct V:A{};struct B:virtual V{};struct C:virtual V{};struct D:B,C{};D d;A* p=&d;int y=d.x;
+ok	struct A{int x;};struct V:virtual A{};struct B:virtual V{};struct C:virtual V{};struct D:B,C{};D d;int y=d.x;
+# Initialization by the most-derived class
+ok	struct A{A(int);};struct B:virtual A{B():A(1){}};struct C:virtual A{C():A(2){}};struct D:B,C{D():A(3){}};D d;
+LGT-00070001	struct A{A(int);};struct B:virtual A{B():A(1){}};struct D:B{};D d;
+LGT-00070001	struct A{A(int);};struct B:virtual A{B():A(1){}};struct D:B{D(){}};D d;
+LGT-00080008	struct A{A(int);};struct B:virtual A{B():A(1){}};struct D:B{D():A(3),A(4){}};
+ok	struct A{A(int);};struct B:virtual A{virtual void f()=0;B(){}};struct D:B{D():A(3){}void f()override{}};D d;
+LGT-00080003	struct A{int x;};struct B:virtual A{};B b{1};
+# Destructors, final functions and mixed diamonds
+ok	struct A{virtual ~A()=default;};struct B:virtual A{};struct C:virtual A{};struct D:B,C{~D()override=default;};D d;
+LGT-000D0009	struct A{virtual int f()final;};struct B:virtual A{};struct C:virtual A{};struct D:B,C{int f();};
+LGT-000C000E	struct A{virtual int f()=0;};struct B:virtual A{int f()override;};struct C:A{};struct D:B,C{};D d;
+LGT-000D000C	struct A{virtual int f();};struct B:virtual A{int f();};struct C:B{};struct D:B{};struct E:C,D{};
+ok	struct A{virtual int f();};struct B:virtual A{int f();};struct C:virtual B{};struct D:virtual B{};struct E:C,D{};

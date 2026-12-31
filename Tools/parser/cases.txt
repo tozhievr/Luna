@@ -1,0 +1,56 @@
+9translation-unit|
+9translation-unit|// trailing comment
+9translation-unit|export module sample; import other; export int answer();
+9translation-unit|module; int x; export module M; module :private; int y;
+9translation-unit|module;
+9translation-unit|int a; module B;
+9translation-unit|namespace N { struct X { int v; }; }
+9translation-unit|template<class T> concept Add = requires(T x) { x + x; };
+9translation-unit|template<class T> struct X { auto f() { return []<class U>(U u){return u;}; } };
+9translation-unit|int f() try { return 1; } catch(...) { return 0; }
+9translation-unit|int f(){for (auto [k,v] : m) { if (k) continue; } return 0;}
+9translation-unit|int x
+9translation-unit|int x = ;
+9translation-unit|int f( { return 1; }
+9translation-unit|int x; /* broken
+9translation-unit|i\
+9declaration|A<B<C>> v;
+9declaration|using X = A<B<C<D>>>;
+9declaration|void (*callback)(int);
+9declaration|template <class T> auto f(T t) -> decltype(t);
+9declaration|auto [x, y] = pair;
+9declaration|static_assert(1 < 2);
+9declaration|X x(Y());
+9declaration|int π = 1;
+9declaration|int 42;
+9expression|a + b * c
+9expression|x >> y
+9expression|a < b >> 2
+9expression|f<int>(1, 2)
+9expression|[](int a) { return a; }
+9expression|a ? b : c
+9expression|x.*member
+9expression|f(1,)
+9expression|a +
+9expression|((1]
+9expression|[: meta :]
+9expression|^^int
+9expression|__builtin_bit_cast(double, v)
+9expression|t"x={x}"
+xexpression|t"x={x}"
+xexpression|a => b
+xexpression|a `plus` b
+xexpression|match(x){case _ => 1;}
+9statement|break outer;
+6statement|break outer;
+9statement|if (a) if (b) f(); else g();
+9statement|T(x);
+9statement|return;
+6expression|0o17
+9expression|0o17
+6expression|0b1010
+9type-id|int const*
+9type-id|void (*)(int)
+9type-id|X<Y<Z>>
+9balanced-token|{ [ (a+b) ] }
+9balanced-token|{ [ ) }

@@ -1,0 +1,83 @@
+# Primary templates, member substitution and identity
+ok	template<class T>struct Box{T value;};Box<int> b{1};int x=b.value;
+ok	template<typename T>struct Box{T value;};Box<bool> b{true};auto x=b.value;
+ok	template<class T>struct Box{T value;};Box<int> a;Box<int> b=a;
+LGT-00060001	template<class T>struct Box{T value;};Box<int> a;Box<bool> b=a;
+ok	template<class T>struct Box{T value;};using I=int;Box<I> a;Box<int> b=a;
+LGT-00060003	template<class T>struct Box{T value;};Box<int> a{1.5};
+LGT-00030004	template<class T>struct Box{T value;};Box<int> a;int x=a.bad;
+ok	template<class T>struct Box{T value;T get()const{return value;}};Box<int> a{2};int x=a.get();
+ok	template<class T>struct Box{T value;Box(T v):value(v){}T get()const{return value;}};Box<int> a{2};int x=a.get();
+ok	template<class T>struct Box{T value;T get(){return value.bad;}};Box<int> a;
+LGT-00090008	template<class T>struct Box{T value;T get(){return value.bad;}};Box<int> a;int x=a.get();
+ok	template<class T>struct Box{T value;T get(){return value;}};Box<int> a;Box<bool> b;auto x=a.get();auto y=b.get();
+ok	template<class T>struct Box{T value;};Box<int*> b;int* p=b.value;
+LGT-0006000A	template<class T>struct Box{T value;};Box<const int> b{1};void f(){b.value=2;}
+# Arguments, arity and defaults
+LGT-000F0006	template<class T>struct Box{T value;};Box<int,bool> b;
+LGT-000F0006	template<class T>struct Box{T value;};Box<> b;
+LGT-000F0005	template<class T>struct Box{T value;};Box<1> b;
+LGT-000C0001	template<class T>struct Box{T value;};Box<void> b;
+ok	template<typename T,typename U>struct Pair{T a;U b;};Pair<int,bool> p{1,true};auto x=p.b;
+ok	template<class T,class U>struct Pair{T a;U b;};Pair<int,bool> p{1,true};auto x=p.b;
+LGT-000F0006	template<class T,class U>struct Pair{T a;U b;};Pair<int> p;
+ok	template<class T=int>struct Box{T value;};Box<> b{1};Box<int> c=b;
+ok	template<class T,class U=T>struct Pair{T a;U b;};Pair<int> p{1,2};
+# Nested, local and recursive uses
+ok	template<class T>struct Box{T value;};Box<Box<int>> b{{2}};int n=b.value.value;
+ok	template<class T>struct Box{T value;};Box<Box<int> > b{{2}};int n=b.value.value;
+ok	template<class T>struct Box{T value;};using B=Box<int>;B b{1};int n=b.value;
+ok	template<class T>struct Box{T value;};int f(const Box<int>& b){return b.value;}
+ok	template<class T>struct Box{T value;};int f(){Box<int> b{1};return b.value;}
+ok	template<class T>struct Box{T value;};struct D:Box<int>{int f(){return value;}};D d;
+ok	template<class T>struct Box{T value;};struct D{Box<int> b;};D d{{1}};
+ok	template<class T>struct Node{T value;Node* next;};Node<int> n;Node<int>* p=n.next;
+ok	template<class T>struct Node{T value;Node<T>* next;};Node<int> n;Node<int>* p=n.next;
+ok	template<class T>struct Box{T value;};template<class T>struct Holder{Box<T> b;};Holder<int> h{{3}};int x=h.b.value;
+LGT-000C000C	template<class T>class Box{T value;};Box<int> b;int x=b.value;
+ok	template<class T>struct Box{T value;};Box<int> f(){return Box<int>{1};}
+ok	template<class T>struct Box{T value;};int f(Box<int>);bool f(Box<bool>);Box<bool> b;auto x=f(b);
+ok	template<class T>struct Box{T value;};struct S{int x;};Box<S> b{{3}};int x=b.value.x;
+ok	template<class T>struct Box{T value;};Box<int> a;Box<int> b;void f(){b=a;}
+LGT-00090002	template<class T>struct Box{T value;};Box<int> a;Box<bool> b;void f(){b=a;}
+ok	template<class T>struct Box{T value;};Box<int> b;int x=b.value;
+# Explicit specializations and namespace lookup
+ok	template<typename T>struct Box{T value;};template<>struct Box<int>{bool other;};Box<int> a;bool x=a.other;
+ok	template<class T>struct Box{T value;};template<>struct Box<int>{bool other;};Box<bool> a;bool x=a.value;
+LGT-00030004	template<class T>struct Box{T value;};template<>struct Box<int>{bool other;};Box<int> a;int x=a.value;
+LGT-000F000D	template<class T>struct Box{T value;};Box<int> b;template<>struct Box<int>{bool other;};
+LGT-00040001	template<class T>struct Box{T value;};template<>struct Box<int>{};template<>struct Box<int>{};
+ok	namespace N{template<class T>struct Box{T value;};}N::Box<int> a{1};int x=a.value;
+ok	template<class T>struct Box{T value;};Box<int> a;Box< int > b=a;
+LGT-00060001	template<class T>struct Box{T value;};Box<int> a;Box<const int> b=a;
+ok	template<class T>struct Box{T value;T get(){return value;}};Box<int> a{1};Box<bool> b{true};bool x=b.get();
+ok	template<class T>struct Box{T& value;};int i;Box<int> b{i};int x=b.value;
+# References, overloads and dependent bases
+LGT-000C000F	template<class T>struct Box{T value;};Box<int&> b;
+ok	template<typename T>struct Box{T value;};Box<int>* p;int f(){return p->value;}
+ok	template<class T>struct Box{T value;void set(T v){value=v;}};void f(Box<int>& b){b.set(1);}
+LGT-00070001	template<class T>struct Box{T value;};Box<int> a;Box<bool> b;void f(Box<int>);void g(){f(b);}
+ok	template<class T>struct Box{T value;};struct D:Box<int>{};D d;Box<int>* p=&d;
+ok	template<class T>struct Box{T value;};template<class U>struct D:Box<U>{};D<int> d;int v=d.value;
+ok	template<class T>struct Box{T value;};template<class U>struct D:Box<U>{};D<int> d;D<bool> b;bool v=b.value;
+ok	template<class T>struct Box{T value;};template<class T>struct Item{T first;Box<T> second;};Item<int> a{1,{2}};Item<bool> b{true,{false}};
+ok	template<class T>struct Box{T value;};Box<int> a;Box<double> b;Box<bool> c;
+ok	template<class T>struct Box{T value;};Box<int> a;int x=a.value;
+# Partial specializations and ordering
+ok	template<class T>struct Box{T value;};template<class T>struct Box<T*>{T pointed;};Box<int*> p;int n=p.pointed;
+ok	template<class T>struct Box{T value;};template<class T>struct Box<T*>{T pointed;};Box<int> p;int n=p.value;
+LGT-00030004	template<class T>struct Box{T value;};template<class T>struct Box<T*>{T pointed;};Box<int*> p;int n=p.value;
+ok	template<class T>struct Box{};template<class T>struct Box<T*>{T one;};template<class T>struct Box<T**>{T two;};Box<int**> b;int x=b.two;
+ok	template<class T>struct Box{};template<class T>struct Box<T*>{T one;};template<>struct Box<int*>{int two;};Box<int*> b;int x=b.two;
+ok	template<class T>struct Box{};template<class T>struct Box<const T>{T value;};Box<const int> p;int n=p.value;
+ok	template<class T>struct Box{};template<class T>struct Box<const T*>{T value;};Box<const int*> p;int n=p.value;
+ok	template<class T>struct Box{};template<class T>struct Box<T&>{T value;};Box<int&> p;int n=p.value;
+ok	template<class T,class U>struct Pair{};template<class T>struct Pair<T,T>{T same;};Pair<int,int> p;int n=p.same;
+LGT-00030004	template<class T,class U>struct Pair{};template<class T>struct Pair<T,T>{T same;};Pair<int,bool> p;int n=p.same;
+ok	template<class T,class U>struct Pair{};template<class T>struct Pair<int,T>{T b;};Pair<int,bool> p;auto x=p.b;
+LGT-000F000E	template<class T,class U>struct Pair{};template<class T>struct Pair<int,T>{T b;};template<class U>struct Pair<U,bool>{U a;};Pair<int,bool> p;
+ok	template<class T,class U>struct Pair{};template<class T,class U>struct Pair<U*,T*>{U first;T second;};Pair<int*,bool*> p;int n=p.first;
+LGT-000F000F	template<class T>struct Box{};template<class T>struct Box<T>{};
+LGT-00040001	template<class T>struct Box{};template<class T>struct Box<T*>{};template<class U>struct Box<U*>{};
+LGT-00030001	template<class T>struct Box{};template<class T>struct Box<T*>{T get(){return bad;}};Box<int*> p;
+ok	template<typename T>struct Box{T v;};template<typename U>struct Box<U*>{U v;};Box<int*> p{1};

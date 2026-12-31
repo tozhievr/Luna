@@ -1,0 +1,27 @@
+# Declaration constraints, nondependent names and atomic types
+LGT-00100002	template<class T>concept C=true;template<C T>concept D=true;
+LGT-00100006	template<class T>concept C=1;
+LGT-00100006	template<class T>concept C=false && 1;
+LGT-00030001	template<class T>concept C=true || unknown;
+LGT-00030001	template<class T>concept C=missing;
+LGT-00100006	template<int N>concept C=N;
+
+# Dependent requirements and constant expressions
+ok	template<bool N>concept C=N;static_assert(C<true>);
+ok	template<class T>concept C=requires(T t){t.a;};static_assert(!C<int>);
+LGT-00100006	template<class T>concept C=nullptr;
+LGT-00100002	template<class T>concept C=true;template<class T>requires C<T> concept D=true;
+ok	template<class T>concept C=(!1);
+LGT-00100006	template<class T>concept C=(1);
+ok	template<class T>concept C=true && (false || true);
+ok	template<class T>concept C=true;template<class U>concept D=C<U>;static_assert(D<int>);
+ok	template<int N>concept C=N>0;static_assert(C<2>);
+
+# Type parameters and contextual conversion under negation
+LGT-00100005	template<class T>concept C=T;
+LGT-00100006	template<char N>concept C=N;
+ok	template<class T>concept C=(!1);static_assert(!C<int>);
+ok	template<int N>concept C=!N;static_assert(C<0>);static_assert(!C<1>);
+ok	template<class T>concept C=true;template<class U>concept D=!C<U>;static_assert(!D<int>);
+ok	template<class T>concept C=!requires(T t){t.x;};static_assert(C<int>);
+LGT-00040016	template<class T>concept C=(!0);static_assert(!C<int>);

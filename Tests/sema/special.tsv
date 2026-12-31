@@ -1,0 +1,192 @@
+# Expected diagnostic or ok, then the complete translation unit.
+
+# Overloaded and explicit constructors
+ok	struct P{P();};P p;
+ok	struct P{P(int);};P p{1};
+LGT-00070001	struct P{P(int);};P p;
+ok	struct P{P()=default;};P p;
+LGT-0007000B	struct P{P()=delete;};P p;
+LGT-0007000B	struct P{P(int)=delete;};P p{1};
+ok	struct P{P(int);P(bool)=delete;};P p{1};
+LGT-0007000B	struct P{P(int);P(bool)=delete;};P p{true};
+LGT-00070001	struct P{explicit P(int);};P p=1;
+ok	struct P{explicit P(int);};P p{1};
+ok	struct P{P(int);};P p=1;
+
+# Copy and move construction
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};P p;P q=p;
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};P p;P q{p};
+ok	struct P{P()=default;P(const P&)=default;};P p;P q=p;
+LGT-000C000F	struct P{P()=default;P(P&&)=default;};P p;P q=p;
+ok	struct P{P()=default;P(P&&)=default;};P p;P q=static_cast<P&&>(p);
+LGT-0007000B	struct P{P()=default;P(P&&)=delete;};P p;P q=static_cast<P&&>(p);
+
+# Destruction and virtual dispatch
+ok	struct P{~P(){}};
+ok	struct P{~P();};P p;
+ok	struct P{~P()=default;};P p;
+LGT-000C000F	struct P{~P()=delete;};P p;
+ok	struct P{~P()=delete;};P* p;
+LGT-000C000C	class P{~P();};P p;
+ok	struct P{virtual ~P()=default;};struct Q:P{~Q()override=default;};Q q;
+ok	struct P{virtual ~P(){} };struct Q:P{~Q()override{}};
+LGT-000D0008	struct P{~P()=default;};struct Q:P{~Q()override{}};
+LGT-000D0009	struct P{virtual ~P()final=default;};struct Q:P{};
+LGT-000C000E	struct P{virtual ~P()=0;};P p;
+ok	struct P{virtual ~P()=0;};struct Q:P{};Q q;
+ok	struct P{virtual ~P()=0;};P::~P(){}struct Q:P{};Q q;
+
+# Invalid declarations and deleted overloads
+LGT-000C0006	struct P{~P(int);};
+LGT-000C0004	struct P{~P()const;};
+LGT-000C0003	struct P{P(P);};
+LGT-000C0003	struct P{virtual P();};
+LGT-000C0003	struct P{P()const;};
+LGT-000B000B	struct P{P(int)=default;};
+LGT-000B000B	struct P{void f()=default;};
+LGT-0007000B	struct P{void f()=delete;};void g(P& p){p.f();}
+ok	struct P{void f()=delete;void f(int);};void g(P& p){p.f(1);}
+LGT-0007000B	int f(int)=delete;int a=f(1);
+ok	int f(int)=delete;int f(bool);int a=f(true);
+LGT-000B000C	int f(int);int f(int)=delete;
+
+# Assignment
+LGT-0007000B	struct P{P& operator=(const P&)=delete;};void f(P&a,P&b){a=b;}
+ok	struct P{P& operator=(const P&)=default;};void f(P&a,P&b){a=b;}
+ok	struct P{P& operator=(const P& p){return *this;}};void f(P&a,P&b){a=b;}
+LGT-000C000F	struct P{int& x;};void f(P&a,P&b){a=b;}
+LGT-000C000F	struct P{const int x;};void f(P&a,P&b){a=b;}
+
+# Definitions outside the class
+ok	struct P{P();};P::P(){}P p;
+ok	struct P{P(int);int x;};P::P(int a):x(a){}P p{3};
+ok	struct P{~P();};P::~P(){}P p;
+ok	struct P{P();~P();};P::P()=default;P::~P()=default;P p;
+ok	struct P{int x;~P(){x=0;}};P p;
+ok	struct P{virtual ~P()noexcept=default;};struct D:P{~D()noexcept override=default;};
+
+# Base and member subobjects
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};struct Q{P p;};Q a;Q b=a;
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};struct Q:P{};Q a;Q b=a;
+LGT-000C000F	struct P{~P()=delete;};struct Q{P p;};Q q;
+ok	struct P{protected:~P()=default;};struct D:P{};D d;
+LGT-0007000B	struct P{P()=delete;};struct D:P{};D d;
+LGT-0007000B	struct P{P()=delete;};struct D:P{D()=default;};D d;
+LGT-0007000B	struct P{P()=delete;};struct Q{P p;};Q q;
+LGT-000C000F	struct P{~P()=delete;};P a[3];
+LGT-0007000B	struct P{P()=delete;};P a[3];
+LGT-000C000F	struct P{int& x;};P p;
+ok	struct P{int& x;P(int& a):x(a){}};int i;P p{i};
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};void f(P);void g(P& p){f(p);}
+
+# Delegating constructors
+ok	struct P{P(int);P():P(1){}};P p;
+LGT-000C0008	struct P{P():P(){}};
+LGT-000C0008	struct P{P():P(1){}P(int):P(){}};
+LGT-000C0007	struct P{int x;P(int);P():P(1),x(0){}};
+LGT-0007000B	struct P{P(int)=delete;P():P(1){}};
+ok	struct P{int x;P(int a):x(a){}P():P(42){}};P p;
+
+# Default construction and arrays
+ok	struct P{int x;P(int a):x(a){}};struct Q{P p;Q():p(1){}};Q q;
+LGT-0007000B	struct P{P()=delete;};struct Q{P p;Q(){}};Q q;
+LGT-0007000B	struct P{P()=delete;};struct Q{P p;Q()=default;};Q q;
+ok	struct P{P()=delete;};struct Q{P p;Q()=default;};Q* p;
+ok	struct P{P(int);};struct Q:P{Q():P(1){}};Q q;
+LGT-00080001	struct P{int& x;P(){}};
+LGT-000C000F	struct P{int& x;P()=default;};P p;
+LGT-000C000F	struct P{const int x;P()=default;};P p;
+ok	struct P{const int x=0;P()=default;};P p;
+ok	struct P{P()=delete;P(int);};struct Q:P{Q(int n):P(n){}};Q q{3};
+ok	struct P{P()=delete;P(int);};struct Q{P p;Q(int n):p(n){}};Q q{3};
+LGT-000C000F	struct P{~P()=delete;};struct Q:P{};Q q;
+ok	struct P{P()=delete;};P* ptr;
+ok	struct P{P()=delete;};P& ref(P& p){return p;}
+LGT-0007000B	struct P{P()=delete;};P p{};
+
+# Copying and passing objects
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};P p;auto x=p;
+ok	struct P{P()=default;P(const P&)=delete;};P p;const P& x=p;
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};P p;P x(p);
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};P p;P x{p};
+ok	struct P{P(const P&)=delete;};void f(const P&);void g(P& p){f(p);}
+LGT-0007000B	struct P{P(const P&)=delete;};P g(P& p){return p;}
+LGT-0007000B	struct P{P(const P&)=delete;};struct Q{P p;};void f(Q);void g(Q& q){f(q);}
+LGT-0007000B	struct P{P(P&&)=delete;};void f(P);void g(P& p){f(static_cast<P&&>(p));}
+
+# Assignment through subobjects
+LGT-0007000B	struct P{P& operator=(P&&)=delete;};void f(P&a,P&b){a=static_cast<P&&>(b);}
+LGT-000C000F	struct P{P& operator=(P&&)=default;};void f(P&a,P&b){a=b;}
+LGT-0007000B	struct P{P& operator=(const P&)=delete;};struct Q{P p;};void f(Q&a,Q&b){a=b;}
+LGT-0007000B	struct P{P& operator=(const P&)=delete;};struct Q:P{};void f(Q&a,Q&b){a=b;}
+LGT-0007000B	struct P{P& operator=(const P&)=delete;};struct Q:P{Q& operator=(const Q&)=default;};void f(Q&a,Q&b){a=b;}
+LGT-0007000B	struct P{P& operator=(int)=delete;};void f(P&p){p=1;}
+ok	struct P{P& operator=(int);};void f(P&p){p=1;}
+LGT-000B000B	struct P{P& operator=(int)=default;};
+LGT-0007000B	struct P{P& operator=(const P&)=delete;};P& f(P&a,P&b){return a=b;}
+
+# Virtual and repeated declarations
+ok	struct P{virtual ~P()=default;};struct Q:P{};struct R:Q{~R()override=default;};
+LGT-000D0009	struct P{virtual ~P()=default;};struct Q:P{~Q()final=default;};struct R:Q{};
+LGT-000B000C	struct P{virtual ~P()=default;};struct Q:P{~Q()override=delete;};
+LGT-000B000C	struct P{virtual void f()=delete;};struct Q:P{void f()override{}};
+LGT-000B000C	struct P{virtual void f(){};};struct Q:P{void f()override=delete;};
+LGT-000B000C	struct P{P();P()=delete;};
+LGT-000C0002	struct P{P();P();};
+LGT-000C0002	struct P{~P();~P();};
+LGT-00040001	struct P{P()=default;P()=default;};
+LGT-00040001	struct P{void f()=delete;};void P::f(){}
+LGT-00040001	struct P{P()=delete;};P::P(){}
+LGT-00030004	struct P{P(int);};P::P(bool){}
+
+# Explicit destruction and temporary objects
+ok	struct P{P()=default;};void f(P& p){p.~P();}
+LGT-000C000C	struct P{private:~P();};void f(P& p){p.~P();}
+LGT-0007000B	struct P{~P()=delete;};void f(P& p){p.~P();}
+ok	struct P{P(int);};P make(){return P(1);}
+LGT-0007000B	struct P{P()=delete;};P make(){return P();}
+LGT-0007000B	struct P{P()=delete;};P make(){return P{};}
+
+# Virtual functions, deletion reasons and explicit conversions
+ok	struct P{virtual P* clone()const=0;};struct D:P{D* clone()const override;};D d;
+ok	struct P{virtual P f();};
+ok	struct P{virtual ~P()=delete;};struct D:P{~D()override=delete;};
+construct with int	struct P{P()=delete("construct with int");};P p;
+supply a bool	int f(int)=delete("supply a bool");int x=f(1);
+ok	struct P{P(int);explicit P(bool);};P p=true;
+LGT-00080003	struct P{explicit P(int);};P p={1};
+ok	struct P{P()=default;P(const P&)=default;};P p;P q{p};
+
+# Move-eligible results and parentheses
+ok	struct P{P()=default;P(P&&)=default;};P pass(P p){return p;}
+ok	struct P{P()=default;P(P&&)=default;};P pass(){P p;return p;}
+LGT-000C000F	struct P{P()=default;P(P&&)=default;};P pass(P& p){return p;}
+ok	struct P{P()=default;P(const P&)=delete;};P f(){return P{};}
+LGT-0007000B	struct P{P(int);P(bool)=delete;};P f(){return P(true);}
+ok	struct P{int x;};P f(){return P(1);}
+ok	struct P{int x;};P p(1);
+ok	struct P{P(int);};P p(1);
+LGT-0007000B	struct P{P(int)=delete;};P p(1);
+LGT-000C000F	struct P{P(int);~P()=delete;};void g(){P(1);}
+ok	struct P{P();P(int);~P();};P::P():P(1){}P::P(int a){}P::~P(){}
+
+# Omitted initializers
+LGT-0008000F	struct A{int& r;};A a{};
+ok	struct A{int& r;};int x;A a{x};
+LGT-000C000F	struct A{int& r;};struct B{A a;};B b;
+LGT-000C000F	struct A{int& r;};struct B{A a;};B b{};
+LGT-0007000B	struct A{A()=delete;};struct B{A a;};B b{};
+LGT-0007000B	struct A{A()=delete;};struct B{A a;B()=default;};B b{};
+LGT-0007000B	struct A{A()=delete;};struct B{A a;};B b[2];
+LGT-0007000B	struct A{A()=delete;};A a[2]{};
+ok	struct A{A(int);};A a[2]{{1},{2}};
+LGT-0007000B	struct A{A()=delete;A(int);};A a[2]{{1}};
+
+# Defaulted functions and access control
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};struct D:P{D()=default;D(const D&)=default;};D d;D x=d;
+ok	struct P{P()=default;P(const P&)=delete;};struct D:P{D()=default;D(const D&)=default;};D* d;
+LGT-0007000B	struct P{P()=default;P(const P&)=delete;};void g(P p){P x=p;}
+LGT-000C000C	struct P{P()=default;private:P(const P&);};P p;P x=p;
+ok	struct P{~P()=delete;};struct D:P{};D* d;
+ok	struct P{P(int);};struct D:P{D(int a):P(a){} };D d{1};
+ok	struct A{int x;A(int n):x(n){}};struct B{A a;B(int x):a(x){}};B b{3};

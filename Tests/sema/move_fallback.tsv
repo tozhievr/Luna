@@ -1,0 +1,25 @@
+# Defaulted or implicit moves, nested objects and deleted operations
+ok	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a;};B a;B b=static_cast<B&&>(a);
+ok	struct A{A();A(const A&);A(A&&)=delete;};struct B:A{};B a;B b=static_cast<B&&>(a);
+ok	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a[2];};B a;B b=static_cast<B&&>(a);
+ok	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a;B();B(const B&)=default;B(B&&)=default;};B a;B b=static_cast<B&&>(a);
+LGT-000C000F	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a;B();B(B&&)=default;};B a;B b=static_cast<B&&>(a);
+LGT-0007000B	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a;B();B(const B&)=default;B(B&&)=delete;};B a;B b=static_cast<B&&>(a);
+LGT-0007000B	struct A{A();A(const A&)=delete;A(A&&)=delete;};struct B{A a;};B a;B b=static_cast<B&&>(a);
+ok	struct A{A();A(const A&);private:A(A&&);};struct B{A a;};B a;B b=static_cast<B&&>(a);
+ok	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a;};struct C{B b;};C c;C d=static_cast<C&&>(c);
+ok	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a;};B f(B b){return b;}
+ok	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a;};void f(B);void g(B b){f(static_cast<B&&>(b));}
+
+# Move assignment and by-value copy assignment
+ok	struct A{A& operator=(const A&);A& operator=(A&&)=delete;};struct B{A a;};void f(B&a,B&b){a=static_cast<B&&>(b);}
+ok	struct A{A& operator=(const A&);A& operator=(A&&)=delete;};struct B{A a;B& operator=(const B&)=default;B& operator=(B&&)=default;};void f(B&a,B&b){a=static_cast<B&&>(b);}
+LGT-0007000B	struct A{A& operator=(const A&);A& operator=(A&&)=delete;};struct B{A a;B& operator=(const B&)=default;B& operator=(B&&)=delete;};void f(B&a,B&b){a=static_cast<B&&>(b);}
+LGT-0007000B	struct A{A& operator=(const A&)=delete;A& operator=(A&&)=delete;};struct B{A a;};void f(B&a,B&b){a=static_cast<B&&>(b);}
+LGT-0007000B	struct A{A& operator=(A)=delete;};void f(A&a,A&b){a=b;}
+ok	struct A{A& operator=(A);};void f(A&a,A&b){a=b;}
+LGT-000C000F	struct A{A& operator=(A);A();A(A&&);};A a;A b=a;
+
+# Suppression by user-declared special members
+ok	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a;~B();};B a;B b=static_cast<B&&>(a);
+ok	struct A{A();A(const A&);A(A&&)=delete;};struct B{A a;B& operator=(B);};B a;B b=static_cast<B&&>(a);

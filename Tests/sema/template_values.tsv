@@ -1,0 +1,78 @@
+# Array bounds, canonical arguments and defaults
+ok	template<int N>struct Buffer{int data[N];};Buffer<3> b;int i=b.data[2];
+LGT-00050007	template<int N>struct Buffer{int data[N];};Buffer<0> b;
+LGT-00050007	template<int N>struct Buffer{int data[N];};Buffer<-1> b;
+ok	template<int N>struct Buffer{int data[N];};Buffer<1+2> b;Buffer<3> c=b;
+LGT-00060001	template<int N>struct Buffer{int data[N];};Buffer<1+2> b;Buffer<4> c=b;
+ok	template<class T,int N>struct Buffer{T data[N];};Buffer<bool,2> b;auto v=b.data[0];
+ok	template<int N,class T>struct Buffer{T data[N];};Buffer<2,bool> b;auto v=b.data[0];
+ok	template<class T,int N=4>struct Buffer{T data[N];};Buffer<int> b;Buffer<int,4> c=b;
+ok	template<int N=3>struct Buffer{int data[N];};Buffer<> b;Buffer<3> c=b;
+ok	template<int N>struct Value{int get()const{return N;}};Value<3> a;int x=a.get();
+ok	template<int N>struct Value{int get()const{return N+1;}};Value<3> a;Value<4> b;int x=a.get()+b.get();
+ok	template<int N>struct Value{int x=N;};Value<3> a;int x=a.x;
+ok	template<int N>struct Value{};constexpr int n=2;Value<n+1> a;Value<3> b=a;
+ok	template<int N>struct Value{};constexpr int n=2;Value<n> a;Value<2> b=a;
+
+# Non-constant arguments, kind and arity
+LGT-000F0019	template<int N>struct Value{};int n=2;Value<n> a;
+LGT-000F0019	template<int N>struct Value{};Value<1/0> a;
+LGT-000F0005	template<int N>struct Value{};Value<int> a;
+LGT-000F0005	template<class T>struct Value{};Value<3> a;
+LGT-000F0006	template<int N>struct Value{};Value<> a;
+LGT-000F0006	template<int N>struct Value{};Value<1,2> a;
+
+# Boolean values, deduction and representability
+ok	template<bool B>struct Flag{bool test()const{return B;}};Flag<true> a;bool x=a.test();
+ok	template<bool B>struct Flag{};Flag<true> a;Flag<1> b=a;
+ok	template<bool B>struct Flag{};Flag<false> a;Flag<0> b=a;
+LGT-000F0019	template<bool B>struct Flag{};Flag<2> a;
+ok	template<bool B>struct Flag{};Flag<(2>1)> a;Flag<true> b=a;
+LGT-00060001	template<bool B>struct Flag{};Flag<true> a;Flag<false> b=a;
+LGT-00060001	template<auto N>struct Value{};Value<1> x;Value<true> y=x;
+LGT-00060001	template<auto N>struct Value{};Value<1> x;Value<1u> y=x;
+ok	template<auto N>struct Value{};Value<1> x;Value<2-1> y=x;
+LGT-000F0019	template<unsigned N>struct Value{};Value<-1> a;
+ok	template<unsigned N>struct Value{};Value<1> x;Value<1u> y=x;
+LGT-000F0019	template<unsigned char N>struct Value{};Value<256> a;
+ok	template<unsigned char N>struct Value{};Value<255> a;
+
+# Dependent defaults and partial specializations
+ok	template<int A,int B=A+1>struct Pair{int data[B];};Pair<2> a;Pair<2,3> b=a;
+ok	template<class T,T N>struct Value{T get(){return N;}};Value<int,2> a;int v=a.get();
+ok	template<typename T,T N>struct Value{T get(){return N;}};Value<bool,true> a;bool v=a.get();
+ok	template<int N>struct Value{};template<>struct Value<0>{int zero;};Value<0> a;int v=a.zero;
+ok	template<class T,int N>struct Array{T data[N];};template<class T>struct Array<T,0>{int none;};Array<int,0> a;int n=a.none;
+ok	template<class T,int N>struct Array{T data[N];};template<int N>struct Array<int,N>{int size(){return N;}};Array<int,3> a;int n=a.size();
+
+# Nested templates, aliases, overloads and scoped enumeration
+ok	template<int N>struct Inner{int data[N];};template<int N>struct Outer{Inner<N> part;};Outer<3> a;int n=a.part.data[1];
+ok	template<int N>struct Inner{int data[N];};template<int N>struct Outer{Inner<N+1> part;};Outer<3> a;int n=a.part.data[1];
+ok	template<int N>struct Value{};using V=Value<3>;V a;Value<1+2> b=a;
+ok	template<class T,int N>struct Buffer{T data[N];};int f(const Buffer<int,3>& b){return b.data[1];}
+ok	template<int N>struct Value{};int f(Value<1>);bool f(Value<2>);Value<2> v;auto x=f(v);
+ok	template<int N>struct Value{};Value<true> v;Value<1> u=v;
+LGT-000F0019	template<int N>struct Value{};Value<3.5> a;
+ok	enum class Color{Red,Green};template<Color C>struct Value{Color get(){return C;}};Value<Color::Red> a;auto n=a.get();
+
+# Integer folding and invalid shifts
+ok	template<int N>struct Value{};Value<(1<<2)> a;Value<4> b=a;
+LGT-000F0019	template<int N>struct V{};V<(1<<32)> a;
+LGT-000F0019	template<int N>struct V{};V<(1<<-1)> a;
+ok	template<int N>struct V{};V<(12>>2)> a;V<3> b=a;
+ok	template<int N>struct V{};V<(7&3)> a;V<3> b=a;
+ok	template<int N>struct V{};V<(4|2)> a;V<6> b=a;
+ok	template<int N>struct V{};V<(7^1)> a;V<6> b=a;
+ok	template<int N>struct V{};V<(false?1/0:3)> a;V<3> b=a;
+
+# Dependent parameters, conversions and specialization identity
+LGT-00060001	template<auto V>struct A{};A<1+2> a;A<3u> b=a;
+ok	template<int N,int M=N+2>struct V{int a[M];};V<1> a;V<1,3> b=a;
+ok	template<bool B>struct Flag{};constexpr bool b=true;Flag<b> a;Flag<true> c=a;
+ok	template<class T,T N>struct V{T x=N;};V<int,3> v;int x=v.x;
+ok	template<int N>struct V{};template<>struct V<2>{int x;};V<1+1> v;int x=v.x;
+ok	template<bool B>struct V{};template<>struct V<true>{int x;};V<1> v;int x=v.x;
+LGT-00030004	template<bool B>struct V{};template<>struct V<true>{int x;};V<false> v;int x=v.x;
+LGT-00040001	template<int N>struct V{};template<>struct V<2>{int x;};template<>struct V<1+1>{bool x;};
+ok	template<class T,int N>struct V{T a[N];};template<class T>struct V<T,0>{T z;};V<int,1-1> v;int x=v.z;
+LGT-00030004	template<class T,int N>struct V{T a[N];};template<class T>struct V<T,0>{T z;};V<int,1> v;int x=v.z;

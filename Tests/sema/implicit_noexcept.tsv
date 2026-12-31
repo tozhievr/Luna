@@ -1,0 +1,57 @@
+# Implicit construction of nested objects, bases and arrays
+ok	struct A{A();};struct B{A a;};static_assert(!noexcept(B{}));
+ok	struct A{A()noexcept;};struct B{A a;};static_assert(noexcept(B{}));
+ok	struct A{A();};struct B{A a;};static_assert(!noexcept(B()));
+ok	struct A{A();};struct B{A a[2];};static_assert(!noexcept(B()));
+ok	struct A{A();};struct B:A{};static_assert(!noexcept(B{}));
+ok	struct A{A();};struct B{A a;};struct C{B b;};static_assert(!noexcept(C{}));
+ok	struct A{A();};struct B{A a;};B f()noexcept;static_assert(noexcept(f()));
+
+# Default arguments and explicitly defaulted constructors
+ok	struct A{A(int=0);};struct B{A a;};static_assert(!noexcept(B{}));
+ok	struct A{A(int=0)noexcept;};struct B{A a;};static_assert(noexcept(B{}));
+ok	struct A{A(int=0);};struct B{B()=default;A a;};static_assert(!noexcept(B{}));
+ok	struct A{A(int=0)noexcept;};struct B{B()=default;A a;};static_assert(noexcept(B{}));
+LGT-00040016	int g();struct A{A(int=g())noexcept;};struct B{B()=default;A a;};static_assert(!noexcept(B{}));
+ok	int g()noexcept;struct A{A(int=g())noexcept;};struct B{A a;};static_assert(noexcept(B{}));
+
+# Calls in default member initializers
+ok	int g();struct B{int a=g();};static_assert(!noexcept(B{}));
+ok	int g()noexcept;struct B{int a=g();};static_assert(noexcept(B{}));
+ok	int g()noexcept;struct B{B()=default;int a=g();};static_assert(noexcept(B{}));
+ok	int g();struct B{B()=default;int a=g();};static_assert(!noexcept(B{}));
+
+# Negative assertions and explicit aggregate elements
+LGT-00040016	struct A{A();};struct B{A a;};static_assert(noexcept(B{}));
+LGT-00040016	struct A{A()noexcept;};struct B{A a;};static_assert(!noexcept(B{}));
+ok	struct A{A()noexcept;};struct B{A a[2];};static_assert(noexcept(B()));
+ok	int g();struct A{A(int=g())noexcept;};struct B{A a;};static_assert(!noexcept(B{}));
+ok	int g();struct A{A(int=g())noexcept;};struct B{A a;};static_assert(noexcept(B{A(1)}));
+
+# Virtual inheritance and initialization syntax
+ok	struct A{A();};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};static_assert(!noexcept(D()));
+ok	struct A{A()noexcept;};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};static_assert(noexcept(D()));
+ok	int g();struct A{A(int=g())noexcept;};struct B{A a;};static_assert(noexcept(B()));
+ok	int g();struct A{A(int=g())noexcept;};struct B{B()=default;A a{};};static_assert(!noexcept(B{}));
+ok	int g();struct A{A(int=g())noexcept;};struct B{B()=default;A a;};static_assert(noexcept(B{}));
+
+# Braced member initializers, narrowing and deleted constructors
+ok	int g()noexcept;struct B{int a{g()};};static_assert(noexcept(B{}));
+ok	int g();struct B{int a{g()};};static_assert(!noexcept(B{}));
+ok	struct B{int a{};};static_assert(noexcept(B{}));
+LGT-00080002	struct B{int a{1,2};};
+LGT-00060003	struct B{int a{1.25};};
+ok	struct A{A()noexcept;};struct B{A a{};};static_assert(noexcept(B{}));
+ok	struct A{A();};struct B{A a{};};static_assert(!noexcept(B{}));
+ok	struct A{A(int)noexcept;};struct B{A a{1};};static_assert(noexcept(B{}));
+ok	struct A{A(int);};struct B{A a{1};};static_assert(!noexcept(B{}));
+LGT-0007000B	struct A{A(int)=delete;};struct B{A a{1};};
+LGT-00040016	struct A{A(int)noexcept;};struct B{A a{1};};static_assert(!noexcept(B{}));
+
+# Disambiguation of empty member initializers and function bodies
+ok	struct B{int x;int y{};int z{};};B b;
+ok	struct B{void f(){};int x{};};B b;
+ok	struct B{int x{};void f(){};};B b;
+ok	struct A{virtual void f(){};};struct B:A{void f()override{};};
+ok	struct A{virtual void f()final{};};
+ok	struct B{int x{};int f()const{return x;}};B b;int n=b.f();

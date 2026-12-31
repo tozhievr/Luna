@@ -1,0 +1,43 @@
+# Independent branch states and merges
+warning[LGT-00170002]	int* f(bool b){int x;int* p=nullptr;if(b)p=&x;else p=&x;return p;}
+warning[LGT-00170002]	int* f(bool b){int x;int* p=nullptr;if(b)p=&x;else return nullptr;return p;}
+warning[LGT-00170002]	int* f(bool b){int x;int* p=nullptr;if(b)return nullptr;else p=&x;return p;}
+warning[LGT-00170002]	int* f(bool b){int x;int* p=nullptr;if(b){p=&x;return p;}return nullptr;}
+warning[LGT-00170002]	int* f(bool b){int x;int* p=&x;if(b){p=nullptr;return p;}return p;}
+ok	int* f(bool b){int x;int* p=nullptr;if(b){p=&x;}else return p;return nullptr;}
+ok	int* f(bool b){int x;int* p=nullptr;if(b)p=&x;return p;}
+ok	int* f(bool b){int x;int* p=&x;if(b)p=nullptr;else p=nullptr;return p;}
+warning[LGT-00170002]	int* f(){int x;int* p=nullptr;if(true)p=&x;return p;}
+ok	int* f(){int x;int* p=nullptr;if(false)p=&x;return p;}
+warning[LGT-00170002]	int* f(bool a,bool b){int x;int* p=nullptr;if(a){if(b)p=&x;else p=&x;}else p=&x;return p;}
+warning[LGT-00170002]	int* f(bool a,bool b){int x;int* p=nullptr;if(a){p=&x;if(b)p=nullptr;else return p;}return nullptr;}
+warning[LGT-00170002]	int* f(bool b){int x;int* p=nullptr;int*& r=p;if(b)r=&x;else p=&x;return p;}
+warning[LGT-00170002]	int* f(bool b){int x;int* p=nullptr;int* q=nullptr;if(b){p=&x;q=p;}else{q=&x;p=q;}return q;}
+ok	int* f(bool b){int x;int* p=nullptr;while(b){p=&x;}return p;}
+warning[LGT-00170002]	int* f(bool b){int x;int* p=nullptr;do{p=&x;}while(b);return p;}
+ok	int* f(bool b){int x;int* p=nullptr;b&&(p=&x);return p;}
+ok	int* f(bool b){int x;int* p=nullptr;b||(p=&x);return p;}
+warning[LGT-00170002]	int* f(bool b){int x;int* p=nullptr;b?(p=&x):(p=&x);return p;}
+ok	int* f(bool b){int x;int* p=nullptr;b?(p=&x):(p=nullptr);return p;}
+
+# Expired automatic storage
+warning[LGT-00170007]	int f(){int* p;{int x=0;p=&x;}return *p;}
+warning[LGT-00170007]	int f(){int* p;{int a[2];p=a;}return p[0];}
+warning[LGT-00170007]	struct A{int n;};int f(){A* p;{A a;p=&a;}return p->n;}
+warning[LGT-00170007]	struct A{int get();};int f(){A* p;{A a;p=&a;}return p->get();}
+ok	int f(){int x=0;int* p;{p=&x;}return *p;}
+ok	int f(){int* p;{int x=0;p=&x;}int y=1;p=&y;return *p;}
+ok	int g;int f(){int* p;{p=&g;}return *p;}
+ok	int f(int& arg){int* p;{p=&arg;}return *p;}
+
+# Explicit destruction, aliases and unevaluated operands
+warning[LGT-00170007]	struct A{int n;};int f(){A a;a.~A();return a.n;}
+warning[LGT-00170007]	struct A{int n;~A();};int f(){A a;a.~A();return a.n;}
+warning[LGT-00170007]	struct A{int n;};int f(){A a;A& r=a;r.~A();return a.n;}
+warning[LGT-00170007]	struct A{int n;};int f(){A a;A* p=&a;p->~A();return a.n;}
+warning[LGT-00170007]	struct A{int n;};int f(){A a;A* p=&a;a.~A();return p->n;}
+warning[LGT-00170007]	struct A{};void f(){A a;a.~A();a.~A();}
+warning[LGT-00170007]	struct A{int n;};int f(bool b){A a;if(b)a.~A();else a.~A();return a.n;}
+ok	struct A{int n;};int f(bool b){A a;if(b){a.~A();return 0;}return a.n;}
+ok	struct A{int n;};int f(){A a;bool b=noexcept(a.~A());return a.n;}
+ok	struct A{int n;};int f(){A a;A b;a.~A();return b.n;}

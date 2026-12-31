@@ -1,0 +1,37 @@
+# Virtual bases and inherited default arguments
+ok	struct A{A(int=1);};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};D d;
+LGT-0007000B	struct A{A(int=1)=delete;};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};D d;
+ok	struct A{virtual int f(int=1)const;};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};D d;int x=d.f();
+LGT-00070001	struct A{virtual int f(int=1)const;};struct B:virtual A{int f(int)const override;};struct C:virtual A{};struct D:B,C{};D d;int x=d.f();
+
+# Requirements and constrained class templates
+ok	template<class T>concept Callable=requires(T t){t.f();};struct A{int f(int=1);};static_assert(Callable<A>);
+ok	template<class T>concept Callable=requires(T t){t.f();};struct A{int f(int);};static_assert(!Callable<A>);
+ok	template<class T>concept Callable=requires(T t){t.f();};struct A{int f(int=1)=delete;};static_assert(!Callable<A>);
+ok	template<class T>concept Callable=requires(T t){t.f();};struct A{int f(int=1);};template<Callable T>struct B{T a;};B<A> b;
+LGT-00100001	template<class T>concept Callable=requires(T t){t.f();};struct A{int f(int);};template<Callable T>struct B{T a;};B<A> b;
+
+# User-defined conversions and potentially throwing defaults
+ok	struct A{operator int()const noexcept;};A a;int f(int=a)noexcept;static_assert(noexcept(f()));
+ok	struct A{operator int()const;};A a;int f(int=a)noexcept;static_assert(!noexcept(f()));
+ok	struct A{operator int()const;};A a;int f(int=a)noexcept;static_assert(noexcept(f(1)));
+ok	struct A{A(int,int=1)noexcept;};int f(A a=1)noexcept;static_assert(noexcept(f()));
+ok	struct A{A(int,int=1);};int f(A a=1)noexcept;static_assert(!noexcept(f()));
+LGT-00040016	struct A{A(int,int=1);};int f(A a=1)noexcept;static_assert(noexcept(f()));
+
+# Constant pointers and base conversions
+ok	int x;constexpr auto p=&x;int f(int* q=p);int n=f();
+ok	int x;constexpr auto p=&x;template<int* P>struct S{int f(int* q=P);};S<p> s;int n=s.f();
+ok	struct B{int x;};struct D:virtual B{};int f(B* b=nullptr);D d;int n=f(&d);
+
+# Lifetime through default construction and control flow
+warning[LGT-00170003]	struct A{A(int=0);};const A& f(){A a;return a;}
+warning[LGT-00170002]	struct A{A(int=0);};A* f(){A a;return &a;}
+ok	struct A{A(int=0);};A* f(A* p=nullptr){return p;}
+ok	struct A{A(int=0);};A* f(A* p=nullptr){A a;if(!p)p=&a;return p;}
+warning[LGT-00170002]	struct A{A(int=0);};A* f(A* p=nullptr){A a;if(!p)p=&a;else return p;return p;}
+warning[LGT-00170002]	struct A{A(int=0);};A* f(A* p=nullptr){A a;if(!p)return &a;return p;}
+warning[LGT-00170002]	struct A{A(int=0);};A* f(A* p=nullptr){A a;if(!p)return p;return &a;}
+ok	int x;constexpr int* p=&x;int* f(int* q=p){return q;}
+warning[LGT-00170002]	struct A{A(int=0);};struct B:virtual A{};A* f(){B b;return &b;}
+warning[LGT-00170002]	struct A{A(int=0);};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};A* f(){D d;return &d;}

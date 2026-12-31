@@ -1,0 +1,21 @@
+t"hello"
+t"hello {x}"
+t"x{ n = :>{width}.{p}f}end"_tag
+t"{{x}} {f(a,b); "key"}"
+t"{t"nested {y}"}"
+t"{x:{a:{b}}}"
+t"{std::vector<int>{1,2}}"
+t"{decltype(a)::x} {foo()::} {1 + 2; "value":{}}"
+1.25 0.1 .5 0x1.fp3 1e-325 0x1p-1074 5e-324 1.7976931348623157e308 1.7976931348623159e308
+123 456 0o25 0xff true false abc \u03c0 "a\n\x00b" U'\u03C0' '\377'
+R"foo(raw)foo"_test u8"foo" u"\x1234" u"\xd800" "\N{ABACUS}"
+t"{(x]}"
+t"{x:>{w}"
+t"{t"{}"}"
+t"{x;123}"
+t"{x=; "name":.2}"
+t"{[&](){return 1;}()}"
+t"{x; R"(hello)"}"
+t"pre {a + t"{b:3}"}"
+1e+ 0x 0o 0b0012
+u8'é' L'é'

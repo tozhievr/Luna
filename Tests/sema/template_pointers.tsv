@@ -1,0 +1,98 @@
+# Object identity, null and qualification conversions
+ok	template<int* P>struct Box{};Box<nullptr> a;
+ok	int x;template<int* P>struct Box{};Box<&x> a;Box<&x> b=a;
+LGT-00060001	int x;int y;template<int* P>struct Box{};Box<&x> a;Box<&y> b=a;
+LGT-00060001	int x;template<int* P>struct Box{};Box<nullptr> a;Box<&x> b=a;
+LGT-00060001	int x;template<int* P>struct Box{};Box<&x> a;Box<nullptr> b=a;
+ok	int x;template<int* P>struct Box{};Box<(&x)> a;Box<&x> b=a;
+ok	int x;template<int* P>struct Box{};Box<&(x)> a;Box<&x> b=a;
+ok	int x;template<const int* P>struct Box{};Box<&x> a;
+LGT-000F0019	const int x=1;template<int* P>struct Box{};Box<&x> a;
+ok	const int x=1;template<const int* P>struct Box{};Box<&x> a;
+
+# Converted constant expression restrictions
+LGT-000F0019	double x;template<int* P>struct Box{};Box<&x> a;
+LGT-000F0019	int x;template<void* P>struct Box{};Box<&x> a;
+LGT-000F0019	int x;template<int N>struct Box{};Box<&x> a;
+LGT-000F0019	template<int* P>struct Box{};Box<0> a;
+LGT-000F0019	template<int* P>struct Box{};Box<1> a;
+LGT-000F0019	template<int* P>struct Box{};Box<false> a;
+LGT-000F0005	template<int* P>struct Box{};Box<int*> a;
+LGT-000F0005	template<class T>struct Box{};Box<nullptr> a;
+LGT-000F0019	int* p;template<int* P>struct Box{};Box<p> a;
+LGT-000F0019	int x;int* p=&x;template<int* P>struct Box{};Box<p> a;
+
+# Pointer layers, namespace and automatic storage
+ok	int* p;template<int** P>struct Box{};Box<&p> a;
+LGT-000F0019	template<int* P>struct Box{};void f(){int x;Box<&x> a;}
+LGT-000F0019	template<int* P>struct Box{};void f(int x){Box<&x> a;}
+LGT-000F0019	template<int* P>struct Box{};void f(int& x){Box<&x> a;}
+ok	int x;template<int* P>struct Box{};void f(){Box<&x> a;}
+LGT-000F0019	int x;template<int* P>struct Box{};void f(){int x;Box<&x> a;}
+ok	namespace A{int x;}template<int* P>struct Box{};Box<&A::x> a;
+LGT-00060001	namespace A{int x;}namespace B{int x;}template<int* P>struct Box{};Box<&A::x> a;Box<&B::x> b=a;
+
+# Deduced and dependent parameter types
+ok	int x;template<auto P>struct Box{};Box<&x> a;Box<&x> b=a;
+LGT-00060001	int x;template<auto P>struct Box{};Box<&x> a;Box<nullptr> b=a;
+ok	int x;template<auto* P>struct Box{};Box<&x> a;
+LGT-000F0019	template<auto* P>struct Box{};Box<nullptr> a;
+ok	int x;template<class T,T* P>struct Box{T get(){return *P;}};Box<int,&x> a;int y=a.get();
+LGT-000F0019	int x;template<class T,T* P>struct Box{};Box<bool,&x> a;
+ok	int x;template<class T,T P>struct Box{};Box<int*,&x> a;
+
+# Defaults, methods and nested template arguments
+ok	int x;template<int* P=&x>struct Box{};Box<> a;Box<&x> b=a;
+ok	template<int* P=nullptr>struct Box{};Box<> a;Box<nullptr> b=a;
+ok	int x;template<int* P,int* Q=P>struct Box{};Box<&x> a;Box<&x,&x> b=a;
+ok	int x;template<int* P>struct Box{int* get()const{return P;}};Box<&x> a;int* p=a.get();
+ok	int x;template<int* P>struct Box{int& get()const{return *P;}};Box<&x> a;int& v=a.get();
+ok	int x;template<int* P>struct Box{int* pointer=P;};Box<&x> a;int* p=a.pointer;
+ok	int x;template<int* P>struct Inner{};template<int* P>struct Outer{Inner<P> member;};Outer<&x> a;Inner<&x> b=a.member;
+
+# Explicit and partial specializations
+ok	int x;template<int* P>struct Box{};template<>struct Box<&x>{int value;};Box<&x> a;int y=a.value;
+ok	int x;template<int* P>struct Box{};template<>struct Box<nullptr>{int value;};Box<nullptr> a;int y=a.value;
+ok	int x;template<class T,int* P>struct Box{};template<class T>struct Box<T,&x>{T value;};Box<int,&x> a;int y=a.value;
+ok	int x;template<class T,int* P>struct Box{};template<int* P>struct Box<int,P>{int* get(){return P;}};Box<int,&x> a;int* p=a.get();
+
+# Array decay, constant offsets and one-past values
+ok	int a[3];template<int* P>struct Box{};Box<a> b;
+ok	int a[3];template<int* P>struct Box{};Box<a> b;Box<&a[0]> c=b;
+ok	int a[3];template<int* P>struct Box{};Box<a+1> b;Box<&a[1]> c=b;
+LGT-00060001	int a[3];template<int* P>struct Box{};Box<a+1> b;Box<&a[2]> c=b;
+ok	int a[3];template<int* P>struct Box{};Box<a+3> b;
+LGT-000F0019	int a[3];template<int* P>struct Box{};Box<a+4> b;
+LGT-000F0019	int a[3];template<int* P>struct Box{};Box<a-1> b;
+LGT-000F0019	int a[3];int n=1;template<int* P>struct Box{};Box<a+n> b;
+ok	int a[3];constexpr int n=1;template<int* P>struct Box{};Box<a+n> b;Box<a+1> c=b;
+ok	int a[3];template<int* P>struct Box{};Box<1+a> b;Box<a+1> c=b;
+ok	int a[3];template<int* P>struct Box{};Box<a+2-1> b;Box<a+1> c=b;
+LGT-000F0019	template<int* P>struct Box{};void f(){int a[3];Box<a> b;}
+
+# Typed null pointers and normalized specialization keys
+ok	template<int* P>struct Box{};Box<static_cast<int*>(nullptr)> b;Box<nullptr> c=b;
+LGT-00060001	template<auto P>struct Box{};Box<static_cast<int*>(nullptr)> b;Box<nullptr> c=b;
+ok	template<class T,int* P>struct S{};template<class T>struct S<T,nullptr>{int z;};S<int,nullptr> p;int n=p.z;
+ok	int x;template<class T,const int* P>struct S{};template<class T>struct S<T,&x>{int z;};S<int,&x> p;int n=p.z;
+
+# Constraints, overload selection and aliases
+ok	int x;template<int* P>requires(P!=nullptr) struct A{};A<&x> a;
+LGT-00100001	template<int* P>requires(P!=nullptr) struct A{};A<nullptr> a;
+ok	template<int* P>requires(P==nullptr) struct A{};A<nullptr> a;
+LGT-00100001	int x;template<int* P>requires(P==nullptr) struct A{};A<&x> a;
+ok	int x;template<int* P>struct A{bool ok(){return P!=nullptr;}};A<&x> a;bool b=a.ok();
+ok	int x;int y;template<int* P>struct A{};void f(A<&x>);void f(A<&y>)=delete;A<&x> a;void g(){f(a);}
+LGT-0007000B	int x;int y;template<int* P>struct A{};void f(A<&x>);void f(A<&y>)=delete;A<&y> a;void g(){f(a);}
+ok	int x;template<int* P>struct A{};using B=A<&x>;B b;A<&x> a=b;
+ok	struct S{int x;};S s;template<S* P>struct A{int get(){return P->x;}};A<&s> a;int n=a.get();
+ok	template<int* P>struct A{};A<nullptr> a;A<static_cast<int*>(nullptr)> b=a;
+
+# Address cancellation, conditional constants and reference aliases
+ok	int x;template<int* P>struct A{};A<&*&x> a;A<&x> b=a;
+ok	int x;int y;template<int* P>struct A{};A<true?&x:&y> a;A<&x> b=a;
+ok	int x;int y;template<int* P>struct A{};A<false?&x:&y> a;A<&y> b=a;
+LGT-000F0019	int x;int y;bool flag;template<int* P>struct A{};A<flag?&x:&y> a;
+ok	int x;int& r=x;template<int* P>struct A{};A<&r> a;A<&x> b=a;
+ok	int x;template<int* P>struct A{};void f(){int& r=x;A<&r> a;A<&x> b=a;}
+LGT-000F0019	template<int* P>struct A{};void f(){int x;int& r=x;A<&r> a;}
