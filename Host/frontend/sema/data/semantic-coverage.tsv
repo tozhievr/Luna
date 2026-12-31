@@ -1,0 +1,315 @@
+grammar_production	ast_kind	source_sema_status	note
+Token	Token	infrastructure	AST representation or recovery; no standalone source semantics
+MissingToken	MissingToken	infrastructure	AST representation or recovery; no standalone source semantics
+SkippedTokens	SkippedTokens	infrastructure	AST representation or recovery; no standalone source semantics
+ErrorNode	ErrorNode	infrastructure	AST representation or recovery; no standalone source semantics
+AmbiguousNode	AmbiguousNode	infrastructure	AST representation or recovery; no standalone source semantics
+SyntaxList	SyntaxList	infrastructure	AST representation or recovery; no standalone source semantics
+TokenList	TokenList	infrastructure	AST representation or recovery; no standalone source semantics
+RecoveryRegion	RecoveryRegion	infrastructure	AST representation or recovery; no standalone source semantics
+translation-unit	TranslationUnit	partial	V23: both unchanged V21 whole-unit tests pass; sema_v21_module_whole_unit, sema_v21_module_whole_unit_simple; cross-unit import subset separately tested
+splice-specifier	SpliceSpecifier	partial	V22: Direct reflection operand with canonical type identity; sema_v22_reflect_builtin; V26: immutable named reflection operand and identity; sema_v26_reflect_copy, sema_v26_reflect_parentheses
+splice-specialization-specifier	SpliceSpecializationSpecifier	partial	V22: Direct alias-template reflection with explicit type argument; sema_v22_reflect_specialization; V26: stored alias-template reflection operand; sema_v26_reflect_specialization
+typedef-name	TypedefName	not-established	No independent source semantic conformance claim
+namespace-name	NamespaceName	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function
+namespace-alias	NamespaceAlias	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function
+class-name	ClassName	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name
+enum-name	EnumName	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+simple-template-name	SimpleTemplateName	partial	Alias and primary class templates plus single primary function template calls; sema_coverage_class_template*, sema_function_template_*
+literal	Literal	partial	Only documented subset; alternatives not exhaustively tested
+integer-literal	IntegerLiteral	partial	Only documented subset; alternatives not exhaustively tested; V26 Cpp29Draft: explicit 0o/0O octal through existing integer lowering; sema_v26_cpp29_octal*
+character-literal	CharacterLiteral	partial	Single-code-unit character literal lowering; sema_coverage_character*
+floating-point-literal	FloatingPointLiteral	partial	Finite binary32/binary64 decimal and hex source literals; V5 differential and source cases; extended formats and parser limits remain
+string-literal	StringLiteral	partial	V15: ordinary/UTF-8 literals, concatenation, selected sizeof and local character arrays; sema_v15_string_*; no general static objects or decay
+boolean-literal	BooleanLiteral	partial	Only documented subset; alternatives not exhaustively tested
+pointer-literal	PointerLiteral	partial	Nullptr and pointer equality in supported VM subset; sema_objects_pointer_null_eq
+user-defined-literal	UserDefinedLiteral	partial	V18: cooked integral and character UDL with exact signature lookup and VM call; sema_v18_udl_*
+user-defined-integer-literal	UserDefinedIntegerLiteral	partial	V18: cooked unsigned long long value, radix/separator/max, no raw/template form; sema_v18_udl_integer/hex/binary/octal/separator/unsigned_max
+user-defined-floating-point-literal	UserDefinedFloatingPointLiteral	partial	V19 raw numeric UDL with const char* argument; exact numeric spelling; sema_v19_raw_float, raw_hex_float, raw_exponent. Cooked long double not established.
+user-defined-character-literal	UserDefinedCharacterLiteral	partial	V18: exact char/char8_t/char16_t/char32_t/wchar_t cooked argument, target decoder; sema_v18_udl_char* and wchar
+user-defined-string-literal	UserDefinedStringLiteral	partial	V19 cooked ordinary and UTF-8 string UDLs (const char*/char8_t*, target size_t); sema_v19_udl_length, udl_utf8, udl_terminator.
+unevaluated-string	UnevaluatedString	partial	V15: lexical static-assert message validation and decoding; sema_v15_message_*; other contexts not established
+primary-expression	PrimaryExpression	partial	Only documented subset; alternatives not exhaustively tested; Projected this in supported special members; sema_special_v3_this_*
+id-expression	IdExpression	partial	Only documented subset; alternatives not exhaustively tested; V11 implicit inherited data-member lookup with lexical shadowing; sema_v11_*field*
+unqualified-id	UnqualifiedId	partial	Only documented subset; alternatives not exhaustively tested; V11 inherited public member and shadowing checks; sema_v11_inherited_*
+qualified-id	QualifiedId	partial	V10 selected qualified base member calls suppressing dynamic dispatch; sema_v10_qualified_*
+nested-name-specifier	NestedNameSpecifier	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function
+splice-scope-specifier	SpliceScopeSpecifier	partial	V22: Global and namespace qualifiers; sema_v22_reflect_global, sema_v22_reflect_namespace; V26: stored namespace and global scope reflection; sema_v26_reflect_scope, sema_v26_reflect_global
+pack-index-expression	PackIndexExpression	partial	Direct runtime function parameter / integral NTTP pack indexing, bounded nonnegative constant index; sema_packs_fn_index*, sema_packs_value_index*
+lambda-expression	LambdaExpression	partial	V18: direct lambda invocation with scalar captures and simple by-value auto parameters; sema_v18_lambda_*; closure object/escaping unsupported
+lambda-introducer	LambdaIntroducer	partial	V18: empty, explicit captures and restricted defaults; sema_v18_lambda_copy/ref/init/default_*
+lambda-declarator	LambdaDeclarator	partial	V18: arithmetic typed and deduced by-value parameters; explicit scalar/void return and single-return deduction; sema_v17_lambda_* and sema_v18_lambda_generic_*
+lambda-specifier	LambdaSpecifier	partial	V17 new: constexpr, consteval (immediate context), mutable, static; sema_v17_lambda_constexpr/consteval/mutable/static
+lambda-specifier-seq	LambdaSpecifierSeq	partial	V17 new: checks repeated and conflicting specifiers in supported lambda form; sema_v17_lambda_conflicting_specifiers/static_mutable
+lambda-capture	LambdaCapture	partial	V18: direct scalar captures, explicit and restricted default; sema_v18_lambda_copy/ref/multi/default_copy
+capture-default	CaptureDefault	partial	V18: local default copy/reference, explicit exceptions and nonlocal rejection; sema_v18_lambda_default_*; limited odr-use scan
+capture-list	CaptureList	partial	V18: multiple simple/init captures, duplicate checking; sema_v18_lambda_multi/duplicate/default_explicit_*
+capture	Capture	partial	V18: simple and init capture variants for scalar objects; sema_v18_lambda_copy/ref/init/init_ref
+simple-capture	SimpleCapture	partial	V18: capture by value/reference, local name resolution, const and mutable; sema_v18_lambda_copy*/ref*
+init-capture	InitCapture	partial	V18: scalar expression, paren/single direct-list initialization, reference alias; sema_v18_lambda_init*; no initializer_list/pack/record support
+fold-expression	FoldExpression	partial	Integral direct value-pack unary/binary folds, left/right association, logical short circuit and empty identities; sema_packs_fold_*, sema_packs_fn_*
+fold-operator	FoldOperator	partial	Supported integral arithmetic, bitwise, comparison, logical and comma fold operators; no general overloads; sema_packs_fold_*, sema_packs_fn_*
+requires-expression	RequiresExpression	partial	Parameterless/named simple local parameters; simple, type, nested, compound built-in requirements; sema_concept_req_* and more_requires_*
+requirement-parameter-list	RequirementParameterList	partial	Simple named local parameters, exact substituted types and supported declarators; sema_concept_req_local_*
+requirement-body	RequirementBody	partial	Ordered requirement checking and substitution-failure short circuit; sema_concept_req_*
+requirement-seq	RequirementSeq	partial	Ordered supported requirements; sema_concept_more_requires_* and req_*
+requirement	Requirement	partial	Selected four requirement forms; sema_concept_req_*
+simple-requirement	SimpleRequirement	partial	Unevaluated supported expressions; sema_concept_more_requires_simple / unevaluated, req_local_*
+type-requirement	TypeRequirement	partial	Unqualified known type names; sema_concept_more_requires_type
+compound-requirement	CompoundRequirement	partial	Built-in proven noexcept and selected return-type constraints; sema_concept_req_local_noexcept* / return*
+return-type-requirement	ReturnTypeRequirement	partial	Unqualified named concepts with supported arguments, decltype((E)); sema_concept_req_local_return*
+nested-requirement	NestedRequirement	partial	Supported constant bool constraints; sema_concept_more_requires_nested
+splice-expression	SpliceExpression	partial	V22: Direct variable expression, including lvalue assignment; sema_v22_reflect_variable, sema_v22_reflect_write; V26: immutable reflection lookup, local lvalue write and direct ordinary function call; sema_v26_reflect_local, sema_v26_reflect_call
+postfix-expression	PostfixExpression	partial	Integral casts, calls of instantiated function templates, builtin one-dimensional subscript and public data member typing; sema_function_template_*, sema_objects_array_*, sema_objects_member_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; Same-class record rvalue-reference static_cast and projected member access; sema_copy_v3_*, sema_special_v3_this_*; V8 derived-to-base static_cast for supported record pointers/references; sema_v8_base_*_static_cast; V10 dynamic_cast of pointers/references and virtual method calls; sema_v10_cast_*; V11 cross-casts, repeated-base downcasts and dynamic_cast<void*>; sema_v11_cast_*, crosscast_*, diamond_*, void_*; V13 source virtual-base projection, dynamic dispatch and cross/downcast; sema_v13_*
+expression-list	ExpressionList	partial	By-value call arguments, single integral subscript and scalar direct initialization; sema_objects_array_pointer_write, sema_objects_scalar_direct; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*
+unary-expression	UnaryExpression	partial	sizeof/alignof, integral operations, dereference and address-of integral virtual cells; sema_objects_array_*, sema_objects_array_sizeof; sizeof... on active template/function parameter packs; sema_packs_count_*, sema_packs_fn_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; Dereferenced projected this and addressable scalar reference aliases; sema_special_v3_this_deref, sema_reference_v3_*
+unary-operator	UnaryOperator	partial	Builtin dereference/address-of and previous integral operators; sema_objects_array_pointer*
+await-expression	AwaitExpression	not-established	No independent source semantic conformance claim
+noexcept-expression	NoexceptExpression	partial	V14: unevaluated builtin/free-function expressions, conditional exception specifications; sema_v14_noexcept_*
+new-expression	NewExpression	partial	V14: nonvolatile integral scalar/one-dimensional array allocation; sema_v14_new_*
+new-placement	NewPlacement	partial	V25: reserved non-allocating placement operator, same-type complete local integral scalar, two-phase replacement, AST/identity witness; sema_v25_placement_*
+new-type-id	NewTypeId	partial	V14: integral type-id with optional cv and array bound; sema_v14_new_*
+new-declarator	NewDeclarator	partial	V14: one-dimensional integral array allocation bound; sema_v14_new_array, sema_v14_new_dynamic_count
+noptr-new-declarator	NoptrNewDeclarator	partial	V14: one-dimensional array bound; sema_v14_new_array, sema_v14_new_dynamic_count
+new-initializer	NewInitializer	partial	V14: selected scalar/list/value initialization and zero fill; sema_v14_new_*
+delete-expression	DeleteExpression	partial	V14: typed delete/delete[], null, lifetime, mismatched type/form; sema_v14_new_*
+reflect-expression	ReflectExpression	partial	V22: Direct reflection and splice of builtin type and named entity; sema_v22_reflect_builtin, sema_v22_reflect_variable; V26: MetaInfo type, constexpr auto storage, identity comparison, alias identity, graph facts; sema_v26_reflect_*
+reflection-name	ReflectionName	partial	V22: Named variable identity lookup and direct splice; sema_v22_reflect_variable
+cast-expression	CastExpression	partial	Integral C-style cast subset; object/pointer/class conversion families not established
+pm-expression	PmExpression	partial	V23: direct qualified address of public arithmetic data member, .* and ->*; sema_v23_pm_dot (AST witness and MemberPointerTarget)
+multiplicative-expression	MultiplicativeExpression	partial	Only documented subset; alternatives not exhaustively tested
+additive-expression	AdditiveExpression	partial	Integer arithmetic, integral array pointer offsets and checked pointer difference; sema_objects_array_pointer*
+shift-expression	ShiftExpression	partial	Only documented subset; alternatives not exhaustively tested
+compare-expression	CompareExpression	partial	V19 selected direct member operator<=> calls with arithmetic or same-type/category record RHS; sema_v19_spaceship_int, spaceship_record, spaceship_overload. General rewritten candidates not established.
+relational-expression	RelationalExpression	partial	Integer comparisons and same-array pointer ordering; sema_objects_array_pointer_compare, sema_objects_array_unrelated_order
+equality-expression	EqualityExpression	partial	Integer/pointer/null equality in tested subset; sema_objects_array_pointer_eq, sema_objects_pointer_null_eq; V8 common related record pointer type and actual base projection; sema_v8_base_pointer_eq*
+and-expression	AndExpression	partial	Only documented subset; alternatives not exhaustively tested
+exclusive-or-expression	ExclusiveOrExpression	partial	Only documented subset; alternatives not exhaustively tested
+inclusive-or-expression	InclusiveOrExpression	partial	Only documented subset; alternatives not exhaustively tested
+logical-and-expression	LogicalAndExpression	partial	Only documented subset; alternatives not exhaustively tested
+logical-or-expression	LogicalOrExpression	partial	Only documented subset; alternatives not exhaustively tested
+conditional-expression	ConditionalExpression	partial	Only documented subset; alternatives not exhaustively tested
+yield-expression	YieldExpression	not-established	No independent source semantic conformance claim
+throw-expression	ThrowExpression	partial	int throw and lexical rethrow; sema_v7_exception_*
+assignment-expression	AssignmentExpression	partial	Discarded assignments and compound assignments to local scalar registers or integral virtual cells; sema_objects_array_assign, sema_objects_array_compound; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*
+assignment-operator	AssignmentOperator	partial	V17 independent evidence for prior scalar discarded compound assignments: sema_v17_assign_operator_mod/shift; not a new implementation
+expression	Expression	partial	Only documented subset; alternatives not exhaustively tested
+constant-expression	ConstantExpression	partial	Integral constant expressions with verified VM, instantiated constexpr functions and local integral arrays; sema_function_template_*, sema_objects_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; V13 selected C++26 constexpr virtual inheritance; sema_v13_*
+statement	Statement	partial	Only documented subset; alternatives not exhaustively tested
+init-statement	InitStatement	partial	Classic for and if/switch initializer subset; sema_objects_if_init, sema_objects_for_condition_decl
+condition	Condition	partial	Scalar conditions and simple scalar condition declarations; sema_objects_*condition_decl
+condition-declaration	ConditionDeclaration	partial	Simple scalar initialized conditions for if/while/for; sema_objects_*condition_decl
+for-range-declaration	ForRangeDeclaration	partial	V14: arithmetic array range, explicit/auto scalar or reference variable; sema_v14_range_*
+for-range-initializer	ForRangeInitializer	partial	V14: addressable one-dimensional arithmetic array expression; sema_v14_range_*
+label	Label	partial	Case/default in supported compound switch; sema_objects_switch_*; V26 Cpp29Draft: directly labeled iteration/expansion/switch, repeated label names; sema_v26_cpp29_*
+labeled-statement	LabeledStatement	partial	Case/default and checked duplicate cases in compound switch; sema_objects_switch_*; V26 Cpp29Draft: chains of labels on supported loops/switch, binding witness; sema_v26_cpp29_multiple_labels, sema_v26_cpp29_jump_graph
+expression-statement	ExpressionStatement	partial	Only documented subset; alternatives not exhaustively tested
+compound-statement	CompoundStatement	partial	Only documented subset; alternatives not exhaustively tested; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*
+statement-seq	StatementSeq	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_statements
+label-seq	LabelSeq	partial	V20: trailing case/default labels in supported switch lowering; goto and attributed labels unsupported. Tests: sema_v20_switch_trailing_chain, sema_v20_switch_trailing_default, sema_v20_switch_diagnose_duplicate
+selection-statement	SelectionStatement	partial	If with initializer/condition declaration, if constexpr (both arms analyzed), if consteval and switch subset; sema_objects_if_*, sema_objects_switch_*
+iteration-statement	IterationStatement	partial	While, classic for and do-while, scalar condition declarations and block lifetime cleanup; no range-for; sema_objects_while_condition_decl, sema_objects_for_condition_decl, sema_objects_array_*lifetime; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*
+expansion-statement	ExpansionStatement	partial	V22: Enumerating by-value integral loop, empty list, jumps and constexpr variable; heterogeneous sizeof case not established; sema_v22_expansion_sum, sema_v22_expansion_empty, sema_v22_expansion_jumps, sema_v22_expansion_constexpr
+expansion-initializer	ExpansionInitializer	partial	V22: Enumerating initializer, restricted arithmetic elements; sema_v22_expansion_sum
+expansion-init-list	ExpansionInitList	partial	V22: Enumerating initializer list including empty list; sema_v22_expansion_sum, sema_v22_expansion_empty
+jump-statement	JumpStatement	partial	return, break and continue in supported control-flow subset; goto not established; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; V26 Cpp29Draft: named break/continue, nearest eligible enclosing frame, cleanup; sema_v26_cpp29_*; goto not established
+coroutine-return-statement	CoroutineReturnStatement	not-established	No independent source semantic conformance claim
+assertion-statement	AssertionStatement	partial	V20: checked contract_assert with contextual bool in supported function bodies. Tests: sema_v20_assert_true, sema_v20_assert_diagnose_false, sema_v20_assert_diagnose_throw
+declaration-statement	DeclarationStatement	partial	Only documented subset; alternatives not exhaustively tested
+declaration-seq	DeclarationSeq	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_nested_decls
+declaration	Declaration	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_nested_decls
+name-declaration	NameDeclaration	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_nested_decls
+special-declaration	SpecialDeclaration	partial	V21 existing semantics witness: explicit class instantiation; sema_v21_witness_special
+block-declaration	BlockDeclaration	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_statements
+nodeclspec-function-declaration	NodeclspecFunctionDeclaration	not-established	No independent source semantic conformance claim
+alias-declaration	AliasDeclaration	partial	Basic alias and alias-template types, fixed arrays and simple integral NTTP bounds; V16 selected public class member aliases; sema_v16_alias_member_qualified; local member alias use still failing
+sb-identifier	SbIdentifier	partial	V15: local binding names, duplicate/redeclaration and self-initializer checks; sema_v15_sb_*; attributes and packs unsupported
+sb-identifier-list	SbIdentifierList	partial	V15: fixed-size local decomposition, arity and duplicate checks; sema_v15_sb_*; packs unsupported
+structured-binding-declaration	StructuredBindingDeclaration	partial	V15: local arithmetic arrays and flat public arithmetic aggregates by copy or lvalue reference; sema_v15_sb_*; tuple protocol and reference-bound prvalue lifetime unsupported
+simple-declaration	SimpleDeclaration	partial	Only documented subset; alternatives not exhaustively tested
+static_assert-message	StaticAssertMessage	partial	V15: lexical string form, including concatenated diagnostic text; sema_v15_message_*; computed message unsupported
+static_assert-declaration	StaticAssertDeclaration	partial	Only documented subset; alternatives not exhaustively tested
+consteval-block-declaration	ConstevalBlockDeclaration	partial	V20: isolated immediate void-frame execution in namespace/local contexts; no captures or reflection. Tests: sema_v20_block_compute, sema_v20_block_nested, sema_v20_block_diagnose_leak
+empty-declaration	EmptyDeclaration	partial	V17 independent evidence for prior namespace-scope empty declarations: sema_v17_empty_declaration; not a new implementation
+attribute-declaration	AttributeDeclaration	partial	V16: empty/unknown standalone attribute declarations; sema_v16_attr_standalone/empty
+decl-specifier	DeclSpecifier	partial	Only documented subset; alternatives not exhaustively tested
+decl-specifier-seq	DeclSpecifierSeq	partial	Only documented subset; alternatives not exhaustively tested
+storage-class-specifier	StorageClassSpecifier	partial	V17 new: static/extern ordinary same-TU namespace-scope function entity linkage and conflicting redeclarations; sema_v17_linkage_*; objects and cross-TU unsupported
+function-specifier	FunctionSpecifier	partial	V8 unconditional explicit on supported constructors; sema_v8_ctor_explicit_*; V10 virtual method registration and dynamic dispatch in supported class hierarchy; sema_v10_*
+explicit-specifier	ExplicitSpecifier	partial	V8 unconditional explicit on supported constructors; sema_v8_ctor_explicit_*
+init-declarator-list	InitDeclaratorList	partial	Only documented subset; alternatives not exhaustively tested
+init-declarator	InitDeclarator	partial	Only documented subset; alternatives not exhaustively tested; Addressable scalar local reference binding; sema_reference_v3_local_*
+parameter-declaration-clause	ParameterDeclarationClause	partial	Supported ordinary fixed parameters and trailing named direct by-value type pack; sema_packs_fn_*; V16 selected constant arithmetic defaults for ordinary free functions; sema_v16_default_*
+parameter-declaration-list	ParameterDeclarationList	partial	Supported fixed parameter list and one trailing direct type-pack parameter; sema_packs_fn_*; V16 selected constant arithmetic defaults for ordinary free functions; sema_v16_default_*
+parameter-declaration	ParameterDeclaration	partial	Existing simple function parameters plus integral NTTPs; not full; Direct trailing by-value parameter pack and integral NTTP pack; sema_packs_*; Same-class reference parameter signatures for defaulted/deleted copy/move only; sema_copy_v3_*; V8 base-reference and value projection, conversion temporary arguments; sema_v8_base_*, sema_v8_scalar_ref_*, sema_v8_ctor_*; V16 selected constant arithmetic defaults for ordinary free functions; sema_v16_default_*
+function-definition	FunctionDefinition	partial	Ordinary functions and simple primary function templates, separately annotated specializations; sema_function_template_*; recursive functions / unary class specialization selection: sema_deep_*; Concrete variadic function specialization signature and pack annotations; sema_packs_fn_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; Two-pass special-member signature registration and lowering; sema_special_v3_*, sema_copy_v3_*; V8 unconditional explicit constructor definitions; sema_v8_ctor_explicit_*; V9 two-pass inline nonstatic method registration and lowering; sema_v9_*
+function-body	FunctionBody	partial	Supported function bodies, template specialization lowering and constexpr VM; sema_function_template_*, sema_objects_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; Inline defaulted/deleted special members, flat same-class copy/move and delegating constructors; sema_special_v3_*, sema_copy_v3_*
+deleted-function-body	DeletedFunctionBody	partial	Explicitly deleted supported constructors and destructor, deletion checked at selection/use; sema_special_v3_delete_*, sema_copy_v3_delete_*
+namespace-definition	NamespaceDefinition	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function
+named-namespace-definition	NamedNamespaceDefinition	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function
+unnamed-namespace-definition	UnnamedNamespaceDefinition	partial	V15: implicit nomination, same-scope reopening and nesting; sema_v15_anon_*; linkage across TUs not established
+nested-namespace-definition	NestedNamespaceDefinition	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function
+enclosing-namespace-specifier	EnclosingNamespaceSpecifier	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function
+namespace-body	NamespaceBody	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function
+namespace-alias-definition	NamespaceAliasDefinition	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function; V26: alias from stored namespace reflection; sema_v26_reflect_alias
+qualified-namespace-specifier	QualifiedNamespaceSpecifier	partial	Named and nested namespaces, reopen, aliases and qualified lookup; sema_coverage_namespace_* / qualified_function
+using-directive	UsingDirective	partial	V15: same-TU namespace nomination, unqualified NCA merging, qualified direct-first lookup, cycles and hiding; sema_v15_using_*; no cross-TU/module reachability claim; V26: namespace nomination from stored reflection; sema_v26_reflect_using
+using-declaration	UsingDeclaration	partial	Using-declaration and using-enum binding subset; sema_coverage_using_*
+using-declarator-list	UsingDeclaratorList	partial	Using-declaration and using-enum binding subset; sema_coverage_using_*
+using-declarator	UsingDeclarator	partial	Using-declaration and using-enum binding subset; sema_coverage_using_*
+asm-declaration	AsmDeclaration	partial	V22: Empty global asm and skipped block asm; evaluated block asm is nonconstant; sema_v22_asm_empty, sema_v22_reject_asm_constexpr
+linkage-specification	LinkageSpecification	partial	V16: namespace-scope extern C++ for ordinary functions, single/block/redeclaration; sema_v16_linkage_*; C linkage and cross-TU identity not established
+type-specifier	TypeSpecifier	partial	Only documented subset; alternatives not exhaustively tested
+type-specifier-seq	TypeSpecifierSeq	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_nofun_pointer
+defining-type-specifier	DefiningTypeSpecifier	not-established	No independent source semantic conformance claim
+defining-type-specifier-seq	DefiningTypeSpecifierSeq	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_defining_alias
+simple-type-specifier	SimpleTypeSpecifier	partial	Only documented subset; alternatives not exhaustively tested
+type-name	TypeName	partial	Scoped type-name classification and template argument type-id selection; sema_deep_specialization_partial_typedef_arg
+computed-type-specifier	ComputedTypeSpecifier	partial	V14: decltype subset only; sema_v14_decltype_*
+pack-index-specifier	PackIndexSpecifier	partial	Direct type pack indexing in alias and class member type via FSM PackAt; sema_packs_index_*
+elaborated-type-specifier	ElaboratedTypeSpecifier	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name
+decltype-specifier	DecltypeSpecifier	partial	V14: declared scalar/reference types and scalar value categories; sema_v14_decltype_*
+placeholder-type-specifier	PlaceholderTypeSpecifier	partial	V14: plain auto trailing function return and array range variable deduction; sema_v14_trailing_*, sema_v14_range_auto*
+splice-type-specifier	SpliceTypeSpecifier	partial	V22: Builtin type and alias direct splicing; sema_v22_reflect_builtin, sema_v22_reflect_named; V26: stored type reflection and explicit typename conversion; sema_v26_reflect_type, sema_v26_reflect_typename_conversion
+cv-qualifier-seq	CvQualifierSeq	partial	V9 const qualification of implicit object parameters; sema_v9_overload_const, sema_v9_const_write
+cv-qualifier	CvQualifier	partial	V17 independent evidence for prior const pointer/type qualification and duplicate rejection: sema_v17_cv_pointer/cv_duplicate; not a new implementation
+nofun-type-id	NofunTypeId	partial	Supported scalar/array layout operand forms; not full
+type-id	TypeId	partial	Only documented subset; alternatives not exhaustively tested
+defining-type-id	DefiningTypeId	partial	Alias declaration type subset and symbolic simple integral NTTP array bound
+declarator	Declarator	partial	Only documented subset; alternatives not exhaustively tested
+ptr-declarator	PtrDeclarator	partial	Only documented subset; alternatives not exhaustively tested
+noptr-declarator	NoptrDeclarator	partial	Only documented subset; alternatives not exhaustively tested
+parameters-and-qualifiers	ParametersAndQualifiers	partial	V9 supported inline nonstatic methods and cv/ref qualifiers; sema_v9_*
+trailing-return-type	TrailingReturnType	partial	V14: plain auto with explicit return type, declarations and definitions; sema_v14_trailing_*
+ptr-operator	PtrOperator	partial	Scalar lvalue reference declarations and fields, same-class copy/move reference parameters; sema_reference_v3_*, sema_copy_v3_*
+ref-qualifier	RefQualifier	partial	V9 selected lvalue/rvalue qualified member overloads; sema_v9_ref_qual*
+declarator-id	DeclaratorId	partial	V21 corrected existing semantics witness: scalar declaration and value lookup; sema_v20_witness_declarator
+nofun-declarator	NofunDeclarator	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_nofun_pointer
+ptr-nofun-declarator	PtrNofunDeclarator	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_nofun_pointer
+noptr-nofun-declarator	NoptrNofunDeclarator	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_nofun_array
+abstract-declarator	AbstractDeclarator	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_abstract_ptr
+ptr-abstract-declarator	PtrAbstractDeclarator	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_abstract_ptr
+noptr-abstract-declarator	NoptrAbstractDeclarator	partial	V20 evidence only: existing implementation; exact production presence and successful semantic evaluation in sema_v20_witness_abstract_array
+abstract-pack-declarator	AbstractPackDeclarator	partial	V21: unnamed trailing bare type pack in function template; sema_v21_pack_unnamed_deduce
+noptr-abstract-pack-declarator	NoptrAbstractPackDeclarator	partial	V21: unnamed trailing bare type pack in function template; sema_v21_pack_unnamed_deduce
+initializer	Initializer	partial	Scalar copy/direct/list initialization and local integral fixed-array lists; sema_objects_scalar_*, sema_objects_array_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; Flat same-class copy/move, defaulted value-initialization, reference binding; sema_copy_v3_*, sema_reference_v3_*, sema_special_v3_default_*; V8 supported converting constructors, base-value copy and converted reference temporaries; sema_v8_ctor_*, sema_v8_base_value_copy*, sema_v8_scalar_ref_*; V13 implicit initialization and copy of public virtual-base hierarchy; sema_v13_*
+brace-or-equal-initializer	BraceOrEqualInitializer	partial	Scalar and local fixed integral array subset; sema_objects_scalar_*, sema_objects_array_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; Scalar reference member aggregate binding and same-class list copy; sema_reference_v3_*, sema_copy_v3_*; V8 constructor explicitness in copy/list initialization; sema_v8_ctor_explicit_*
+initializer-clause	InitializerClause	partial	Only documented subset; alternatives not exhaustively tested
+braced-init-list	BracedInitList	partial	Empty and nonempty scalar/integral array lists, narrowing and excess initializer rejection; sema_objects_scalar_*, sema_objects_array_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*
+initializer-list	InitializerList	partial	Scalar and one-dimensional integral array list elements; sema_objects_scalar_*, sema_objects_array_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*
+designated-only-initializer-list	DesignatedOnlyInitializerList	partial	Direct-member designators in declaration order; sema_record_v2_aggregate_designated / reject_designated_*
+designated-initializer-list	DesignatedInitializerList	partial	Designator-only lists on base-free local aggregates; sema_record_v2_aggregate_designated / reject_designated_*
+designated-initializer-clause	DesignatedInitializerClause	partial	Direct public aggregate fields; sema_record_v2_aggregate_designated / reject_designated_*
+designator	Designator	partial	Field identity and declaration order checks; sema_record_v2_aggregate_designated / reject_designated_*
+expr-or-braced-init-list	ExprOrBracedInitList	partial	V17 new: ordinary scalar copy-list return, empty zero and one expression, narrowing checks; sema_v17_return_list_*
+enum-specifier	EnumSpecifier	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+enum-head	EnumHead	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+enum-head-name	EnumHeadName	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+opaque-enum-declaration	OpaqueEnumDeclaration	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+enum-key	EnumKey	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+enum-base	EnumBase	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+enumerator-list	EnumeratorList	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+enumerator-definition	EnumeratorDefinition	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+enumerator	Enumerator	partial	Nominal enum identity, fixed underlying and integral enumerators; sema_coverage_*enum*
+using-enum-declaration	UsingEnumDeclaration	partial	Using-declaration and using-enum binding subset; sema_coverage_using_*
+using-enum-declarator	UsingEnumDeclarator	partial	Using-declaration and using-enum binding subset; sema_coverage_using_*
+attribute-specifier-seq	AttributeSpecifierSeq	partial	V16: selected ordinary attribute sequences and record/member alignas; sema_v16_attr_*, sema_v16_align_*
+attribute-specifier	AttributeSpecifier	partial	V16: selected standard attribute validation and alignment; sema_v16_attr_*, sema_v16_align_*
+alignment-specifier	AlignmentSpecifier	partial	V16: record and nonstatic member alignas integer/type operands, zero and max combination, target cap and physical layout checks; sema_v16_align_*; aligned array case failing
+attribute-using-prefix	AttributeUsingPrefix	partial	V16: vendor using-prefix and scoped conflict validation; sema_v16_attr_using/using_scoped
+attribute-list	AttributeList	partial	V16: selected standard attribute lists, duplicate and likelihood checks; sema_v16_attr_*
+annotation-list	AnnotationList	partial	V22: Ordered integral constant annotations on declaration; sema_v22_annotation_list
+attribute	Attribute	partial	V16: maybe_unused, deprecated, nodiscard, likely/unlikely validation in selected positions; other semantic attributes blocked; sema_v16_attr_*
+annotation	Annotation	partial	V22: Integral constexpr annotation expression; sema_v22_annotation_list
+attribute-token	AttributeToken	partial	V16: standard token recognition and unknown attribute policy; sema_v16_attr_*
+attribute-scoped-token	AttributeScopedToken	partial	V16: unknown vendor-scoped attributes ignored; conflicting using-prefix form rejected; sema_v16_attr_vendor/using_scoped
+attribute-namespace	AttributeNamespace	partial	V16: vendor scoped and using-prefix attributes; sema_v16_attr_vendor/using/using_scoped
+attribute-argument-clause	AttributeArgumentClause	partial	V16: message string validation for deprecated/nodiscard, rejects unexpected arguments; sema_v16_attr_bad_arg/bad_msg/deprecated; unknown vendor payload ignored
+balanced-token-seq	BalancedTokenSeq	partial	V21 existing semantics witness: supported deprecated attribute string argument; sema_v21_witness_balanced_attr
+balanced-token	BalancedToken	partial	V21 existing semantics witness: supported deprecated attribute string argument; sema_v21_witness_balanced_attr
+function-contract-specifier-seq	FunctionContractSpecifierSeq	partial	V20: selected multiple ordinary free-function contracts in first definition. Tests: sema_v20_pre_two, sema_v20_pre_post, sema_v20_post_multiple
+function-contract-specifier	FunctionContractSpecifier	partial	V20: pre/post checked by register VM for supported ordinary definitions. Tests: sema_v20_pre_true, sema_v20_post_result
+precondition-specifier	PreconditionSpecifier	partial	V20: checked preconditions after parameter setup, before body execution. Tests: sema_v20_pre_true, sema_v20_pre_diagnose_false
+postcondition-specifier	PostconditionSpecifier	partial	V20: shared normal-return epilogue after local cleanup; scalar/void/pointer subset. Tests: sema_v20_post_cleanup, sema_v20_post_multiple_returns, sema_v20_post_diagnose_false
+assertion-control-specifier	AssertionControlSpecifier	partial	V24 enforced identity in modeled standard declarations; pre/post/assert constexpr terminating policy; sema_v24_contract_all/using/wrong/shadow/false
+attributed-identifier	AttributedIdentifier	partial	V20: unadorned attributed-identifier production for post result binding; actual attributes unsupported. Tests: sema_v20_post_result
+result-name-introducer	ResultNameIntroducer	partial	V20: const named scalar result in postcondition, no general addressable result storage. Tests: sema_v20_post_result, sema_v20_post_write_result
+module-declaration	ModuleDeclaration	partial	V21: module-unit identity and interface/implementation partition metadata; sema_v21_module_primary, module_partition, module_implementation_partition
+module-name	ModuleName	partial	V21: dotted named module identity; sema_v21_module_dotted
+module-partition	ModulePartition	partial	V21: partition identity; sema_v21_module_partition, module_implementation_partition
+module-name-qualifier	ModuleNameQualifier	partial	V21: dotted module prefix; sema_v21_module_dotted
+export-declaration	ExportDeclaration	partial	V21: ordinary free-function exports, blocks and actual SymbolId set; sema_v21_module_export_*
+module-import-declaration	ModuleImportDeclaration	partial	V23: cross-file import of defined ordinary exported functions; sema_v23_module_import (AST witness and canonical SymbolId)
+global-module-fragment	GlobalModuleFragment	partial	V21: preprocessed input, fragment boundary metadata; sema_v21_module_global, module_whole_unit_simple
+private-module-fragment	PrivateModuleFragment	partial	V21: private boundary and export restriction; sema_v21_module_private, module_whole_unit_simple
+class-specifier	ClassSpecifier	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name; recursive functions / unary class specialization selection: sema_deep_*; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; V11 multiple and repeated public nonvirtual base subobjects; unknown physical layout fails closed; sema_v11_*; V13 shared virtual-base allocation, implicit initialization/copy and final-overrider DAG; sema_v13_*
+class-head	ClassHead	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*
+class-head-name	ClassHeadName	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name; recursive functions / unary class specialization selection: sema_deep_*
+class-property-specifier-seq	ClassPropertySpecifierSeq	partial	V16: selected singleton final property; duplicate property rejected; sema_v16_final_*; other class properties not lowered
+class-property-specifier	ClassPropertySpecifier	partial	V16: contextual final on selected ordinary class definitions, rejects derivation; sema_v16_final_basic/derived/virtual; empty and namespace cases still failing
+class-key	ClassKey	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name
+member-specification	MemberSpecification	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*
+member-declaration	MemberDeclaration	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; Scalar lvalue reference data members and defaulted/deleted special members; sema_reference_v3_*, sema_special_v3_*, sema_copy_v3_*; V11 overrides across multiple and repeated nonvirtual bases; sema_v11_*; V13 shared-base lookup, dominance and virtual overrider checks; sema_v13_*
+member-declarator-list	MemberDeclaratorList	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name
+member-declarator	MemberDeclarator	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*; Scalar lvalue reference data members; sema_reference_v3_*; V10 selected pure virtual function declarations; sema_v10_pure_*
+virt-specifier-seq	VirtSpecifierSeq	partial	V10 selected override/final on inline or pure virtual methods; sema_v10_*; V11 checks every relevant base occurrence; sema_v11_final_secondary, override_missing, noexcept_secondary; V12 covariant pointer/reference results on supported public nonvirtual hierarchy; V13 shared virtual-base final overrider uniqueness and covariance; sema_v13_dispatch_*, virtual_covariant
+virt-specifier	VirtSpecifier	partial	V10 override/final checks in public single nonvirtual inheritance; sema_v10_bad_override, sema_v10_bad_final; V11 override/final checks across multiple paths; sema_v11_final_secondary, override_missing; V12 covariant pointer/reference results on supported public nonvirtual hierarchy
+pure-specifier	PureSpecifier	partial	V10 selected bare =0 function declarators and abstract-class checks; sema_v10_pure_*; V11 abstractness per physical base occurrence; sema_v11_abstract_*, diamond_abstract_*; V12 direct pointer/reference result pure virtual declarations
+friend-type-declaration	FriendTypeDeclaration	partial	V20: prior named friend classes and aliases; private field/method access; namespace injection and hidden friends unsupported. Tests: sema_v19_friend_simple, sema_v19_friend_field, sema_v19_friend_method, sema_v20_friend_access_alias
+friend-type-specifier-list	FriendTypeSpecifierList	partial	V20: selected comma-separated friend type declarations; no pack expansions. Tests: sema_v19_friend_multiple
+friend-type-specifier	FriendTypeSpecifier	partial	V20: existing nominal friend class and type alias lookup. Tests: sema_v19_friend_alias, sema_v19_friend_simple
+conversion-function-id	ConversionFunctionId	partial	V9 selected non-inherited scalar conversion functions; sema_v9_convert_*
+conversion-type-id	ConversionTypeId	partial	V9 integral and floating scalar conversion targets; sema_v9_convert_*
+conversion-declarator	ConversionDeclarator	partial	V22: Pointer and pointer-to-pointer conversion operators; sema_v22_conversion_pointer, sema_v22_conversion_pointer_two
+base-clause	BaseClause	partial	Ordinary nonvirtual nonempty unpadded bases; sema_record_v2_base_*; V11 public nonvirtual multiple/repeated bases; virtual base sharing is not supported; V12 adds shared virtual-base identity to Types/VM only; source lowering remains unsupported; V13 public shared virtual bases in source; canonical allocation and initialization for implicit special members; sema_v13_*
+base-specifier-list	BaseSpecifierList	partial	Restricted multiple nonvirtual inheritance with duplicate and repeated base checks; sema_record_v2_base_multiple; V11 repeated indirect base types modeled as distinct subobjects; static ambiguous conversion blocked; sema_v11_diamond_*; V12 canonical virtual anchors in type graph API; source virtual-base declaration remains blocked; V13 public virtual and mixed virtual/nonvirtual diamonds; sema_v13_*
+base-specifier	BaseSpecifier	partial	Resolved nominal base with bounded layout and access; sema_record_v2_base_*; V11 base path identity separated from physical layout; sema_v11_diamond_*, nonpublic_graph; V12 canonical virtual anchors in type graph API; source virtual-base declaration remains blocked; V13 public virtual base source parsing in either specifier order; physical ABI not established; sema_v13_*
+class-or-decltype	ClassOrDecltype	partial	Plain named base classes only; sema_record_v2_base_*
+access-specifier	AccessSpecifier	partial	Nominal records, ordinary data members and bounded target layout; sema_coverage_record_* / self_pointer / injected_class_name; Local projected aggregates, independent pointer/integer cell provenance, supported inline special members and nonvirtual bases; sema_record_v2_*, sema_special_v2_*
+ctor-initializer	CtorInitializer	partial	Inline scalar-class constructors, initialization in declaration order; sema_special_v2_ctor_*; Single delegating initializer, forward target selection, zero-initialization and cycle rejection; sema_special_v3_delegate_*
+mem-initializer-list	MemInitializerList	partial	Direct scalar field initializers, duplicate and unknown member checks; sema_special_v2_ctor_*; A delegating initializer must be the only mem-initializer; sema_special_v3_delegate_*
+mem-initializer	MemInitializer	partial	Scalar field paren/list initialization; sema_special_v2_ctor_*; Parenthesized and braced delegation to supported constructor; sema_special_v3_delegate_*
+mem-initializer-id	MemInitializerId	partial	Direct member identifier or class name for supported delegation; sema_special_v2_ctor_*, sema_special_v3_delegate_*
+operator-function-id	OperatorFunctionId	partial	V9 selected member operator functions; sema_v9_assign*, sema_v9_plus, sema_v9_callop, sema_v9_subscript
+operator	Operator	partial	V9 selected unary/binary/call/subscript/assignment member operators; sema_v9_*
+literal-operator-id	LiteralOperatorId	partial	V18: spaced and glued empty-string operator names, canonical namespace binding and cooked signatures; sema_v18_udl_integer_spaced/overload/namespace/redeclare
+template-declaration	TemplateDeclaration	partial	Alias/class/function templates, restricted specialization selection, named concept definitions, same-shape constrained overloads; sema_deep_* / sema_concept_*; Trailing named type/integral NTTP packs, multi-argument class specialization subset; sema_packs_*
+template-head	TemplateHead	partial	Supported type/value parameters, requires clauses and unary constrained parameters; sema_deep_* / sema_concept_*
+template-parameter-list	TemplateParameterList	partial	Alias/class templates and simple primary function template explicit arguments, by-value deduction, defaults and integral NTTP; sema_function_template_*; Trailing named type/integral NTTP pack; sema_packs_*
+requires-clause	RequiresClause	partial	Head/trailing constraints, named concepts, restricted constrained overloads; sema_concept_* / sema_deep_constraint_*
+constraint-logical-or-expression	ConstraintLogicalOrExpression	partial	Short-circuit disjunction and normalized identity-atom subsumption; sema_concept_*
+constraint-logical-and-expression	ConstraintLogicalAndExpression	partial	Short-circuit conjunction and normalized identity-atom subsumption; sema_concept_*
+template-parameter	TemplateParameter	partial	Alias/class templates and simple primary function template explicit arguments, by-value deduction, defaults and integral NTTP; sema_function_template_*
+type-parameter	TypeParameter	partial	Named ordinary type parameters, nondependent defaults, unary constrained type parameters for primary functions; sema_concept_more_constraint_parameter*; Named trailing type packs; sema_packs_*
+type-parameter-key	TypeParameterKey	partial	V21 existing semantics witness: typename type parameter and alias substitution; sema_v21_witness_type_parameter_key
+type-constraint	TypeConstraint	partial	Unary type concepts in function-template parameters; return-type requirements; sema_concept_more_constraint_parameter* / req_local_return*
+type-tt-parameter	TypeTtParameter	partial	V23: unary type alias template parameter in alias template FSM; sema_v23_tt_apply (AST witness)
+type-tt-parameter-default	TypeTtParameterDefault	partial	V23: default unary alias template argument; sema_v23_tt_default (AST witness)
+variable-tt-parameter	VariableTtParameter	partial	V28: unary integral constexpr variable template parameter and specialization; sema_v28_variable_tt (AST witness)
+concept-tt-parameter	ConceptTtParameter	partial	V27: unary concept template argument identity and application; sema_v27_concept_tt (AST witness)
+simple-template-id	SimpleTemplateId	partial	Alias/class templates and simple primary function template explicit arguments, by-value deduction, defaults and integral NTTP; sema_function_template_*; recursive functions / unary class specialization selection: sema_deep_*; Fixed-arity class specialization selection over multiple arguments; sema_packs_multi_*
+template-id	TemplateId	partial	V21 existing semantics witness: function template explicit argument; sema_v21_witness_template_id
+template-name	TemplateName	partial	Alias/class templates and simple primary function template explicit arguments, by-value deduction, defaults and integral NTTP; sema_function_template_*
+pack-index-template-name	PackIndexTemplateName	partial	V27: Cpp29Draft unary alias template pack index via PackAt and InstantiateUnaryAlias; sema_v27_pack_template_index (AST witness)
+template-argument-list	TemplateArgumentList	partial	Alias/class templates and simple primary function template explicit arguments, by-value deduction, defaults and integral NTTP; sema_function_template_*; recursive functions / unary class specialization selection: sema_deep_*; Direct canonical pack expansion; sema_packs_fn_forward_*
+template-argument	TemplateArgument	partial	Alias/class templates and simple primary function template explicit arguments, by-value deduction, defaults and integral NTTP; sema_function_template_*; recursive functions / unary class specialization selection: sema_deep_*; Direct canonical pack expansion; sema_packs_fn_forward_*
+template-argument-name	TemplateArgumentName	partial	V23: bare unary alias template identity as argument; sema_v23_tt_apply (AST witness)
+constraint-expression	ConstraintExpression	partial	Named concepts, short-circuit normalized logical expressions and supported atomic bool VM evaluations; sema_concept_*
+deduction-guide	DeductionGuide	partial	V24 explicit concrete arithmetic guides, overload ranking and aggregate direct-list CTAD; AST target witness sema_v24_guide and sema_v24_guide_overload
+concept-definition	ConceptDefinition	partial	Named concepts with ordinary type/integral value parameters, memoized specialization; sema_concept_*
+concept-name	ConceptName	partial	Known unqualified concept classification and lookup; sema_concept_*
+typename-specifier	TypenameSpecifier	partial	V16: selected nondependent qualified type names, absolute and public member aliases; sema_v16_typename_*; dependent lookup not established
+explicit-instantiation	ExplicitInstantiation	partial	V20: selected explicit class-template definitions through existing FSM; duplicate diagnosis; qualified namespace example still fails; no extern or function instantiation. Tests: sema_v19_inst_class, sema_v19_inst_class_default, sema_v19_inst_class_value, sema_v20_inst_diagnose_duplicate
+explicit-specialization	ExplicitSpecialization	partial	Exact explicit specializations of unary class templates; sema_deep_specialization_explicit_*; Fixed-arity multi-argument explicit class specialization; sema_packs_multi_exact
+try-block	TryBlock	partial	single int or catch-all handler with cleanup; sema_v7_exception_*
+function-try-block	FunctionTryBlock	partial	V16: ordinary free functions, one int or catch-all handler, existing cleanup VM; sema_v16_try_*; constructor function-try-block not established
+handler-seq	HandlerSeq	partial	single handler only; sema_v7_exception_*
+handler	Handler	partial	int or catch-all, nested handlers; sema_v7_exception_*
+exception-declaration	ExceptionDeclaration	partial	int by value or lvalue-reference; sema_v7_exception_*
+noexcept-specifier	NoexceptSpecifier	partial	plain noexcept boundary; sema_v7_exception_noexcept_*
+subscript-expression	SubscriptExpression	partial	V17 independent evidence for prior one-index array access/mutation and bounds checks: sema_v17_subscript_array/bounds; not a new implementation
+function-call-expression	FunctionCallExpression	partial	Supported function-template calls, same-key recursion and nested specialization; sema_deep_recursive_* / nested_*; Trailing direct by-value pack deduction and direct argument expansion; sema_packs_fn_*; selected ADL, reference/value arguments and reference results; sema_v6_adl_* / ref_* / byvalue_*; V8 standard/user-defined conversion ranking, base pointer/reference/value arguments; sema_v8_*; V9 member calls, implicit object parameter, operator(), selected conversion function calls; sema_v9_*; V11 subobject-specific virtual dispatch, unique inherited methods, qualified calls; sema_v11_*; V26: ordinary reflected function by canonical symbol, existing conversion/default argument lowering; sema_v26_reflect_call*
+type-conversion-expression	TypeConversionExpression	partial	Scalar functional conversions, selected record prvalues and lifetime materialization; sema_v6_temp_*
+class-member-access-expression	ClassMemberAccessExpression	partial	Public direct or unambiguous inherited fields, local projection read/write and integral arrays; sema_record_v2_*; Projected this access and scalar reference-member read/write; sema_special_v3_this_*, sema_reference_v3_*; V9 direct and supported single-base method calls; sema_v9_pointer, sema_v9_inherited, sema_v9_base_*; V10 dynamic dispatch and qualified base calls; sema_v10_base_*, sema_v10_qualified_*; V11 unambiguous member lookup across multiple/repeated bases, data/function name conflict diagnostics; sema_v11_*
+post-increment-expression	PostIncrementExpression	partial	Discarded integral local postfix increment; nested side effects and overloaded operators unsupported
+post-decrement-expression	PostDecrementExpression	partial	V17 independent evidence for prior discarded integral local postfix decrement, unsigned wrap and invalid const/bool operands: sema_v17_decrement_*; not a new implementation

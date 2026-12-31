@@ -1,0 +1,889 @@
+# Light grammar: original token-level factoring of the C++ core syntax.
+# One alternative per line. ? = optional, + = nonempty repetition, * = repetition.
+# @... are lexer predicates; metadata after ; is a profile or external predicate.
+# No preprocessing, header units, or semantic name lookup in this grammar.
+translation-unit : declaration-seq?
+translation-unit : global-module-fragment? module-declaration declaration-seq? private-module-fragment?
+unit-item : declaration
+unit-item : module-declaration
+unit-item : @module Semicolon
+unit-item : @module Colon KwPrivate Semicolon
+unit-sequence : unit-item+
+global-tail : declaration-seq? module-declaration declaration-seq? private-module-fragment?
+module-tail : declaration-seq? private-module-fragment?
+# Names and literals
+identifier-name : @id
+typedef-name : @id ; predicate=TypeName
+typedef-name : simple-template-id ; predicate=TypeName
+namespace-name : @id ; predicate=NamespaceName
+namespace-alias : @id ; predicate=NamespaceName
+class-name : @id ; predicate=TypeName
+class-name : simple-template-id ; predicate=TypeName
+enum-name : @id ; predicate=TypeName
+simple-template-name : @id
+integer-literal : @integer
+floating-point-literal : @float
+character-literal : @char
+string-literal : @string+
+boolean-literal : KwTrue
+boolean-literal : KwFalse
+pointer-literal : KwNullptr
+user-defined-integer-literal : UserDefinedIntegerLiteral
+user-defined-floating-point-literal : UserDefinedFloatingLiteral
+user-defined-character-literal : UserDefinedCharacterLiteral
+user-defined-string-literal : @string* UserDefinedStringLiteral @string*
+user-defined-literal : user-defined-integer-literal
+user-defined-literal : user-defined-floating-point-literal
+user-defined-literal : user-defined-character-literal
+user-defined-literal : user-defined-string-literal
+literal : integer-literal
+literal : floating-point-literal
+literal : character-literal
+literal : string-literal
+literal : boolean-literal
+literal : pointer-literal
+literal : user-defined-literal
+unevaluated-string : @string+
+# Reflection and names
+splice-specifier : SpliceBegin constant-expression SpliceEnd
+splice-specialization-specifier : splice-specifier Less template-argument-list? @close_angle
+splice-scope-specifier : splice-specifier
+splice-scope-specifier : KwTemplate? splice-specialization-specifier
+unqualified-id : @id
+unqualified-id : operator-function-id
+unqualified-id : conversion-function-id
+unqualified-id : literal-operator-id
+unqualified-id : BitwiseNot type-name
+unqualified-id : BitwiseNot computed-type-specifier
+unqualified-id : template-id
+qualified-id : nested-name-specifier KwTemplate? unqualified-id
+qualified-id : nested-name-specifier KwTemplate? splice-specifier
+qualified-id : nested-name-specifier KwTemplate? splice-specialization-specifier
+nested-name-specifier : ScopeResolution
+nested-name-specifier : @id ScopeResolution ; predicate=ScopeName
+nested-name-specifier : simple-template-id ScopeResolution
+nested-name-specifier : computed-type-specifier ScopeResolution
+nested-name-specifier : splice-scope-specifier ScopeResolution
+nested-name-specifier : nested-name-specifier @id ScopeResolution
+nested-name-specifier : nested-name-specifier KwTemplate? simple-template-id ScopeResolution
+id-expression : unqualified-id
+id-expression : qualified-id
+id-expression : pack-index-expression
+pack-index-expression : id-expression Ellipsis LeftBracket constant-expression RightBracket
+reflection-name : nested-name-specifier? @id
+reflection-name : nested-name-specifier KwTemplate @id
+splice-expression : splice-specifier
+splice-expression : KwTemplate splice-specifier
+splice-expression : KwTemplate splice-specialization-specifier
+# Expressions, explicit precedence, separate right-associative assignment
+primary-expression : literal
+primary-expression : KwThis
+primary-expression : LeftParen expression RightParen
+primary-expression : id-expression
+primary-expression : lambda-expression
+primary-expression : fold-expression
+primary-expression : requires-expression
+primary-expression : splice-expression
+lambda-expression : lambda-introducer attribute-specifier-seq? lambda-declarator compound-statement
+lambda-expression : lambda-introducer Less template-parameter-list @close_angle requires-clause? attribute-specifier-seq? lambda-declarator compound-statement
+lambda-introducer : LeftBracket lambda-capture? RightBracket
+lambda-declarator : lambda-specifier-seq? noexcept-specifier? attribute-specifier-seq? trailing-return-type? function-contract-specifier-seq?
+lambda-declarator : LeftParen parameter-declaration-clause RightParen lambda-specifier-seq? noexcept-specifier? attribute-specifier-seq? trailing-return-type? requires-clause? function-contract-specifier-seq?
+lambda-specifier-seq : lambda-specifier+
+lambda-specifier : KwConsteval
+lambda-specifier : KwConstexpr
+lambda-specifier : KwMutable
+lambda-specifier : KwStatic
+lambda-capture : capture-default
+lambda-capture : capture-list
+lambda-capture : capture-default Comma capture-list
+capture-default : BitwiseAnd
+capture-default : Assign
+capture-list : capture
+capture-list : capture-list Comma capture
+capture : simple-capture
+capture : init-capture
+simple-capture : BitwiseAnd? @id Ellipsis?
+simple-capture : Star? KwThis
+init-capture : BitwiseAnd? Ellipsis? @id initializer
+fold-expression : LeftParen cast-expression fold-operator Ellipsis RightParen
+fold-expression : LeftParen Ellipsis fold-operator cast-expression RightParen
+fold-expression : LeftParen cast-expression fold-operator Ellipsis fold-operator cast-expression RightParen
+requires-expression : KwRequires requirement-parameter-list? requirement-body
+requirement-parameter-list : LeftParen parameter-declaration-clause RightParen
+requirement-body : LeftBrace requirement-seq RightBrace
+requirement-seq : requirement+
+requirement : simple-requirement
+requirement : type-requirement
+requirement : compound-requirement
+requirement : nested-requirement
+simple-requirement : expression Semicolon
+type-requirement : KwTypename nested-name-specifier? @id Semicolon
+type-requirement : KwTypename nested-name-specifier? KwTemplate? simple-template-id Semicolon
+compound-requirement : LeftBrace expression RightBrace noexcept-specifier? return-type-requirement? Semicolon
+return-type-requirement : Arrow type-constraint
+nested-requirement : KwRequires constraint-expression Semicolon
+postfix-expression : primary-expression
+postfix-expression : subscript-expression
+postfix-expression : function-call-expression
+postfix-expression : type-conversion-expression
+postfix-expression : class-member-access-expression
+postfix-expression : post-increment-expression
+postfix-expression : post-decrement-expression
+postfix-expression : cast-keyword Less type-id @close_angle LeftParen expression RightParen
+postfix-expression : KwTypeid LeftParen expression RightParen
+postfix-expression : KwTypeid LeftParen type-id RightParen
+subscript-expression : postfix-expression LeftBracket expression-list? RightBracket
+function-call-expression : postfix-expression LeftParen expression-list? RightParen
+type-conversion-expression : simple-type-specifier LeftParen expression-list? RightParen
+type-conversion-expression : typename-specifier LeftParen expression-list? RightParen
+type-conversion-expression : simple-type-specifier braced-init-list
+type-conversion-expression : typename-specifier braced-init-list
+class-member-access-expression : postfix-expression member-op KwTemplate? id-expression
+class-member-access-expression : postfix-expression member-op splice-expression
+post-increment-expression : postfix-expression Increment
+post-decrement-expression : postfix-expression Decrement
+member-op : Dot
+member-op : Arrow
+cast-keyword : KwDynamicCast
+cast-keyword : KwStaticCast
+cast-keyword : KwReinterpretCast
+cast-keyword : KwConstCast
+expression-list : initializer-list
+unary-expression : postfix-expression
+unary-expression : unary-operator cast-expression
+unary-expression : Increment cast-expression
+unary-expression : Decrement cast-expression
+unary-expression : await-expression
+unary-expression : KwSizeof unary-expression
+unary-expression : KwSizeof LeftParen nofun-type-id RightParen
+unary-expression : KwSizeof Ellipsis LeftParen @id RightParen
+unary-expression : KwAlignof LeftParen nofun-type-id RightParen
+unary-expression : noexcept-expression
+unary-expression : new-expression
+unary-expression : delete-expression
+unary-expression : reflect-expression
+unary-expression : type-trait-name LeftParen type-trait-argument-list RightParen
+unary-expression : @builtin_offsetof LeftParen type-id Comma @id RightParen
+unary-expression : @builtin_bit_cast LeftParen type-id Comma assignment-expression RightParen
+unary-expression : @builtin_va_arg LeftParen assignment-expression Comma type-id RightParen
+type-trait-name : @is_trivially_copyable
+type-trait-name : @is_trivially_destructible
+type-trait-name : @is_empty
+type-trait-name : @is_class
+type-trait-name : @is_abstract
+type-trait-name : @is_final
+type-trait-name : @is_destructible
+type-trait-name : @is_nothrow_destructible
+type-trait-name : @is_enum
+type-trait-name : @is_base_of
+type-trait-name : @is_convertible_to
+type-trait-name : @is_constructible
+type-trait-name : @is_nothrow_constructible
+type-trait-argument : type-id
+type-trait-argument-list : type-trait-argument Ellipsis?
+type-trait-argument-list : type-trait-argument-list Comma type-trait-argument Ellipsis?
+unary-operator : Star
+unary-operator : BitwiseAnd
+unary-operator : Plus
+unary-operator : Minus
+unary-operator : LogicalNot
+unary-operator : BitwiseNot
+await-expression : KwCoAwait cast-expression
+noexcept-expression : KwNoexcept LeftParen expression RightParen
+new-expression : ScopeResolution? KwNew new-placement? new-type-id new-initializer?
+new-expression : ScopeResolution? KwNew new-placement? LeftParen nofun-type-id RightParen new-initializer?
+new-placement : LeftParen expression-list RightParen
+new-type-id : type-specifier-seq new-declarator?
+new-declarator : ptr-operator new-declarator?
+new-declarator : noptr-new-declarator
+noptr-new-declarator : LeftBracket expression? RightBracket attribute-specifier-seq?
+noptr-new-declarator : noptr-new-declarator LeftBracket constant-expression RightBracket attribute-specifier-seq?
+new-initializer : LeftParen expression-list? RightParen
+new-initializer : braced-init-list
+delete-expression : ScopeResolution? KwDelete cast-expression
+delete-expression : ScopeResolution? KwDelete LeftBracket RightBracket cast-expression
+reflect-expression : Reflect ScopeResolution
+reflect-expression : Reflect reflection-name
+reflect-expression : Reflect type-id
+reflect-expression : Reflect id-expression
+cast-expression : unary-expression
+cast-expression : LeftParen nofun-type-id RightParen cast-expression
+pm-expression : cast-expression
+pm-expression : pm-expression DotStar cast-expression
+pm-expression : pm-expression ArrowStar cast-expression
+multiplicative-expression : pm-expression
+multiplicative-expression : multiplicative-expression Star pm-expression
+multiplicative-expression : multiplicative-expression Slash pm-expression
+multiplicative-expression : multiplicative-expression Percent pm-expression
+additive-expression : multiplicative-expression
+additive-expression : additive-expression Plus multiplicative-expression
+additive-expression : additive-expression Minus multiplicative-expression
+shift-expression : additive-expression
+shift-expression : shift-expression ShiftLeft additive-expression
+shift-expression : shift-expression ShiftRight additive-expression
+compare-expression : shift-expression
+compare-expression : compare-expression Spaceship shift-expression
+relational-expression : compare-expression
+relational-expression : relational-expression Less compare-expression
+relational-expression : relational-expression Greater compare-expression
+relational-expression : relational-expression LessEqual compare-expression
+relational-expression : relational-expression GreaterEqual compare-expression
+equality-expression : relational-expression
+equality-expression : equality-expression Equal relational-expression
+equality-expression : equality-expression NotEqual relational-expression
+and-expression : equality-expression
+and-expression : and-expression BitwiseAnd equality-expression
+exclusive-or-expression : and-expression
+exclusive-or-expression : exclusive-or-expression BitwiseXor and-expression
+inclusive-or-expression : exclusive-or-expression
+inclusive-or-expression : inclusive-or-expression BitwiseOr exclusive-or-expression
+logical-and-expression : inclusive-or-expression
+logical-and-expression : logical-and-expression LogicalAnd inclusive-or-expression
+logical-or-expression : logical-and-expression
+logical-or-expression : logical-or-expression LogicalOr logical-and-expression
+conditional-expression : logical-or-expression
+conditional-expression : logical-or-expression Question expression Colon assignment-expression
+yield-expression : KwCoYield assignment-expression
+yield-expression : KwCoYield braced-init-list
+throw-expression : KwThrow assignment-expression?
+assignment-expression : conditional-expression
+assignment-expression : yield-expression
+assignment-expression : throw-expression
+assignment-expression : logical-or-expression assignment-operator initializer-clause
+expression : assignment-expression
+expression : expression Comma assignment-expression
+constant-expression : conditional-expression
+# Statements (open/closed if alternatives remain packed; selection is syntax policy)
+statement : labeled-statement
+statement : attribute-specifier-seq? expression-statement
+statement : attribute-specifier-seq? compound-statement
+statement : attribute-specifier-seq? selection-statement
+statement : attribute-specifier-seq? iteration-statement
+statement : attribute-specifier-seq? expansion-statement
+statement : attribute-specifier-seq? jump-statement
+statement : attribute-specifier-seq? assertion-statement
+statement : declaration-statement
+statement : attribute-specifier-seq? try-block
+init-statement : expression-statement
+init-statement : simple-declaration
+init-statement : alias-declaration
+condition : expression
+condition : condition-declaration
+condition-declaration : attribute-specifier-seq? decl-specifier-seq declarator brace-or-equal-initializer
+condition-declaration : structured-binding-declaration initializer
+for-range-declaration : attribute-specifier-seq? decl-specifier-seq declarator
+for-range-declaration : structured-binding-declaration
+for-range-initializer : expr-or-braced-init-list
+label : attribute-specifier-seq? @id Colon
+label : attribute-specifier-seq? KwCase constant-expression Colon
+label : attribute-specifier-seq? KwDefault Colon
+labeled-statement : label statement
+expression-statement : expression? Semicolon
+compound-statement : LeftBrace statement-seq? label-seq? RightBrace
+statement-seq : statement-seq statement
+statement-seq : statement
+label-seq : label+
+selection-statement : KwIf KwConstexpr? LeftParen init-statement? condition RightParen statement else-clause?
+selection-statement : KwIf LogicalNot? KwConsteval compound-statement else-clause?
+selection-statement : KwSwitch LeftParen init-statement? condition RightParen statement
+else-clause : KwElse statement
+iteration-statement : KwWhile LeftParen condition RightParen statement
+iteration-statement : KwDo statement KwWhile LeftParen expression RightParen Semicolon
+iteration-statement : KwFor LeftParen init-statement condition? Semicolon expression? RightParen statement
+iteration-statement : KwFor LeftParen init-statement? for-range-declaration Colon for-range-initializer RightParen statement
+expansion-statement : KwTemplate KwFor LeftParen init-statement? for-range-declaration Colon expansion-initializer RightParen compound-statement
+expansion-initializer : expression
+expansion-initializer : expansion-init-list
+expansion-init-list : LeftBrace RightBrace
+expansion-init-list : LeftBrace expression-list Comma? RightBrace
+jump-statement : KwBreak Semicolon
+jump-statement : KwContinue Semicolon
+jump-statement : KwReturn expr-or-braced-init-list? Semicolon
+jump-statement : coroutine-return-statement
+jump-statement : KwGoto @id Semicolon
+jump-statement : KwBreak @id Semicolon ; gate=Cpp29Draft kind=LabeledBreakStatement
+jump-statement : KwContinue @id Semicolon ; gate=Cpp29Draft kind=LabeledContinueStatement
+coroutine-return-statement : KwCoReturn expr-or-braced-init-list? Semicolon
+assertion-statement : KwContractAssert assertion-control-specifier? attribute-specifier-seq? LeftParen conditional-expression RightParen Semicolon
+declaration-statement : block-declaration
+# Declaration groups. Specifier combinations are resolved by later C++ constraints.
+declaration-seq : declaration
+declaration-seq : declaration-seq declaration
+declaration : name-declaration
+declaration : special-declaration
+name-declaration : block-declaration
+name-declaration : nodeclspec-function-declaration
+name-declaration : function-definition
+name-declaration : friend-type-declaration
+name-declaration : template-declaration
+name-declaration : deduction-guide
+name-declaration : linkage-specification
+name-declaration : namespace-definition
+name-declaration : empty-declaration
+name-declaration : attribute-declaration
+name-declaration : module-import-declaration
+special-declaration : explicit-instantiation
+special-declaration : explicit-specialization
+special-declaration : export-declaration
+block-declaration : simple-declaration
+block-declaration : asm-declaration
+block-declaration : namespace-alias-definition
+block-declaration : using-declaration
+block-declaration : using-enum-declaration
+block-declaration : using-directive
+block-declaration : static_assert-declaration
+block-declaration : consteval-block-declaration
+block-declaration : alias-declaration
+block-declaration : opaque-enum-declaration
+nodeclspec-function-declaration : attribute-specifier-seq? declarator Semicolon ; predicate=NoTypeFunction
+nodeclspec-function-declaration : attribute-specifier-seq? declaration-modifier+ declarator Semicolon ; predicate=NoTypeFunction
+alias-declaration : KwUsing @id attribute-specifier-seq? Assign defining-type-id Semicolon
+sb-identifier : Ellipsis? @id attribute-specifier-seq?
+sb-identifier-list : sb-identifier
+sb-identifier-list : sb-identifier-list Comma sb-identifier
+structured-binding-declaration : attribute-specifier-seq? decl-specifier-seq ref-qualifier? LeftBracket sb-identifier-list RightBracket
+simple-declaration : attribute-specifier-seq? decl-specifier-seq init-declarator-list Semicolon
+simple-declaration : attribute-specifier-seq? standalone-type-declaration Semicolon
+simple-declaration : structured-binding-declaration initializer Semicolon
+standalone-type-declaration : class-specifier
+standalone-type-declaration : enum-specifier
+standalone-type-declaration : elaborated-type-specifier
+standalone-type-declaration : KwFriend elaborated-type-specifier
+static_assert-message : unevaluated-string
+static_assert-message : constant-expression
+static_assert-declaration : KwStaticAssert LeftParen constant-expression static-assert-tail? RightParen Semicolon
+static-assert-tail : Comma static_assert-message
+consteval-block-declaration : KwConsteval compound-statement
+empty-declaration : Semicolon
+attribute-declaration : attribute-specifier-seq Semicolon
+decl-specifier : storage-class-specifier
+decl-specifier : defining-type-specifier
+decl-specifier : function-specifier
+decl-specifier : KwFriend
+decl-specifier : KwTypedef
+decl-specifier : KwConstexpr
+decl-specifier : KwConsteval
+decl-specifier : KwConstinit
+decl-specifier : KwInline
+# Factored type groups: prevents arbitrary adjacent identifiers being eaten as decl-specifiers.
+decl-specifier-seq : declaration-modifier* type-core declaration-modifier* attribute-specifier-seq?
+decl-specifier-seq : declaration-modifier+ attribute-specifier-seq declaration-modifier* type-core declaration-modifier* attribute-specifier-seq?
+declaration-modifier : storage-class-specifier
+declaration-modifier : function-specifier
+declaration-modifier : cv-qualifier
+declaration-modifier : KwFriend
+declaration-modifier : KwTypedef
+declaration-modifier : KwConstexpr
+declaration-modifier : KwConsteval
+declaration-modifier : KwConstinit
+declaration-modifier : KwInline
+storage-class-specifier : KwStatic
+storage-class-specifier : KwThreadLocal
+storage-class-specifier : KwExtern
+storage-class-specifier : KwMutable
+function-specifier : KwVirtual
+function-specifier : explicit-specifier
+explicit-specifier : KwExplicit
+explicit-specifier : KwExplicit LeftParen constant-expression RightParen
+type-specifier : simple-type-specifier
+type-specifier : elaborated-type-specifier
+type-specifier : typename-specifier
+type-specifier : cv-qualifier
+type-specifier-seq : cv-qualifier* nondefining-type-core cv-qualifier* attribute-specifier-seq?
+defining-type-specifier : type-specifier
+defining-type-specifier : class-specifier
+defining-type-specifier : enum-specifier
+defining-type-specifier-seq : cv-qualifier* type-core cv-qualifier* attribute-specifier-seq?
+type-core : nondefining-type-core
+type-core : class-specifier
+type-core : enum-specifier
+nondefining-type-core : builtin-type-sequence
+nondefining-type-core : named-type-core
+nondefining-type-core : elaborated-type-specifier
+nondefining-type-core : typename-specifier
+nondefining-type-core : computed-type-specifier
+nondefining-type-core : placeholder-type-specifier
+builtin-type-sequence : builtin-type
+builtin-type-sequence : builtin-type-sequence cv-qualifier* builtin-type
+named-type-core : nested-name-specifier? type-name
+named-type-core : nested-name-specifier KwTemplate simple-template-id
+named-type-core : nested-name-specifier? simple-template-name ; predicate=TypeTemplateName
+named-type-core : pack-index-template-name
+simple-type-specifier : builtin-type
+simple-type-specifier : named-type-core
+simple-type-specifier : computed-type-specifier
+simple-type-specifier : placeholder-type-specifier
+type-name : @id ; predicate=TypeName
+type-name : simple-template-id ; predicate=TypeName
+computed-type-specifier : decltype-specifier
+computed-type-specifier : pack-index-specifier
+computed-type-specifier : splice-type-specifier
+pack-index-specifier : @id Ellipsis LeftBracket constant-expression RightBracket ; predicate=TypeName
+elaborated-type-specifier : class-key attribute-specifier-seq? nested-name-specifier? @id
+elaborated-type-specifier : class-key nested-name-specifier? KwTemplate? simple-template-id
+elaborated-type-specifier : KwEnum nested-name-specifier? @id
+decltype-specifier : KwDecltype LeftParen expression RightParen
+placeholder-type-specifier : type-constraint? KwAuto
+placeholder-type-specifier : type-constraint? KwDecltype LeftParen KwAuto RightParen
+splice-type-specifier : KwTypename? splice-specifier
+splice-type-specifier : KwTypename? KwTemplate? splice-specialization-specifier
+cv-qualifier-seq : cv-qualifier+
+cv-qualifier : KwConst
+cv-qualifier : KwVolatile
+init-declarator-list : init-declarator
+init-declarator-list : init-declarator-list Comma init-declarator
+init-declarator : declarator initializer
+init-declarator : declarator requires-clause? function-contract-specifier-seq?
+parameter-declaration-clause :
+parameter-declaration-clause : Ellipsis
+parameter-declaration-clause : parameter-declaration-list
+parameter-declaration-clause : parameter-declaration-list Comma? Ellipsis
+parameter-declaration-list : parameter-declaration
+parameter-declaration-list : parameter-declaration-list Comma parameter-declaration
+parameter-declaration : attribute-specifier-seq? KwThis? decl-specifier-seq declarator
+parameter-declaration : attribute-specifier-seq? decl-specifier-seq declarator Assign initializer-clause
+parameter-declaration : attribute-specifier-seq? KwThis? decl-specifier-seq abstract-declarator?
+parameter-declaration : attribute-specifier-seq? decl-specifier-seq abstract-declarator? Assign initializer-clause
+function-definition : attribute-specifier-seq? decl-specifier-seq? declarator virt-specifier-seq? function-contract-specifier-seq? function-body
+function-definition : attribute-specifier-seq? decl-specifier-seq? declarator requires-clause function-contract-specifier-seq? function-body
+function-definition : attribute-specifier-seq? declaration-modifier+ declarator virt-specifier-seq? function-contract-specifier-seq? function-body ; predicate=NoTypeFunction
+function-definition : attribute-specifier-seq? declaration-modifier+ declarator requires-clause function-contract-specifier-seq? function-body ; predicate=NoTypeFunction
+function-body : ctor-initializer? compound-statement
+function-body : function-try-block
+function-body : Assign KwDefault Semicolon
+function-body : deleted-function-body
+deleted-function-body : Assign KwDelete Semicolon
+deleted-function-body : Assign KwDelete LeftParen unevaluated-string RightParen Semicolon
+# Declarators and abstract declarators
+declarator : ptr-declarator
+declarator : noptr-declarator parameters-and-qualifiers trailing-return-type
+ptr-declarator : noptr-declarator
+ptr-declarator : ptr-operator ptr-declarator
+noptr-declarator : declarator-id attribute-specifier-seq?
+noptr-declarator : noptr-declarator parameters-and-qualifiers
+noptr-declarator : noptr-declarator LeftBracket constant-expression? RightBracket attribute-specifier-seq?
+noptr-declarator : LeftParen ptr-declarator RightParen
+parameters-and-qualifiers : LeftParen parameter-declaration-clause RightParen cv-qualifier-seq? ref-qualifier? noexcept-specifier? attribute-specifier-seq?
+trailing-return-type : Arrow nofun-type-id
+ptr-operator : Star attribute-specifier-seq? cv-qualifier-seq?
+ptr-operator : BitwiseAnd attribute-specifier-seq?
+ptr-operator : LogicalAnd attribute-specifier-seq?
+ptr-operator : nested-name-specifier Star attribute-specifier-seq? cv-qualifier-seq?
+ref-qualifier : BitwiseAnd
+ref-qualifier : LogicalAnd
+declarator-id : Ellipsis? id-expression
+type-id : type-specifier-seq abstract-declarator?
+defining-type-id : defining-type-specifier-seq abstract-declarator?
+nofun-type-id : type-specifier-seq nofun-declarator?
+nofun-declarator : ptr-nofun-declarator
+nofun-declarator : noptr-nofun-declarator parameters-and-qualifiers trailing-return-type
+ptr-nofun-declarator : noptr-nofun-declarator
+ptr-nofun-declarator : ptr-operator ptr-nofun-declarator?
+noptr-nofun-declarator : noptr-nofun-declarator parameters-and-qualifiers
+noptr-nofun-declarator : noptr-nofun-declarator? LeftBracket constant-expression? RightBracket attribute-specifier-seq?
+noptr-nofun-declarator : LeftParen ptr-nofun-declarator RightParen
+abstract-declarator : ptr-abstract-declarator
+abstract-declarator : noptr-abstract-declarator? parameters-and-qualifiers trailing-return-type
+abstract-declarator : abstract-pack-declarator
+ptr-abstract-declarator : noptr-abstract-declarator
+ptr-abstract-declarator : ptr-operator ptr-abstract-declarator?
+noptr-abstract-declarator : noptr-abstract-declarator? parameters-and-qualifiers
+noptr-abstract-declarator : noptr-abstract-declarator? LeftBracket constant-expression? RightBracket attribute-specifier-seq?
+noptr-abstract-declarator : LeftParen ptr-abstract-declarator RightParen
+abstract-pack-declarator : noptr-abstract-pack-declarator
+abstract-pack-declarator : ptr-operator abstract-pack-declarator
+noptr-abstract-pack-declarator : Ellipsis
+noptr-abstract-pack-declarator : noptr-abstract-pack-declarator parameters-and-qualifiers
+noptr-abstract-pack-declarator : noptr-abstract-pack-declarator LeftBracket constant-expression? RightBracket attribute-specifier-seq?
+# Initializers, enums, namespace, using
+initializer : brace-or-equal-initializer
+initializer : LeftParen expression-list RightParen
+brace-or-equal-initializer : Assign initializer-clause
+brace-or-equal-initializer : braced-init-list
+initializer-clause : assignment-expression
+initializer-clause : braced-init-list
+braced-init-list : LeftBrace RightBrace
+braced-init-list : LeftBrace initializer-list Comma? RightBrace
+braced-init-list : LeftBrace designated-initializer-list Comma? RightBrace
+initializer-list : initializer-clause Ellipsis?
+initializer-list : initializer-list Comma initializer-clause Ellipsis?
+designated-only-initializer-list : designated-initializer-clause
+designated-only-initializer-list : designated-only-initializer-list Comma designated-initializer-clause
+designated-initializer-list : designated-only-initializer-list
+designated-initializer-list : initializer-list Comma designated-only-initializer-list
+designated-initializer-clause : designator brace-or-equal-initializer
+designator : Dot @id
+expr-or-braced-init-list : expression
+expr-or-braced-init-list : braced-init-list
+enum-specifier : enum-head LeftBrace RightBrace
+enum-specifier : enum-head LeftBrace enumerator-list Comma? RightBrace
+enum-head : enum-key attribute-specifier-seq? enum-head-name? enum-base?
+enum-head-name : nested-name-specifier? @id
+opaque-enum-declaration : enum-key attribute-specifier-seq? enum-head-name enum-base? Semicolon
+enum-key : KwEnum
+enum-key : KwEnum KwClass
+enum-key : KwEnum KwStruct
+enum-base : Colon type-specifier-seq
+enumerator-list : enumerator-definition
+enumerator-list : enumerator-list Comma enumerator-definition
+enumerator-definition : enumerator
+enumerator-definition : enumerator Assign constant-expression
+enumerator : @id attribute-specifier-seq?
+using-enum-declaration : KwUsing KwEnum using-enum-declarator Semicolon
+using-enum-declarator : nested-name-specifier? @id
+using-enum-declarator : nested-name-specifier? simple-template-id
+using-enum-declarator : splice-type-specifier
+namespace-definition : named-namespace-definition
+namespace-definition : unnamed-namespace-definition
+namespace-definition : nested-namespace-definition
+named-namespace-definition : KwInline? KwNamespace attribute-specifier-seq? @id LeftBrace namespace-body RightBrace
+unnamed-namespace-definition : KwInline? KwNamespace attribute-specifier-seq? LeftBrace namespace-body RightBrace
+nested-namespace-definition : KwNamespace enclosing-namespace-specifier ScopeResolution KwInline? @id LeftBrace namespace-body RightBrace
+enclosing-namespace-specifier : @id
+enclosing-namespace-specifier : enclosing-namespace-specifier ScopeResolution KwInline? @id
+namespace-body : declaration-seq?
+namespace-alias-definition : KwNamespace @id Assign qualified-namespace-specifier Semicolon
+namespace-alias-definition : KwNamespace @id Assign splice-specifier Semicolon
+qualified-namespace-specifier : nested-name-specifier? namespace-name
+using-directive : attribute-specifier-seq? KwUsing KwNamespace qualified-namespace-specifier Semicolon
+using-directive : attribute-specifier-seq? KwUsing KwNamespace splice-specifier Semicolon
+using-declaration : KwUsing using-declarator-list Semicolon
+using-declarator-list : using-declarator Ellipsis?
+using-declarator-list : using-declarator-list Comma using-declarator Ellipsis?
+using-declarator : KwTypename? nested-name-specifier unqualified-id
+asm-declaration : attribute-specifier-seq? KwAsm asm-qualifier-seq? LeftParen balanced-token-seq RightParen Semicolon
+asm-qualifier-seq : asm-qualifier+
+asm-qualifier : KwVolatile
+asm-qualifier : KwInline
+linkage-specification : KwExtern unevaluated-string LeftBrace declaration-seq? RightBrace
+linkage-specification : KwExtern unevaluated-string name-declaration
+# Attributes and contracts. Balanced token sequences exist ONLY in standard opaque payloads.
+attribute-specifier-seq : attribute-specifier+
+attribute-specifier : LeftBracket LeftBracket attribute-using-prefix? attribute-list RightBracket RightBracket
+attribute-specifier : LeftBracket LeftBracket annotation-list RightBracket RightBracket
+attribute-specifier : alignment-specifier
+attribute-specifier : @declspec LeftParen balanced-token-seq? RightParen
+alignment-specifier : KwAlignas LeftParen nofun-type-id Ellipsis? RightParen
+alignment-specifier : KwAlignas LeftParen constant-expression Ellipsis? RightParen
+attribute-using-prefix : KwUsing attribute-namespace Colon
+attribute-list :
+attribute-list : attribute Ellipsis?
+attribute-list : attribute-list Comma attribute?
+attribute-list : attribute-list Comma attribute Ellipsis
+annotation-list : annotation Ellipsis?
+annotation-list : annotation-list Comma annotation Ellipsis?
+attribute : attribute-token attribute-argument-clause?
+annotation : Assign constant-expression
+attribute-token : @attribute_word
+attribute-token : attribute-scoped-token
+attribute-scoped-token : attribute-namespace ScopeResolution @attribute_word
+attribute-namespace : @attribute_word
+attribute-argument-clause : LeftParen balanced-token-seq? RightParen
+balanced-token-seq : balanced-token+
+balanced-token : @balanced
+balanced-token : LeftParen balanced-token-seq? RightParen
+balanced-token : LeftBracket balanced-token-seq? RightBracket
+balanced-token : LeftBrace balanced-token-seq? RightBrace
+balanced-token : SpliceBegin balanced-token-seq? SpliceEnd
+function-contract-specifier-seq : function-contract-specifier+
+function-contract-specifier : precondition-specifier
+function-contract-specifier : postcondition-specifier
+precondition-specifier : @pre assertion-control-specifier? attribute-specifier-seq? LeftParen conditional-expression RightParen
+postcondition-specifier : @post assertion-control-specifier? attribute-specifier-seq? LeftParen result-name-introducer? conditional-expression RightParen
+assertion-control-specifier : Less id-expression @close_angle
+attributed-identifier : @id attribute-specifier-seq?
+result-name-introducer : attributed-identifier Colon
+# Module unit grammar; header names intentionally excluded
+module-declaration : KwExport? @module module-name module-partition? attribute-specifier-seq? Semicolon
+module-name : module-name-qualifier? @id
+module-name-qualifier : @id Dot
+module-name-qualifier : module-name-qualifier @id Dot
+module-name-qualifier : @id Slash
+module-name-qualifier : module-name-qualifier @id Slash
+module-partition : Colon module-name
+export-declaration : KwExport name-declaration
+export-declaration : KwExport LeftBrace declaration-seq? RightBrace
+module-import-declaration : @import module-name attribute-specifier-seq? Semicolon
+module-import-declaration : @import module-partition attribute-specifier-seq? Semicolon
+global-module-fragment : @module Semicolon declaration-seq?
+private-module-fragment : @module Colon KwPrivate Semicolon declaration-seq?
+# Classes, operators, special members
+class-specifier : class-head LeftBrace member-specification? RightBrace
+class-head : class-key attribute-specifier-seq? class-head-name class-property-specifier-seq? base-clause?
+class-head : class-key attribute-specifier-seq? base-clause?
+class-head-name : nested-name-specifier? @id
+class-head-name : nested-name-specifier? simple-template-id
+class-property-specifier-seq : class-property-specifier+
+class-property-specifier : @final
+class-key : KwClass
+class-key : KwStruct
+class-key : KwUnion
+member-specification : member-entry+
+member-entry : member-declaration
+member-entry : access-specifier Colon
+member-declaration : attribute-specifier-seq? decl-specifier-seq? member-declarator-list Semicolon
+member-declaration : attribute-specifier-seq? declaration-modifier+ member-declarator-list Semicolon ; predicate=NoTypeFunction
+member-declaration : attribute-specifier-seq? standalone-type-declaration Semicolon
+member-declaration : function-definition
+member-declaration : friend-type-declaration
+member-declaration : using-declaration
+member-declaration : using-enum-declaration
+member-declaration : static_assert-declaration
+member-declaration : consteval-block-declaration
+member-declaration : template-declaration
+member-declaration : explicit-specialization
+member-declaration : deduction-guide
+member-declaration : alias-declaration
+member-declaration : opaque-enum-declaration
+member-declaration : empty-declaration
+member-declarator-list : member-declarator
+member-declarator-list : member-declarator-list Comma member-declarator
+member-declarator : declarator virt-specifier-seq? function-contract-specifier-seq? pure-specifier?
+member-declarator : declarator requires-clause function-contract-specifier-seq?
+member-declarator : declarator brace-or-equal-initializer
+member-declarator : @id? attribute-specifier-seq? Colon constant-expression brace-or-equal-initializer?
+virt-specifier-seq : virt-specifier+
+virt-specifier : @override
+virt-specifier : @final
+pure-specifier : Assign @zero
+friend-type-declaration : KwFriend friend-type-specifier-list Semicolon
+friend-type-specifier-list : friend-type-specifier Ellipsis?
+friend-type-specifier-list : friend-type-specifier-list Comma friend-type-specifier Ellipsis?
+friend-type-specifier : simple-type-specifier
+friend-type-specifier : elaborated-type-specifier
+friend-type-specifier : typename-specifier
+conversion-function-id : KwOperator conversion-type-id
+conversion-type-id : type-specifier-seq conversion-declarator?
+conversion-declarator : ptr-operator conversion-declarator?
+base-clause : Colon base-specifier-list
+base-specifier-list : base-specifier Ellipsis?
+base-specifier-list : base-specifier-list Comma base-specifier Ellipsis?
+base-specifier : attribute-specifier-seq? class-or-decltype
+base-specifier : attribute-specifier-seq? KwVirtual access-specifier? class-or-decltype
+base-specifier : attribute-specifier-seq? access-specifier KwVirtual? class-or-decltype
+class-or-decltype : nested-name-specifier? type-name
+class-or-decltype : nested-name-specifier KwTemplate simple-template-id
+class-or-decltype : computed-type-specifier
+access-specifier : KwPublic
+access-specifier : KwProtected
+access-specifier : KwPrivate
+ctor-initializer : Colon mem-initializer-list
+mem-initializer-list : mem-initializer Ellipsis?
+mem-initializer-list : mem-initializer-list Comma mem-initializer Ellipsis?
+mem-initializer : mem-initializer-id LeftParen expression-list? RightParen
+mem-initializer : mem-initializer-id braced-init-list
+mem-initializer-id : nested-name-specifier? @id
+mem-initializer-id : class-or-decltype
+operator-function-id : KwOperator operator
+operator : KwNew
+operator : KwNew LeftBracket RightBracket
+operator : KwDelete
+operator : KwDelete LeftBracket RightBracket
+operator : KwCoAwait
+operator : LeftParen RightParen
+operator : LeftBracket RightBracket
+operator : Arrow
+operator : operator-symbol
+literal-operator-id : KwOperator @string @id
+literal-operator-id : KwOperator UserDefinedStringLiteral
+# Templates (fact predicates annotate uses; names introduced here are not resolved here)
+template-declaration : template-head declaration
+template-declaration : template-head concept-definition
+template-head : KwTemplate Less template-parameter-list @close_angle requires-clause?
+template-parameter-list : template-parameter
+template-parameter-list : template-parameter-list Comma template-parameter
+requires-clause : KwRequires constraint-logical-or-expression
+constraint-logical-or-expression : constraint-logical-and-expression
+constraint-logical-or-expression : constraint-logical-or-expression LogicalOr constraint-logical-and-expression
+constraint-logical-and-expression : primary-expression
+constraint-logical-and-expression : constraint-logical-and-expression LogicalAnd primary-expression
+template-parameter : type-parameter
+template-parameter : parameter-declaration
+template-parameter : type-tt-parameter
+template-parameter : variable-tt-parameter
+template-parameter : concept-tt-parameter
+type-parameter : type-parameter-key Ellipsis? @id?
+type-parameter : type-parameter-key @id? Assign type-id
+type-parameter : type-constraint Ellipsis? @id?
+type-parameter : type-constraint @id? Assign type-id
+type-parameter-key : KwClass
+type-parameter-key : KwTypename
+type-constraint : nested-name-specifier? concept-name
+type-constraint : nested-name-specifier? concept-name Less template-argument-list? @close_angle
+concept-name : @id ; predicate=ConceptName
+type-tt-parameter : template-head type-parameter-key Ellipsis? @id?
+type-tt-parameter : template-head type-parameter-key @id? type-tt-parameter-default
+type-tt-parameter-default : Assign nested-name-specifier? KwTemplate? template-name
+variable-tt-parameter : template-head KwAuto Ellipsis? @id?
+variable-tt-parameter : template-head KwAuto @id? Assign nested-name-specifier? template-name
+concept-tt-parameter : KwTemplate Less template-parameter-list @close_angle KwConcept Ellipsis? @id?
+concept-tt-parameter : KwTemplate Less template-parameter-list @close_angle KwConcept @id? Assign nested-name-specifier? template-name
+simple-template-id : template-name Less template-argument-list? @close_angle
+template-id : simple-template-id
+template-id : operator-function-id Less template-argument-list? @close_angle
+template-id : literal-operator-id Less template-argument-list? @close_angle
+template-name : simple-template-name ; predicate=TemplateName
+template-name : pack-index-template-name
+pack-index-template-name : simple-template-name Ellipsis LeftBracket constant-expression RightBracket ; predicate=TemplateName
+template-argument-list : template-argument Ellipsis?
+template-argument-list : template-argument-list Comma template-argument Ellipsis?
+template-argument : template-argument-name
+template-argument : constant-expression
+template-argument : type-id
+template-argument : braced-init-list
+template-argument-name : nested-name-specifier? @id ; predicate=TemplateName
+template-argument-name : nested-name-specifier KwTemplate @id ; predicate=TemplateName
+constraint-expression : logical-or-expression
+deduction-guide : explicit-specifier? simple-template-name LeftParen parameter-declaration-clause RightParen Arrow simple-template-id requires-clause? Semicolon
+concept-definition : KwConcept @id attribute-specifier-seq? Assign constraint-expression Semicolon
+typename-specifier : KwTypename nested-name-specifier @id
+typename-specifier : KwTypename nested-name-specifier KwTemplate? simple-template-id
+explicit-instantiation : KwExtern? KwTemplate declaration
+explicit-specialization : KwTemplate Less @close_angle declaration
+# Exceptions
+try-block : KwTry compound-statement handler-seq
+function-try-block : KwTry ctor-initializer? compound-statement handler-seq
+handler-seq : handler+
+handler : KwCatch LeftParen exception-declaration RightParen compound-statement
+exception-declaration : Ellipsis
+exception-declaration : attribute-specifier-seq? type-specifier-seq declarator
+exception-declaration : attribute-specifier-seq? type-specifier-seq abstract-declarator?
+noexcept-specifier : KwNoexcept
+noexcept-specifier : KwNoexcept LeftParen constant-expression RightParen
+# Experimental syntax: explicitly opted in; never silently enabled.
+conditional-expression : logical-or-expression ExperimentalFatArrow conditional-expression ; gate=Implication kind=ImplicationExpression
+additive-expression : additive-expression ExperimentalUnicodeOperator multiplicative-expression ; gate=UnicodeOperators kind=UnicodeOperatorExpression
+additive-expression : additive-expression ExperimentalBacktick @id ExperimentalBacktick multiplicative-expression ; gate=Backtick kind=BacktickInfixExpression
+operator : ExperimentalUnicodeOperator ; gate=UnicodeOperators
+operator : ExperimentalBacktick @id ExperimentalBacktick ; gate=Backtick
+primary-expression : match-expression ; gate=PatternMatching
+match-expression : @match LeftParen expression RightParen LeftBrace match-arm+ RightBrace ; gate=PatternMatching kind=MatchExpression
+match-arm : KwCase pattern match-guard? ExperimentalFatArrow assignment-expression Semicolon ; gate=PatternMatching
+match-arm : KwCase pattern match-guard? ExperimentalFatArrow compound-statement ; gate=PatternMatching
+pattern : @wildcard
+pattern : inclusive-or-expression
+pattern : decl-specifier-seq declarator?
+pattern : structured-binding-declaration
+pattern : LeftParen pattern RightParen
+pattern : pattern LogicalOr pattern
+pattern : LeftBracket pattern-list? RightBracket
+pattern : LeftBrace pattern? RightBrace
+pattern : LeftBrace type-id Colon pattern RightBrace
+pattern : LeftBrace type-constraint Colon pattern RightBrace
+pattern : LeftBrace Dot @id RightBrace
+pattern : LeftBrace Dot @id Colon pattern RightBrace
+pattern-list : pattern-element
+pattern-list : pattern-list Comma pattern-element
+pattern-element : pattern Ellipsis?
+pattern-element : Ellipsis
+match-guard : KwIf LeftParen init-statement? condition RightParen
+statement : match-statement ; gate=PatternMatching
+match-statement : @match LeftParen expression RightParen LeftBrace match-statement-arm+ RightBrace ; gate=PatternMatching kind=MatchStatement
+match-statement-arm : KwCase pattern match-guard? ExperimentalFatArrow statement
+primary-expression : match-test ; gate=PatternMatching
+match-test : @match LeftParen expression Comma KwCase pattern RightParen ; gate=PatternMatching kind=PatternTestExpression
+condition : pattern-condition ; gate=PatternMatching
+pattern-condition : KwCase pattern Assign assignment-expression
+pattern-condition : pattern-condition LogicalAnd logical-and-expression
+pattern-condition : logical-and-expression LogicalAnd pattern-condition
+# P3951: lexer supplies one physical template-string token. Interpolation adapter is separate.
+primary-expression : ExperimentalTemplateStringBegin ; gate=TemplateStrings kind=TemplateStringExpression
+# More experimental grammar is versioned separately; not accepted by a catch-all.
+
+builtin-type : KwBool
+builtin-type : KwChar
+builtin-type : KwChar8T
+builtin-type : KwChar16T
+builtin-type : KwChar32T
+builtin-type : KwDouble
+builtin-type : KwFloat
+builtin-type : KwInt
+builtin-type : KwLong
+builtin-type : KwShort
+builtin-type : KwSigned
+builtin-type : KwUnsigned
+builtin-type : KwVoid
+builtin-type : KwWcharT
+
+assignment-operator : Assign
+assignment-operator : PlusAssign
+assignment-operator : MinusAssign
+assignment-operator : StarAssign
+assignment-operator : SlashAssign
+assignment-operator : PercentAssign
+assignment-operator : BitwiseAndAssign
+assignment-operator : BitwiseOrAssign
+assignment-operator : BitwiseXorAssign
+assignment-operator : ShiftLeftAssign
+assignment-operator : ShiftRightAssign
+
+fold-operator : Plus
+fold-operator : Minus
+fold-operator : Star
+fold-operator : Slash
+fold-operator : Percent
+fold-operator : BitwiseXor
+fold-operator : BitwiseAnd
+fold-operator : BitwiseOr
+fold-operator : ShiftLeft
+fold-operator : ShiftRight
+fold-operator : PlusAssign
+fold-operator : MinusAssign
+fold-operator : StarAssign
+fold-operator : SlashAssign
+fold-operator : PercentAssign
+fold-operator : BitwiseXorAssign
+fold-operator : BitwiseAndAssign
+fold-operator : BitwiseOrAssign
+fold-operator : ShiftLeftAssign
+fold-operator : ShiftRightAssign
+fold-operator : Assign
+fold-operator : Equal
+fold-operator : NotEqual
+fold-operator : Less
+fold-operator : Greater
+fold-operator : LessEqual
+fold-operator : GreaterEqual
+fold-operator : LogicalAnd
+fold-operator : LogicalOr
+fold-operator : Comma
+fold-operator : DotStar
+fold-operator : ArrowStar
+
+operator-symbol : Plus
+operator-symbol : Minus
+operator-symbol : Star
+operator-symbol : Slash
+operator-symbol : Percent
+operator-symbol : BitwiseXor
+operator-symbol : BitwiseAnd
+operator-symbol : BitwiseOr
+operator-symbol : BitwiseNot
+operator-symbol : LogicalNot
+operator-symbol : Assign
+operator-symbol : Less
+operator-symbol : Greater
+operator-symbol : PlusAssign
+operator-symbol : MinusAssign
+operator-symbol : StarAssign
+operator-symbol : SlashAssign
+operator-symbol : PercentAssign
+operator-symbol : BitwiseXorAssign
+operator-symbol : BitwiseAndAssign
+operator-symbol : BitwiseOrAssign
+operator-symbol : ShiftLeft
+operator-symbol : ShiftRight
+operator-symbol : ShiftLeftAssign
+operator-symbol : ShiftRightAssign
+operator-symbol : Equal
+operator-symbol : NotEqual
+operator-symbol : LessEqual
+operator-symbol : GreaterEqual
+operator-symbol : Spaceship
+operator-symbol : LogicalAnd
+operator-symbol : LogicalOr
+operator-symbol : Increment
+operator-symbol : Decrement
+operator-symbol : Comma
+operator-symbol : ArrowStar
