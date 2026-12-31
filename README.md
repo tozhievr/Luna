@@ -70,6 +70,12 @@ build/luna --target=macos -I SDK/MacOS Examples/MacOS/Main.cpp -o build/example.
 
 Windows and macOS packages ship a native `luna` that compiles `Sources/Driver/Windows` or `Sources/Driver/MacOS`.
 
+The Linux release also ships Luna LS and the VS Code extension:
+
+```sh
+python3 Tools/package_ide.py
+```
+
 ## Documentation
 
 | Topic | English | Русский |

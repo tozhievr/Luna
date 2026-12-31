@@ -70,6 +70,12 @@ build/luna --target=macos -I SDK/MacOS Examples/MacOS/Main.cpp -o build/example.
 
 Пакеты Windows и macOS содержат свой `luna`, который собирает `Sources/Driver/Windows` или `Sources/Driver/MacOS`.
 
+Linux-выпуск также содержит Luna LS и расширение VS Code:
+
+```sh
+python3 Tools/package_ide.py
+```
+
 ## Документация
 
 | Тема | English | Русский |

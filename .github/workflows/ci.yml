@@ -37,12 +37,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Clang, CMake and Ninja
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang lld ninja-build cmake libstdc++-16-dev || sudo apt-get install -y clang lld ninja-build cmake
-      - name: Build and test Luna LS
-        run: python3 Tools/language_server.py test
+      - name: Install Clang toolchain for Luna LS
+        run: sh Tools/setup_language_server.sh
+      - name: Build, test and pack Luna LS with the VS Code extension
+        run: python3 Tools/package_ide.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luna-ls
+          path: |
+            build/language-server/luna-ls
+            build/language-server/luna-ls-worker
+            build/luna-ls-*-linux-x64.vsix
 
   windows:
     needs: linux

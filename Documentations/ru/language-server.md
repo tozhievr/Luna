@@ -38,11 +38,11 @@ python3 Tools/language_server.py test
 ## VS Code
 
 ```sh
-cd vscode
-npm install
-npm run package
-code --install-extension luna-ls-1.0.0.vsix
+python3 Tools/package_ide.py
+code --install-extension build/luna-ls-$(tr -d '\n' < VERSION)-linux-x64.vsix
 ```
+
+CI собирает тот же VSIX. Linux-архив выпуска содержит `luna-ls`, `luna-ls-worker` и расширение.
 
 Расширение ищет `SDK/Luna/std.ixx` в рабочей области, затем встроенную копию. Явный выбор задают `luna.stdlibPaths` или `LUNA_STDLIB`. Для локальной сборки укажите `luna.serverPath` и `luna.workerPath` либо оставьте их пустыми: расширение найдёт `build/language-server`.
 
