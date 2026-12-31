@@ -1,0 +1,311 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+    Author Email : tozhievr@gmail.com
+*/
+
+export import Native.Expressions;
+
+export namespace luna::native
+{
+    constexpr Id TextSection = 1;
+    constexpr Id ConstSection = 2;
+    constexpr Id DataSection = 3;
+    constexpr Id ZeroSection = 4;
+
+    auto LabelId(Workspace& w) noexcept -> Id
+    {
+        if (w.LabelCount + 1 >= LabelLimit) return Limit(w, "label storage exhausted");
+        return ++w.LabelCount;
+    }
+
+    auto Bind(Workspace& w, Id id, Id section, Id offset) noexcept -> void
+    {
+        auto& label = w.Labels[id];
+        if (label.Section) Fail(w, "duplicate label definition");
+        label.Section = section;
+        label.Offset = offset;
+    }
+
+    auto Here(Workspace& w, Id label) noexcept -> void
+    {
+        Bind(w, label, TextSection, w.CodeSize);
+    }
+
+    auto Little(Byte* destination, Word value, Id length) noexcept -> void
+    {
+        for (Id i = 0; i < length; ++i)
+        {
+            destination[i] = static_cast<Byte>(value);
+            value >>= 8;
+        }
+    }
+
+    constexpr Id FrameStateLimit = 262144;
+
+    auto FrameState(Workspace& w, Id state) noexcept -> void
+    {
+        if (!w.FrameStates) return;
+        if (w.FrameCount == FrameStateLimit)
+        {
+            Limit(w, "unwind table exhausted");
+            return;
+        }
+        w.FrameStates[w.FrameCount++] = (w.CodeSize << 2) | state;
+    }
+
+    auto Emit(Workspace& w, Word instruction, Id length) noexcept -> void
+    {
+        if (w.CodeSize > ImageLimit - length)
+        {
+            Limit(w, "code storage exhausted");
+            return;
+        }
+        Little(w.Image + w.CodeSize, instruction, length);
+        w.CodeSize += length;
+    }
+
+    auto One(Workspace& w, Byte opcode) noexcept -> void
+    {
+        if (w.CodeSize == ImageLimit)
+        {
+            Limit(w, "code storage exhausted");
+            return;
+        }
+        w.Image[w.CodeSize++] = opcode;
+    }
+
+    auto FrameStart(Workspace& w) noexcept -> void
+    {
+        One(w, 0x55);
+        FrameState(w, 1);
+        Emit(w, 0xe58948, 3);
+        FrameState(w, 2);
+    }
+
+    // All near calls, branches and static addresses are PC-relative. Keep
+    // data displacements symbolic until the final page layout is known.
+    auto Relative(Workspace& w, Id target, Id addend = 0) noexcept -> void
+    {
+        if (w.Fixups == FixupLimit)
+        {
+            Limit(w, "relocation storage exhausted");
+            return;
+        }
+        auto& fixup = w.References[w.Fixups++];
+        fixup.Site = w.CodeSize;
+        fixup.Target = target;
+        fixup.Addend = addend;
+        Emit(w, 0, 4);
+    }
+
+    auto Jump(Workspace& w, Id label) noexcept -> void
+    {
+        One(w, 0xe9);
+        Relative(w, label);
+    }
+
+    auto Branch(Workspace& w, Id label, bool nonzero) noexcept -> void
+    {
+        Emit(w, 0xc08548, 3); // test rax,rax
+        Emit(w, nonzero ? 0x850f : 0x840f, 2);
+        Relative(w, label);
+    }
+
+    auto LoadValue(Workspace& w, Word value) noexcept -> void
+    {
+        if (!value) Emit(w, 0xc031, 2);
+        else if (value <= 0xffffffffull)
+        {
+            One(w, 0xb8);
+            Emit(w, value, 4);
+        }
+        else
+        {
+            Emit(w, 0xb848, 2);
+            Emit(w, value, 8);
+        }
+    }
+
+    auto FrameAddress(Workspace& w, Id slot) noexcept -> void
+    {
+        Id bits = slot >> 24;
+        slot &= 0xffffffu;
+        if (slot <= 128)
+        {
+            Emit(w, 0x458d48, 3);
+            One(w, static_cast<Byte>(0u - slot));
+        }
+        else
+        {
+            Emit(w, 0x858d48, 3);
+            Emit(w, 0u - slot, 4);
+        }
+        if (bits)
+        {
+            Emit(w, 0x2548, 2); // and rax,-alignment
+            Emit(w, 0u - (1u << bits), 4);
+        }
+    }
+
+    auto StaticAddress(Workspace& w, Id label) noexcept -> void
+    {
+        Emit(w, 0x058d48, 3); // lea rax,[rip+disp32]
+        Relative(w, label);
+    }
+
+    auto Offset(Workspace& w, Id offset) noexcept -> void
+    {
+        if (!offset) return;
+        if (offset < 128)
+        {
+            Emit(w, 0xc08348, 3);
+            One(w, static_cast<Byte>(offset));
+        }
+        else
+        {
+            Emit(w, 0x0548, 2);
+            Emit(w, offset, 4);
+        }
+    }
+
+    auto Push(Workspace& w) noexcept -> void
+    {
+        One(w, 0x50);
+        ++w.Depth;
+    }
+
+    auto Pop(Workspace& w, Id reg) noexcept -> void
+    {
+        if (!w.Depth)
+        {
+            Fail(w, "unbalanced temporary stack");
+            return;
+        }
+        if (reg > 7) One(w, 0x41);
+        One(w, static_cast<Byte>(0x58 + (reg & 7)));
+        --w.Depth;
+    }
+
+    auto AdjustStack(Workspace& w, Id slots, bool reserve) noexcept -> void
+    {
+        if (!slots) return;
+        Emit(w, reserve ? 0xec8148 : 0xc48148, 3);
+        Emit(w, slots * 8, 4);
+        if (reserve) w.Depth += slots;
+        else w.Depth -= slots;
+    }
+
+    auto Normalize(Workspace& w, Id type) noexcept -> void
+    {
+        if (type == Boolean)
+        {
+            Emit(w, 0xc0950fc08548ull, 6); // test rax,rax / setne al
+            Emit(w, 0xc0b60f, 3);
+            return;
+        }
+        Id size = w.Shapes[type].Size;
+        bool sign = IsSigned(w, type);
+        if (size == 1) Emit(w, sign ? 0xc0be0f48 : 0xc0b60f48, 4);
+        if (size == 2) Emit(w, sign ? 0xc0bf0f48 : 0xc0b70f48, 4);
+        if (size == 4)
+        {
+            if (sign) Emit(w, 0xc06348, 3);
+            else Emit(w, 0xc089, 2);
+        }
+    }
+
+    auto Fetch(Workspace& w, Id type) noexcept -> void
+    {
+        const auto& t = w.Shapes[type];
+        if (t.Kind == RecordType || t.Kind == ArrayType) return;
+        bool sign = IsSigned(w, type);
+        if (t.Size == 1) Emit(w, sign ? 0x00be0f48 : 0x00b60f48, 4);
+        else if (t.Size == 2) Emit(w, sign ? 0x00bf0f48 : 0x00b70f48, 4);
+        else if (t.Size == 4)
+        {
+            if (sign) Emit(w, 0x006348, 3);
+            else Emit(w, 0x008b, 2);
+        }
+        else if (t.Size == 8) Emit(w, 0x008b48, 3);
+        else Fail(w, "invalid scalar load");
+    }
+
+    // RDI is the destination and RAX the normalized scalar or source
+    // address. A record assignment evaluates to the destination object.
+    auto Store(Workspace& w, Id type) noexcept -> void
+    {
+        const auto& t = w.Shapes[type];
+        if (t.Kind == RecordType || t.Kind == ArrayType)
+        {
+            Emit(w, 0xf88948c68948ull, 6); // mov rsi,rax / mov rax,rdi
+            One(w, 0xb9);
+            Emit(w, t.Size, 4);
+            Emit(w, 0xa4f3, 2); // rep movsb
+        }
+        else if (t.Size == 1) Emit(w, 0x0788, 2);
+        else if (t.Size == 2) Emit(w, 0x078966, 3);
+        else if (t.Size == 4) Emit(w, 0x0789, 2);
+        else if (t.Size == 8) Emit(w, 0x078948, 3);
+        else Fail(w, "invalid scalar store");
+    }
+
+    auto Clear(Workspace& w, Id bytes) noexcept -> void
+    {
+        Emit(w, 0xc031c78948ull, 5); // mov rdi,rax / xor eax,eax
+        One(w, 0xb9);
+        Emit(w, bytes, 4);
+        Emit(w, 0xaaf3, 2);
+    }
+
+    auto Scale(Workspace& w, Id size) noexcept -> void
+    {
+        if (size == 1) return;
+        if (!size) Fail(w, "arithmetic on incomplete pointer");
+        Emit(w, 0xc06948, 3); // imul rax,rax,size
+        Emit(w, size, 4);
+    }
+
+    auto SetCondition(Workspace& w, Id op, bool sign) noexcept -> void
+    {
+        Id test = 0;
+        if (op == Equal) test = 0x94;
+        if (op == Different) test = 0x95;
+        if (op == '<') test = sign ? 0x9c : 0x92;
+        if (op == '>') test = sign ? 0x9f : 0x97;
+        if (op == AtMost) test = sign ? 0x9e : 0x96;
+        if (op == AtLeast) test = sign ? 0x9d : 0x93;
+        if (!test) Fail(w, "unknown comparison");
+        One(w, 0x0f);
+        One(w, static_cast<Byte>(test));
+        One(w, 0xc0);
+        Emit(w, 0xc0b60f, 3);
+    }
+
+    auto Compare(Workspace& w, Id op, bool sign) noexcept -> void
+    {
+        Emit(w, 0xc83948, 3); // cmp rax,rcx
+        SetCondition(w, op, sign);
+    }
+
+    // Both operands have undergone the usual conversions. The left one
+    // is in RAX, the right one in RCX (CL for variable shifts).
+    auto Calculate(Workspace& w, Id op, bool sign) noexcept -> void
+    {
+        if (op == '+') Emit(w, 0xc80148, 3);
+        else if (op == '-') Emit(w, 0xc82948, 3);
+        else if (op == '*') Emit(w, 0xc1af0f48, 4);
+        else if (op == '&') Emit(w, 0xc82148, 3);
+        else if (op == '|') Emit(w, 0xc80948, 3);
+        else if (op == '^') Emit(w, 0xc83148, 3);
+        else if (op == ShiftLeft) Emit(w, 0xe0d348, 3);
+        else if (op == ShiftRight) Emit(w, sign ? 0xf8d348 : 0xe8d348, 3);
+        else if (op == '/' || op == '%')
+        {
+            if (sign) Emit(w, 0xf9f7489948ull, 5); // cqo / idiv rcx
+            else Emit(w, 0xf1f748d231ull, 5); // xor edx,edx / div rcx
+            if (op == '%') Emit(w, 0xd08948, 3);
+        }
+        else Compare(w, op, sign);
+    }
+}
