@@ -1,0 +1,127 @@
+{
+  "name": "luna-ls",
+  "displayName": "Luna Language Server",
+  "description": "Luna Labs client for the Luna language server: process-isolated analysis, module-aware hover, definition, completion with auto-import, signature help, references and rename for C++26/29 modules.",
+  "version": "1.0.0",
+  "publisher": "lunalabs",
+  "license": "MIT",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Programming Languages"],
+  "keywords": ["c++", "c++26", "c++29", "modules", "language server", "luna"],
+  "activationEvents": [
+    "onLanguage:cpp",
+    "workspaceContains:.cppls.toml",
+    "workspaceContains:.luna-ls.toml",
+    "workspaceContains:.cpp-ls.toml"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "customEditors": [{
+      "viewType": "luna.lintEditor",
+      "displayName": "LunaLint",
+      "selector": [{ "filenamePattern": "**/.cppls.toml" }],
+      "priority": "default"
+    }],
+    "languages": [
+      {
+        "id": "cpp",
+        "extensions": [".cppm", ".ixx", ".ccm"]
+      }
+    ],
+    "commands": [
+      { "command": "luna.restart", "title": "Luna: Restart Language Server" },
+      { "command": "luna.showStatus", "title": "Luna: Show Server Status" },
+      { "command": "luna.showOutput", "title": "Luna: Show Output" },
+      { "command": "luna.openConfig", "title": "Luna: Configure LunaLint (.cppls.toml)" }
+    ],
+    "configuration": {
+      "title": "Luna Language Server",
+      "properties": {
+        "luna.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the Luna language server."
+        },
+        "luna.semanticQuickFixes": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer local edits checked by the Luna analysis frontend in Quick Fix (Ctrl+.)."
+        },
+        "luna.lint": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run LunaLint in the analysis session using the nearest .cppls.toml or lint.toml."
+        },
+        "luna.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to luna-ls. Empty: the bundled bin/, then $LUNA_LS_HOME, then <workspace>/build/language-server, then PATH."
+        },
+        "luna.workerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to luna-ls-worker. Empty: next to the server executable."
+        },
+        "luna.workers": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "description": "Number of analysis worker processes. 0 = automatic (from .luna-ls.toml / CPU count)."
+        },
+        "luna.analysisBudgetMs": {
+          "type": "integer",
+          "default": 10000,
+          "minimum": 100,
+          "description": "Soft budget of a diagnostics analysis; the worker is killed and restarted at 3x."
+        },
+        "luna.navigationBudgetMs": {
+          "type": "integer",
+          "default": 2000,
+          "minimum": 100,
+          "description": "Soft budget of hover / definition / completion / signature help."
+        },
+        "luna.workspaceBudgetMs": {
+          "type": "integer",
+          "default": 8000,
+          "minimum": 100,
+          "description": "Soft budget of workspace-wide requests (references, rename)."
+        },
+        "luna.stdlibPaths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Directories of the standard library modules. They are indexed for lookup but never edited by rename. $LUNA_STDLIB is added automatically."
+        },
+        "luna.language": {
+          "type": "string",
+          "enum": ["auto", "ru", "en"],
+          "default": "auto",
+          "description": "Language of hover labels and rename refusals. auto follows the VS Code display language."
+        },
+        "luna.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Luna LS status item."
+        },
+        "luna.trace.server": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "description": "Trace the communication between VS Code and the server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "check": "node --check extension.js && node --check scripts/stage.js && node test/quickFixes.js && node test/lintEditor.js",
+    "test": "node test/smoke.js",
+    "stage": "node scripts/stage.js",
+    "package": "npm run stage && vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.0.0"
+  }
+}

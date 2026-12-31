@@ -80,6 +80,7 @@ build/luna --target=macos -I SDK/MacOS Examples/MacOS/Main.cpp -o build/example.
 | Сценарии | [use cases](Documentations/en/use-cases.md) | [сценарии](Documentations/ru/use-cases.md) |
 | Замеры | [benchmarks](Documentations/en/benchmarks.md) | [замеры](Documentations/ru/benchmarks.md) |
 | Самосборка и CI | [self-host](Documentations/en/selfhost.md) | [самосборка](Documentations/ru/selfhost.md) |
+| Языковой сервер и VS Code | [language server](Documentations/en/language-server.md) | [языковой сервер](Documentations/ru/language-server.md) |
 
 Подробности Native, SEAL, Skarn и исторического дерева recode остаются в [`Documentations/`](Documentations/README.md).
 
@@ -95,6 +96,8 @@ build/luna --target=macos -I SDK/MacOS Examples/MacOS/Main.cpp -o build/example.
 | `SDK/Linux`, `SDK/Windows`, `SDK/MacOS` | Модули ввода-вывода Native |
 | `Examples` | Короткие программы для каждой цели Native |
 | `Tools` | Посев, самосборка, проверки, тег выпуска |
+| `cppls`, `Host` | Языковой сервер Luna LS и хостовый фронтенд анализа |
+| `vscode` | Расширение VS Code для Luna LS |
 | `.github/workflows` | CI, самосборка и GitHub Releases |
 
 ## Лицензия

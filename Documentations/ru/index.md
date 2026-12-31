@@ -10,6 +10,7 @@ Luna Labs публикует Luna как самостоятельный комп
 4. [Сценарии](use-cases.md)
 5. [Замеры](benchmarks.md)
 6. [Самосборка, CI и выпуски](selfhost.md)
+7. [Языковой сервер и VS Code](language-server.md)
 
 English pages: [../en/index.md](../en/index.md).
 

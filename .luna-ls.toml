@@ -1,0 +1,6 @@
+[language]
+standard = "c++29"
+
+[server]
+workers = "auto"
+latencyProfile = "balanced"

@@ -1,0 +1,415 @@
+{
+  "schema": 1,
+  "root": ".",
+  "profiles": {
+    "winx64": {
+      "dialect": "cpp29@draft",
+      "defect_reports": [],
+      "extensions": [],
+      "modules": {
+        "pal.config": {
+          "interface": "pal/config.ixx",
+          "provider": "source"
+        },
+        "pal.winnt.core": {
+          "interface": "pal/winnt/core.ixx",
+          "provider": "source"
+        },
+        "pal.memory": {
+          "interface": "pal/memory.ixx",
+          "provider": "source"
+        },
+        "pal.sync": {
+          "interface": "pal/sync.ixx",
+          "provider": "source"
+        },
+        "pal.thread": {
+          "interface": "pal/thread.ixx",
+          "provider": "source"
+        },
+        "pal.clock": {
+          "interface": "pal/clock.ixx",
+          "provider": "source"
+        },
+        "pal.io": {
+          "interface": "pal/io.ixx",
+          "provider": "source"
+        },
+        "pal.runtime": {
+          "interface": "pal/runtime.ixx",
+          "provider": "source"
+        },
+        "pal": {
+          "interface": "pal.ixx",
+          "provider": "source"
+        },
+        "std.types": {
+          "interface": "std/types.ixx",
+          "provider": "source"
+        },
+        "std.traits": {
+          "interface": "std/traits.ixx",
+          "provider": "source"
+        },
+        "std.utility": {
+          "interface": "std/utility.ixx",
+          "provider": "source"
+        },
+        "std.limits": {
+          "interface": "std/limits.ixx",
+          "provider": "source"
+        },
+        "std.exception": {
+          "interface": "std/exception.ixx",
+          "provider": "source"
+        },
+        "std.memory": {
+          "interface": "std/memory.ixx",
+          "provider": "source"
+        },
+        "std.vocab": {
+          "interface": "std/vocab.ixx",
+          "provider": "source"
+        },
+        "std.functional": {
+          "interface": "std/functional.ixx",
+          "provider": "source"
+        },
+        "std.chrono": {
+          "interface": "std/chrono.ixx",
+          "provider": "source"
+        },
+        "std.concurrency": {
+          "interface": "std/concurrency.ixx",
+          "provider": "source"
+        },
+        "std.execution": {
+          "interface": "std/execution.ixx",
+          "provider": "source"
+        },
+        "std.vectorize": {
+          "interface": "std/vectorize.ixx",
+          "provider": "source"
+        },
+        "std.iterator": {
+          "interface": "std/iterator.ixx",
+          "provider": "source"
+        },
+        "std.ranges": {
+          "interface": "std/ranges.ixx",
+          "provider": "source"
+        },
+        "std.algorithm": {
+          "interface": "std/algorithm.ixx",
+          "provider": "source"
+        },
+        "std.math": {
+          "interface": "std/math.ixx",
+          "provider": "source"
+        },
+        "std.collections.string": {
+          "interface": "std/collections/string.ixx",
+          "provider": "source"
+        },
+        "std.collections.sequence": {
+          "interface": "std/collections/sequence.ixx",
+          "provider": "source"
+        },
+        "std.collections.assoc": {
+          "interface": "std/collections/assoc.ixx",
+          "provider": "source"
+        },
+        "std.collections.vector": {
+          "interface": "std/collections/vector.ixx",
+          "provider": "source"
+        },
+        "std.collections": {
+          "interface": "std/collections.ixx",
+          "provider": "source"
+        },
+        "std.text": {
+          "interface": "std/text.ixx",
+          "provider": "source"
+        },
+        "std.io": {
+          "interface": "std/io.ixx",
+          "provider": "source"
+        },
+        "std.filesystem": {
+          "interface": "std/filesystem.ixx",
+          "provider": "source"
+        },
+        "std": {
+          "interface": "std.ixx",
+          "provider": "source"
+        },
+        "std.meta": {
+          "interface": "std/meta.ixx",
+          "provider": "source"
+        }
+      },
+      "contract_modes": [
+        "ignore",
+        "observe",
+        "enforce",
+        "quick-enforce"
+      ]
+    }
+  },
+  "programs": [
+    {
+      "id": "luna-stl-winx64",
+      "units": [
+        {
+          "file": "pal/config.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.config"
+        },
+        {
+          "file": "pal/winnt/core.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.winnt.core"
+        },
+        {
+          "file": "pal/winnt/runtime.cpp",
+          "profile": "winx64",
+          "kind": "source"
+        },
+        {
+          "file": "pal/memory.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.memory"
+        },
+        {
+          "file": "pal/sync.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.sync"
+        },
+        {
+          "file": "pal/thread.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.thread"
+        },
+        {
+          "file": "pal/clock.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.clock"
+        },
+        {
+          "file": "pal/io.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.io"
+        },
+        {
+          "file": "pal/runtime.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.runtime"
+        },
+        {
+          "file": "pal.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal"
+        },
+        {
+          "file": "std/types.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.types"
+        },
+        {
+          "file": "std/traits.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.traits"
+        },
+        {
+          "file": "std/utility.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.utility"
+        },
+        {
+          "file": "std/limits.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.limits"
+        },
+        {
+          "file": "std/exception.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.exception"
+        },
+        {
+          "file": "std/memory.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.memory"
+        },
+        {
+          "file": "std/vocab.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.vocab"
+        },
+        {
+          "file": "std/functional.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.functional"
+        },
+        {
+          "file": "std/chrono.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.chrono"
+        },
+        {
+          "file": "std/concurrency.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.concurrency"
+        },
+        {
+          "file": "std/execution.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.execution"
+        },
+        {
+          "file": "std/vectorize.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.vectorize"
+        },
+        {
+          "file": "std/iterator.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.iterator"
+        },
+        {
+          "file": "std/ranges.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.ranges"
+        },
+        {
+          "file": "std/algorithm.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.algorithm"
+        },
+        {
+          "file": "std/math.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.math"
+        },
+        {
+          "file": "std/collections/string.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.collections.string"
+        },
+        {
+          "file": "std/collections/sequence.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.collections.sequence"
+        },
+        {
+          "file": "std/collections/assoc.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.collections.assoc"
+        },
+        {
+          "file": "std/collections/vector.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.collections.vector"
+        },
+        {
+          "file": "std/collections.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.collections"
+        },
+        {
+          "file": "std/text.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.text"
+        },
+        {
+          "file": "std/io.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.io"
+        },
+        {
+          "file": "std/filesystem.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.filesystem"
+        },
+        {
+          "file": "std.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std"
+        },
+        {
+          "file": "std/meta.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "std.meta"
+        }
+      ]
+    },
+    {
+      "id": "pal-nextos",
+      "units": [
+        {
+          "file": "pal/config.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.config"
+        },
+        {
+          "file": "pal/nextos.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.nextos"
+        }
+      ]
+    },
+    {
+      "id": "pal-posix",
+      "units": [
+        {
+          "file": "pal/config.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.config"
+        },
+        {
+          "file": "pal/posix.ixx",
+          "profile": "winx64",
+          "kind": "module_interface",
+          "module": "pal.posix"
+        }
+      ]
+    }
+  ]
+}
