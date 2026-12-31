@@ -1,6 +1,7 @@
 """Stream uops.info via Expat. Retain only a fixed set of lowering costs."""
 import argparse
 import csv
+import gzip
 import json
 from pathlib import Path
 import re
@@ -11,6 +12,21 @@ from xml.parsers import expat
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'Library/instructions.xml'
+SOURCE_GZ = ROOT / 'Library/instructions.xml.gz'
+
+
+def source_path():
+    if SOURCE.exists():
+        return SOURCE
+    return SOURCE_GZ
+
+
+def open_source(path):
+    if path.suffix == '.gz':
+        return gzip.open(path, 'rb')
+    return path.open('rb')
+
+
 FORMS = ROOT / 'Library/Skarn/forms.tsv'
 OUTPUT = ROOT / 'Sources/Skarn/Uops.ixx'
 CHUNK = 32768
@@ -101,7 +117,7 @@ def scan(path, forms, database=None):
 
     parser.StartElementHandler = start
     parser.EndElementHandler = end
-    with path.open('rb') as stream:
+    with open_source(path) as stream:
         while chunk := stream.read(CHUNK):
             parser.Parse(chunk, False)
         parser.Parse(b'', True)
@@ -160,12 +176,12 @@ def main():
             db = sqlite3.connect(output)
             try:
                 with db:
-                    result = scan(SOURCE, forms, db)
+                    result = scan(source_path(), forms, db)
             finally:
                 db.close()
             output.replace(path)
     else:
-        result = scan(SOURCE, forms)
+        result = scan(source_path(), forms)
     costs, count, measurements, date = result
     generated = render(costs, forms, date)
     if args.check:
