@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 80" role="img" aria-label="Luna Labs">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8B7CFF"/>
+      <stop offset="1" stop-color="#4C3BCF"/>
+    </linearGradient>
+  </defs>
+  <circle cx="40" cy="40" r="28" fill="url(#g)"/>
+  <circle cx="52" cy="34" r="22" fill="#0E1020"/>
+  <circle cx="28" cy="30" r="3" fill="#F4F1FF"/>
+  <text x="84" y="38" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700" fill="#1B1F3B">Luna</text>
+  <text x="84" y="62" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" letter-spacing="3" fill="#5B6280">LABS</text>
+</svg>
