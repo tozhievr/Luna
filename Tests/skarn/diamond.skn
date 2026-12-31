@@ -1,0 +1,16 @@
+fn @diamond(%x:i64, %y:i64) -> i64 {
+^entry:
+  %keep = xor %x, %y
+  br (icmp.ult %x, %y), ^less, ^more
+^less:
+  %a = add %x, %y
+  jump ^merge(%a)
+^more:
+  %b = sub %x, %y
+  jump ^merge(%b)
+^merge(%p:i64):
+  %t = mul %p, (iconst.i64 3)
+  jump ^done(%t)
+^done(%r:i64):
+  ret (add %keep, %r)
+}

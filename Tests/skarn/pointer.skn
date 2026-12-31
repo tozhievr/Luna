@@ -1,0 +1,5 @@
+fn @caller(%base:ptr, %index:i64, %m:mem<0>, %b:mem<5>) -> i64 {
+^entry:
+  %p, %next, %last = call.ptr @element(%base, %index), %m, %b
+  ret (load.i64 %next, %p), %next, %last
+}

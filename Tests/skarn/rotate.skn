@@ -1,0 +1,11 @@
+fn @rotate(%x:i64, %y:i64) -> i64 {
+^entry:
+  %bias = xor %x, %y
+  jump ^loop(%x, %y, (iconst.i64 3), (iconst.i64 5), (iconst.i64 7), (iconst.i64 11), (iconst.i64 13), (iconst.i64 10))
+^loop(%a:i64, %b:i64, %c:i64, %d:i64, %e:i64, %f:i64, %g:i64, %n:i64):
+  %step = add (xor %a, %bias), %g
+  %next = sub %n, (iconst.i64 1)
+  br (icmp.ne %next, (iconst.i64 0)), ^loop(%b, %c, %d, %e, %f, %g, %step, %next), ^done(%step)
+^done(%value:i64):
+  ret (xor %value, %bias)
+}

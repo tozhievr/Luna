@@ -1,0 +1,9 @@
+fn @swap(%x:i64, %y:i64) -> i64 {
+^entry:
+  jump ^loop(%x, %y, (iconst.i64 3))
+^loop(%left:i64, %right:i64, %remaining:i64):
+  %next = sub %remaining, (iconst.i64 1)
+  br (icmp.sgt %remaining, (iconst.i64 0)), ^loop(%right, %left, %next), ^exit(%left)
+^exit(%r:i64):
+  ret %r
+}

@@ -1,0 +1,7 @@
+fn @caller(%x:i64,%y:i64,%m:mem<0>) -> i64 {
+^entry:
+  %z = add %x, %y
+  %r, %next = call.i64 @combine(%x, %y, %x, %y, %x, %y, %x, %z), %m
+  %s, %last = call.i64 @combine(%r, %y, %x, %y, %x, %y, %x, %z), %next
+  ret (add %s, %z), %last
+}

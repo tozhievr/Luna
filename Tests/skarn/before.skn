@@ -1,0 +1,7 @@
+fn @before(%p:ptr, %value:i64, %m:mem<0>) -> i64 {
+^entry:
+  %old = load.i64 %m, %p
+  %written = store.i64 %m, %p, %value
+  %current = load.i64 %written, %p
+  ret (add %old, %current), %written
+}
