@@ -1,0 +1,43 @@
+# Pointer and null constants
+ok	int x;constexpr int* p=&x;static_assert(p!=nullptr);
+ok	int x;constexpr int* p=&x;constexpr int* q=p;static_assert(q==p);
+ok	constexpr int* p=nullptr;static_assert(p==nullptr);
+ok	constexpr int* p=0;static_assert(p==nullptr);
+ok	constexpr auto p=nullptr;static_assert(p==nullptr);
+ok	int x;constexpr auto p=&x;static_assert(p!=nullptr);
+ok	int x;constexpr auto* p=&x;static_assert(p!=nullptr);
+
+# Template argument identity and array bounds
+ok	int x;constexpr int* p=&x;template<int* P>struct V{};V<p> a;V<&x> b=a;
+LGT-00060001	int x;int y;constexpr int* p=&x;template<int* P>struct V{};V<p> a;V<&y> b=a;
+ok	int x;constexpr int* p=&x;constexpr int* q=p;template<int* P>struct V{};V<p> a;V<q> b=a;
+ok	int a[3];constexpr int* p=a+1;template<int* P>struct V{};V<p> v;V<&a[1]> w=v;
+ok	int a[3];constexpr int* p=a+3;template<int* P>struct V{};V<p> v;V<a+3> w=v;
+LGT-00110001	int a[3];constexpr int* p=a+4;
+LGT-00110001	int a[3];constexpr int* p=a-1;
+
+# Qualification and null conversions
+ok	int x;constexpr int* p=&x;template<const int* P>struct V{};V<p> a;V<&x> b=a;
+ok	const int x=42;constexpr const int* p=&x;template<const int* P>struct V{};V<p> a;V<&x> b=a;
+LGT-000F0019	int x;constexpr const int* p=&x;template<int* P>struct V{};V<p> a;
+ok	constexpr int* p=nullptr;template<int* P>struct V{};V<p> a;V<nullptr> b=a;
+ok	constexpr auto p=nullptr;template<int* P>struct V{};V<p> a;V<nullptr> b=a;
+
+# Storage duration and mutability
+ok	int x;template<int* P>struct V{};void f(){constexpr int* p=&x;V<p> a;V<&x> b=a;}
+LGT-00110001	void f(){int x;constexpr int* p=&x;}
+LGT-00110001	int x;int* p=&x;constexpr int* q=p;
+LGT-0006000A	int x;constexpr int* p=&x;void f(){p=nullptr;}
+ok	int x;constexpr int* p=&x;void f(){*p=1;}
+
+# Defaults, constraints and chained offsets
+ok	int x;constexpr int* p=&x;template<int* P=p>struct V{};V<> a;V<&x> b=a;
+ok	int x;constexpr int* p=&x;template<int* P>requires (P!=nullptr) struct V{};V<p> a;
+LGT-00100001	constexpr int* p=nullptr;template<int* P>requires (P!=nullptr) struct V{};V<p> a;
+ok	int a[4];constexpr int* p=&a[1];constexpr int* q=p+1;template<int* P>struct V{};V<q> v;V<a+2> w=v;
+ok	int a[4];constexpr int* p=&a[1];constexpr int* q=1+p;template<int* P>struct V{};V<q> v;V<a+2> w=v;
+ok	int a[4];constexpr int* p=a+3;constexpr int* q=p-2;template<int* P>struct V{};V<q> v;V<&a[1]> w=v;
+LGT-00110001	int a[4];constexpr int* p=a+4;constexpr int* q=p+1;
+LGT-00110001	int a[4];constexpr int* p=a+4;constexpr int* q=p-5;
+ok	int a[4];constexpr int* p=a+4;constexpr int* q=p-4;
+LGT-00110001	int a[4];constexpr int* p=a+2;constexpr int* q=3+p;

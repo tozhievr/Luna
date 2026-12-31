@@ -1,0 +1,104 @@
+# Constant exception specifications
+ok	void f()noexcept(true);
+ok	void f()noexcept(false);
+ok	void f()noexcept(1);void f()noexcept;
+ok	void f()noexcept(0);void f();
+ok	void f()noexcept(2>1);void f()noexcept(true){}
+ok	constexpr bool b=false;void f()noexcept(!b);void f()noexcept{}
+ok	constexpr int n=2;void f()noexcept(n==2);void f()noexcept{}
+LGT-000B0018	void f()noexcept(2);
+LGT-000B0018	void f()noexcept(-1);
+LGT-000B0018	int n;void f()noexcept(n);
+LGT-000B0018	bool b;void f()noexcept(b);
+LGT-000B0018	void f(bool b)noexcept(b);
+LGT-000B0018	void f()noexcept(1/0);
+LGT-000B0018	void f()noexcept(0.5);
+# Redeclarations use the same overload regardless of spelling
+LGT-000B0019	void f()noexcept;void f();
+LGT-000B0019	void f();void f()noexcept;
+LGT-000B0019	void f()noexcept(true);void f()noexcept(false);
+LGT-000B0019	void f()noexcept(false);void f()noexcept(true);
+LGT-000B0019	void f()noexcept;void f(){}
+LGT-000B0019	void f();void f()noexcept{}
+LGT-000B0019	int f(int)noexcept;int f(int x){return x;}
+ok	int f(int)noexcept;int f(bool);int f(int x)noexcept(1){return x;}
+ok	struct A{int f()const noexcept(true);};int A::f()const noexcept{return 0;}
+LGT-000B0019	struct A{int f()const noexcept;};int A::f()const{return 0;}
+ok	struct A{A()noexcept;};A::A()noexcept(true){}
+LGT-000B0019	struct A{A()noexcept;};A::A(){}
+ok	struct A{A(const A&)noexcept;};A::A(const A&)noexcept=default;
+LGT-000B0019	struct A{A(const A&)noexcept;};A::A(const A&)=default;
+ok	struct A{A(A&&)noexcept(false);};A::A(A&&){}
+LGT-000B0019	struct A{A(A&&)noexcept(false);};A::A(A&&)noexcept{}
+# Virtual dispatch
+ok	struct A{virtual void f();};struct B:A{void f()noexcept override;};
+ok	struct A{virtual void f()noexcept;};struct B:A{void f()noexcept(1)override;};
+LGT-001B0008	struct A{virtual void f()noexcept;};struct B:A{void f()override;};
+LGT-001B0008	struct A{virtual void f()noexcept;};struct B:A{void f();};
+LGT-001B0008	struct A{virtual void f()const noexcept(true);};struct B:A{void f()const noexcept(false) override;};
+LGT-001B0008	struct A{virtual void f()noexcept=0;};struct B:A{void f(){}};
+LGT-001B0008	struct A{virtual void f()noexcept;};struct B:virtual A{};struct D:B{void f();};
+LGT-001B0008	struct A{virtual void f();};struct B{virtual void f()noexcept;};struct D:A,B{void f();};
+ok	struct A{virtual void f()noexcept;};struct B:A{void f(int);};
+# Destructor exception specifications and subobjects
+LGT-000B0019	struct A{~A();};A::~A()noexcept{}
+LGT-000B0019	struct A{~A()noexcept;};A::~A(){}
+LGT-000B0019	struct A{~A()noexcept(false);};A::~A(){}
+LGT-000B0019	struct A{~A();};A::~A()noexcept(false){}
+ok	struct A{virtual ~A()noexcept;};struct B:A{~B()override{}};
+LGT-001B0008	struct A{virtual ~A();};struct B:A{~B()noexcept(false)override;};
+LGT-001B0008	struct A{virtual ~A()noexcept;};struct B:A{~B()noexcept(false)override;};
+ok	struct A{virtual ~A()noexcept(false);};struct B:A{~B()noexcept override;};
+LGT-001B0008	struct A{virtual ~A()noexcept;};struct B{~B()noexcept(false);};struct C:A{B b;};
+LGT-001B0008	struct A{virtual ~A()noexcept;};struct B{~B()noexcept(false);};struct C:A{~C()=default;B b;};
+LGT-001B0008	struct A{virtual ~A()noexcept;};struct B{~B()noexcept(false);};struct C:A{B b[2];};
+LGT-001B0008	struct A{virtual ~A()noexcept;};struct B{~B()noexcept(false);};struct C:A,B{};
+ok	struct A{virtual ~A()noexcept;};struct B{~B()noexcept(false);};struct C:A{B* b;};
+ok	struct A{virtual ~A()noexcept;};struct B{~B()noexcept(false);};struct C:A{B b;~C()noexcept;};
+LGT-000B0019	struct B{~B()noexcept(false);};struct C{B b;~C();};C::~C()noexcept(false){}
+LGT-000B0019	struct B{~B()noexcept(false);};struct C{B b;~C();};C::~C()noexcept{}
+# Unevaluated expressions
+ok	static_assert(noexcept(1+2));
+ok	int x;static_assert(noexcept(x));
+ok	int f()noexcept;static_assert(noexcept(f()));
+ok	int f();static_assert(!noexcept(f()));
+ok	int f();static_assert(noexcept(noexcept(f())));
+ok	int f();int g(int)noexcept;static_assert(!noexcept(g(f())));
+ok	int f()noexcept;int g(int)noexcept;static_assert(noexcept(g(f())));
+ok	int f();int g()noexcept;static_assert(!noexcept(f()+g()));
+ok	int f();void g()noexcept(noexcept(f()));void g(){}
+ok	int f()noexcept;void g()noexcept(noexcept(f()));void g()noexcept{}
+LGT-000B0019	int f()noexcept;void g()noexcept(noexcept(f()));void g(){}
+ok	int f(int)noexcept;void g(int x)noexcept(noexcept(f(x)));void g(int)noexcept{}
+ok	struct A{int f()const noexcept;};A a;static_assert(noexcept(a.f()));
+ok	struct A{int f()noexcept(false);};A a;static_assert(!noexcept(a.f()));
+ok	struct A{A()noexcept;};static_assert(noexcept(A{}));
+ok	struct A{A()noexcept(false);};static_assert(!noexcept(A{}));
+ok	struct A{A()noexcept;~A()noexcept(false);};static_assert(!noexcept(A{}));
+ok	struct A{A(int)noexcept(true);};static_assert(noexcept(A(1)));
+ok	struct A{A(int)noexcept(false);};static_assert(!noexcept(A(1)));
+ok	template<bool B>struct A{void f()noexcept(B);};A<true> a;static_assert(noexcept(a.f()));
+ok	template<bool B>struct A{void f()noexcept(B);};A<false> a;static_assert(!noexcept(a.f()));
+ok	template<class T>concept C=requires(T t){{t.f()}noexcept;};struct A{int f()noexcept(1);};static_assert(C<A>);
+ok	template<class T>concept C=requires(T t){{t.f()}noexcept;};struct A{int f()noexcept(0);};static_assert(!C<A>);
+ok	template<class T>concept C=requires(T t){{t.f(t.g())}noexcept;};struct A{int f(int)noexcept;int g();};static_assert(!C<A>);
+# Defaulted members inherit subobject operations
+ok	struct A{A()=default;};static_assert(noexcept(A{}));
+ok	struct A{A()noexcept(false)=default;};static_assert(!noexcept(A{}));
+ok	struct A{A()noexcept;};struct B{B()=default;A a;};static_assert(noexcept(B{}));
+ok	struct A{A();};struct B{B()=default;A a;};static_assert(!noexcept(B{}));
+ok	struct A{A()noexcept;};struct B:A{B()=default;};static_assert(noexcept(B{}));
+ok	struct A{A();};struct B:A{B()=default;};static_assert(!noexcept(B{}));
+ok	struct A{A()noexcept;};struct B{B()=default;A a[2];};static_assert(noexcept(B{}));
+ok	struct A{A();};struct B{B()=default;A a[2];};static_assert(!noexcept(B{}));
+ok	struct A{A()noexcept;};struct B{A a;};struct D{D()=default;B b;};static_assert(noexcept(D{}));
+ok	struct A{A();};struct B{A a;};struct D{D()=default;B b;};static_assert(!noexcept(D{}));
+ok	struct A{A()=default;int x=1;};static_assert(noexcept(A{}));
+ok	struct A{A()noexcept;A(const A&)noexcept;};A a;static_assert(noexcept(A(a)));
+ok	struct A{A()noexcept;A(const A&)noexcept(false);};A a;static_assert(!noexcept(A(a)));
+ok	struct A{A()noexcept;A(A&&)noexcept;};A a;static_assert(noexcept(A(static_cast<A&&>(a))));
+ok	struct A{A()noexcept;A(A&&)noexcept(false);};A a;static_assert(!noexcept(A(static_cast<A&&>(a))));
+ok	struct A{A& operator=(const A&)noexcept;};A a;A b;static_assert(noexcept(a=b));
+ok	struct A{A& operator=(const A&)noexcept(false);};A a;A b;static_assert(!noexcept(a=b));
+ok	struct A{explicit operator bool()const noexcept;};A a;static_assert(noexcept(!a));
+ok	struct A{explicit operator bool()const noexcept(false);};A a;static_assert(!noexcept(!a));

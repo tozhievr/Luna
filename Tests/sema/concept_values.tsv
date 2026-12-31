@@ -1,0 +1,80 @@
+# Integral arguments and repeated satisfaction checks
+ok	template<int N>concept Positive=N>0;static_assert(Positive<1>);static_assert(!Positive<0>);static_assert(!Positive<-1>);
+LGT-00040016	template<int N>concept Positive=N>0;static_assert(Positive<0>);
+ok	template<int N>concept Even=N%2==0;static_assert(Even<2+2>);static_assert(!Even<3>);
+ok	template<int N>concept Even=N%2==0;constexpr int n=4;static_assert(Even<n>);
+ok	template<int N>concept C=N==3;constexpr bool pass=C<1+2>;static_assert(pass);
+ok	template<unsigned N>concept C=N==3;static_assert(C<3u>);static_assert(C<3>);
+ok	template<unsigned char N>concept C=N==255;static_assert(C<255>);
+ok	template<bool B>concept Flag=B;static_assert(Flag<true>);static_assert(Flag<1>);static_assert(!Flag<false>);static_assert(!Flag<0>);
+ok	template<auto N>concept C=N>0;static_assert(C<1>);static_assert(!C<-3>);
+ok	template<auto B>concept C=B;static_assert(C<true>);static_assert(!C<false>);
+ok	template<int>concept Any=true;static_assert(Any<1>);
+ok	template<int A,int B>concept Less=A<B;static_assert(Less<1,2>);static_assert(!Less<2,1>);
+ok	template<int N>concept Positive=N>0;template<int M>concept Next=Positive<M+1>;static_assert(Next<0>);static_assert(!Next<-1>);
+ok	template<int N>concept Positive=N>0;template<int N>concept Small=Positive<N> && N<4;static_assert(Small<3>);static_assert(!Small<4>);
+
+# Arguments must be constant, representable and of the proper kind
+LGT-00100004	template<int N>concept C=true;int n=2;static_assert(C<n>);
+LGT-00100004	template<int N>concept C=true;static_assert(C<1/0>);
+LGT-00100004	template<int N>concept C=true;static_assert(C<3.5>);
+LGT-00100004	template<unsigned N>concept C=true;static_assert(C<-1>);
+LGT-00100004	template<unsigned char N>concept C=true;static_assert(C<256>);
+LGT-00100004	template<bool B>concept C=B;static_assert(C<2>);
+LGT-00100004	template<int N>concept C=true;static_assert(C<int>);
+LGT-00100004	template<class T>concept C=true;static_assert(C<3>);
+LGT-00100004	template<int N>concept C=true;static_assert(C<>);
+LGT-00100004	template<int N>concept C=true;static_assert(C<1,2>);
+LGT-00100006	template<int N>concept C=N;static_assert(C<1>);
+LGT-000F0003	template<int N,int N>concept C=true;
+LGT-000F0003	template<class T,int T>concept C=true;
+
+# Values bound alongside types and dependent constant parameters
+ok	template<class T,int N>concept C=N>0;static_assert(C<int,3>);static_assert(!C<bool,-1>);
+ok	template<int N,class T>concept C=N==2;static_assert(C<2,double>);
+ok	template<class T,T N>concept C=N>0;static_assert(C<int,1>);static_assert(!C<int,0>);
+ok	template<class T,T B>concept C=B;static_assert(C<bool,true>);static_assert(!C<bool,false>);
+LGT-00100004	template<class T,T B>concept C=B;static_assert(C<bool,2>);
+LGT-00100004	template<class T,int N>concept C=true;static_assert(C<int,bool>);
+LGT-00100004	template<class T,int N>concept C=true;static_assert(C<1,2>);
+ok	template<class T,int N>concept C=requires(T t){t.x;requires N>0;};struct S{int x;};static_assert(C<S,2>);static_assert(!C<S,0>);static_assert(!C<int,2>);
+ok	template<class T,int N>concept C=requires(T t){t.x;};template<C<2> T>struct B{T t;};struct S{int x;};B<S> b;
+LGT-00100001	template<class T,int N>concept C=N>0;template<C<0> T>struct B{};B<int> b;
+
+# Defaults and constraints in class templates
+ok	template<int N=2>concept C=N==2;static_assert(C<>);static_assert(!C<3>);
+ok	template<int N,int M=N+1>concept C=M>N;static_assert(C<2>);static_assert(!C<2,1>);
+ok	template<class T=int,T N=1>concept C=N==1;static_assert(C<>);static_assert(!C<int,2>);
+ok	template<class T,int N=2>concept C=N==2;static_assert(C<int>);static_assert(!C<int,3>);
+ok	template<int N=2,int M>concept C=M>N;static_assert(C<1,2>);
+LGT-00100004	template<int N=2,int M>concept C=M>N;static_assert(C<1>);
+ok	template<int N>concept Positive=N>0;template<int N>requires Positive<N> struct A{int data[N];};A<3> a;int v=a.data[1];
+LGT-00100001	template<int N>concept Positive=N>0;template<int N>requires Positive<N> struct A{};A<0> a;
+ok	template<class T,int N>concept C=N>0;template<class T,int N>requires C<T,N> struct A{T t;};A<int,1> a;
+LGT-00100001	template<class T,int N>concept C=N>0;template<class T,int N>requires C<T,N> struct A{};A<int,0> a;
+
+# Scoped enumeration values, nested concepts and overload viability
+ok	enum class Color{Red,Green};template<Color C>concept Red=C==Color::Red;static_assert(Red<Color::Red>);static_assert(!Red<Color::Green>);
+LGT-00100004	enum class Color{Red,Green};template<Color C>concept Red=C==Color::Red;static_assert(Red<0>);
+LGT-00100004	enum class Color{Red,Green};template<int N>concept C=true;static_assert(C<Color::Red>);
+ok	template<int N>concept C=requires{requires N>0;};static_assert(C<1>);static_assert(!C<0>);
+ok	template<class T,int N>concept C=requires(T t){t.x;requires N>0;};struct A{int x;};template<class T>requires C<T,2> int f(T a){return a.x;}A a;int x=f(a);
+LGT-00070001	template<class T,int N>concept C=requires(T t){t.x;requires N>0;};struct A{int x;};template<class T>requires C<T,0> int f(T a){return a.x;}A a;int x=f(a);
+
+# Concepts passed to other templates and short-circuiting
+ok	template<int N>concept C=N>0;template<bool B>struct S{};S<C<1>> a;S<true> b=a;
+LGT-00060001	template<int N>concept C=N>0;template<bool B>struct S{};S<C<0>> a;S<true> b=a;
+ok	template<int N>concept C=N>0;template<int N>concept D=C<N> || N==0;static_assert(D<0>);static_assert(D<5>);static_assert(!D<-1>);
+ok	template<int N>concept C=N==0 || 5/N==1;static_assert(C<0>);
+ok	template<int N>concept C=N==0;template<int N>concept D=!C<N>;static_assert(D<5>);static_assert(!D<0>);
+ok	template<int N>concept C=N==0;template<bool B>concept D=B;static_assert(D<C<0>>);
+ok	template<class T,int N>concept C=N==1;template<class T>concept D=C<T,1>;static_assert(D<int>);
+ok	template<class T,int N>concept C=N==1;template<class T>concept D=C<T,2>;static_assert(!D<int>);
+
+# Constrained templates, chained defaults and boolean parameters
+ok	template<int N>concept C=N>0;template<class T>requires C<3> int f(T x){return x;}int n=f(2);
+LGT-00070001	template<int N>concept C=N>0;template<class T>requires C<0> int f(T x){return x;}int n=f(2);
+ok	template<int A,int B=A+1,int C=B+1>concept Consecutive=C==A+2;static_assert(Consecutive<1>);static_assert(!Consecutive<1,3>);
+ok	template<int N>concept C=N>0;template<int N>requires C<N> struct A{};template<int N>requires C<N> struct B{};A<2> a;B<4> b;
+ok	template<bool B>concept C=B;template<bool B>requires C<B> struct S{};S<true> s;
+LGT-00100001	template<bool B>concept C=B;template<bool B>requires C<B> struct S{};S<false> s;

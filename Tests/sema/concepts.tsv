@@ -1,0 +1,122 @@
+# Definitions, arguments and constant expressions
+ok	template<class T>concept C=true;
+ok	template<class T>concept C=true;static_assert(C<int>);
+LGT-00040016	template<class T>concept C=false;static_assert(C<int>);
+ok	template<typename T>concept C=false;static_assert(!C<int>);
+ok	template<class T>concept C=true;constexpr bool b=C<int>;static_assert(b);
+LGT-00100003	template<class T>concept C=true;template<class T>concept C=false;
+LGT-00100004	template<class T>concept C=true;static_assert(C<int,bool>);
+LGT-00100006	template<class T>concept C=1;static_assert(C<int>);
+
+# Simple, compound, type and nested requirements
+ok	template<class T>concept C=requires(T t){t.x;};struct A{int x;};static_assert(C<A>);
+ok	template<class T>concept C=requires(T t){t.x;};static_assert(!C<int>);
+ok	template<class T>concept C=requires(T t){t.x;};struct A{int x;};static_assert(C<A>);static_assert(!C<int>);
+ok	template<class T>concept C=requires(T t){t.x;};class A{int x;};static_assert(!C<A>);
+ok	template<class T>concept C=requires(T t){t.x;};struct A{int x;};struct B:A{};static_assert(C<B>);
+ok	template<class T>concept C=requires(T a,T b){a+b;};static_assert(C<int>);
+ok	template<class T>concept C=requires(T a,T b){a+b;};struct A{};static_assert(!C<A>);
+ok	template<class T>concept C=requires(T t){t.f();};struct A{int f();};static_assert(C<A>);
+ok	template<class T>concept C=requires(T t){t.f();};struct A{int f(int);};static_assert(!C<A>);
+ok	template<class T>concept C=requires(T t){{t.f()}noexcept;};struct A{int f()noexcept;};static_assert(C<A>);
+ok	template<class T>concept C=requires(T t){{t.f()}noexcept;};struct A{int f();};static_assert(!C<A>);
+ok	template<class T>concept C=requires{typename T::type;};struct A{using type=int;};static_assert(C<A>);
+ok	template<class T>concept C=requires{typename T::type;};class A{using type=int;};static_assert(!C<A>);
+ok	template<class T>concept C=requires{typename T::type;};static_assert(!C<int>);
+ok	template<class T>concept C=requires{requires true;};static_assert(C<int>);
+ok	template<class T>concept C=requires{requires false;};static_assert(!C<int>);
+
+# Constrained function and class templates
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>requires C<T> int f(T t){return t.x;}struct A{int x;};A a;int n=f(a);
+LGT-00070001	template<class T>concept C=requires(T t){t.x;};template<class T>requires C<T> int f(T t){return t.x;}int n=f(1);
+ok	template<class T>concept C=true;template<C T>int f(T t){return t;}int n=f(1);
+LGT-00070001	template<class T>concept C=false;template<C T>int f(T t){return t;}int n=f(1);
+ok	template<class T>concept C=true;template<class T>int f(T t)requires C<T>{return t;}int n=f(1);
+LGT-00070001	template<class T>concept C=false;template<class T>int f(T t)requires C<T>{return t;}int n=f(1);
+ok	template<class T>concept C=true;template<C T>struct S{T x;};S<int> s;
+LGT-00100001	template<class T>concept C=false;template<C T>struct S{T x;};S<int> s;
+ok	template<class T>concept C=true;template<class T>requires C<T> struct S{T x;};S<int> s;
+LGT-00100001	template<class T>concept C=false;template<class T>requires C<T> struct S{T x;};S<int> s;
+
+# Overloads and logical composition
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>int f(T t){return 0;}template<class T>requires C<T> int f(T t){return t.x;}struct A{int x;};A a;int n=f(a)+f(1);
+ok	template<class T>concept C=true;template<class T>concept D=C<T> && true;static_assert(D<int>);
+ok	template<class T>concept C=false;template<class T>concept D=C<T> || true;static_assert(D<int>);
+ok	template<class T,class U>concept C=requires(T t,U u){t+u;};static_assert(C<int,double>);
+
+# Immediate context and non-type template parameters
+ok	static_assert(requires(int t){t+1;});
+LGT-00090008	static_assert(requires(int t){t.x;});
+LGT-00070001	template<class T>requires false int f(T x){return x;}int n=f(1);
+ok	template<int N>requires (N>0) struct S{};S<1> s;
+LGT-00100001	template<int N>requires (N>0) struct S{};S<0> s;
+
+# Nested concepts, return type requirements and qualifiers
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires{requires C<T>;};struct A{int x;};static_assert(D<A>);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires{requires C<T>;};static_assert(!D<int>);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){{t.f()}->C;};struct A{int x;};struct B{A f();};static_assert(D<B>);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){{t.f()}->C;};struct B{int f();};static_assert(!D<B>);
+ok	template<class T>concept C=requires(const T& t){t.f();};struct A{int f()const;};static_assert(C<A>);
+ok	template<class T>concept C=requires(const T& t){t.f();};struct A{int f();};static_assert(!C<A>);
+ok	template<class T>concept C=requires(T t){t.x;t.y;};struct A{int x;};static_assert(!C<A>);
+ok	template<class T>concept C=requires(T t){t.x;t.y;};struct A{int x;int y;};static_assert(C<A>);
+
+# Deferred bodies, fallback overloads and class specializations
+ok	template<class T>concept C=requires(T t){t.x;};template<C T>struct S{T a;};struct A{int x;};S<A> s;int b=s.a.x;
+LGT-00100001	template<class T>concept C=requires(T t){t.x;};template<C T>struct S{T a;};S<int> s;
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>requires C<T> int f(T t){return t.x;}template<class T>int f(T t){return 0;}int n=f(1);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>int f(T t){return t.bad;}template<C T>int f(T t){return t.x;}struct A{int x;};A a;int n=f(a);
+LGT-00030004	template<class T>concept C=requires(T t){t.x;};template<class T>int f(T t){return 0;}template<C T>int f(T t){return t.bad;}struct A{int x;};A a;int n=f(a);
+ok	template<class T>concept C=true;template<C T>int f(T t){return t.bad;}int f(int t){return t;}int n=f(1);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>struct Box{T x;};static_assert(C<Box<int>>);
+LGT-00040016	template<class T>concept C=requires(T t){t.x;};static_assert(C<int>);
+ok	template<class T>concept C=requires(T t){t.x;};static_assert(!C<void>);
+
+# Requires expressions before and after a function declarator
+ok	template<class T>requires requires(T t){t.x;} int f(T t){return t.x;}struct A{int x;};A a;int n=f(a);
+LGT-00070001	template<class T>requires requires(T t){t.x;} int f(T t){return t.x;}int n=f(1);
+ok	template<class T>int f(T t)requires requires{t.x;}{return t.x;}struct A{int x;};A a;int n=f(a);
+LGT-00070001	template<class T>int f(T t)requires requires{t.x;}{return t.x;}int n=f(1);
+LGT-00090008	static_assert(!requires(int t){t.x;});
+LGT-00040016	template<class T>concept C=true;static_assert(!C<int>);
+
+# Unnamed parameters, explicit template arguments and composition
+ok	template<class>concept C=true;static_assert(C<int>);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>requires C<T> int f(T t){return 0;}struct A{int x;};A a;int n=f<A>(a);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=C<T> && requires(T t){t.y;};struct A{int x;};static_assert(!D<A>);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=C<T> && requires(T t){t.y;};struct A{int x;int y;};static_assert(D<A>);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=C<T> && requires(T t){t.y;};template<C T>int f(T t){return t.bad;}template<D T>int f(T t){return t.y;}struct A{int x;int y;};A a;int n=f(a);
+LGT-00070002	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){t.y;};template<C T>int f(T t){return t.x;}template<D T>int f(T t){return t.y;}struct A{int x;int y;};A a;int n=f(a);
+
+# Indirection, access, deletion and virtual inheritance
+ok	template<class T>concept C=requires(T& t){t.x;};struct A{int x;};static_assert(C<A>);
+ok	template<class T>concept C=requires(T t){*t;};static_assert(C<int*>);
+ok	template<class T>concept C=requires(T t){*t;};static_assert(!C<int>);
+ok	template<class T>concept C=requires(T t){t.f();};struct A{int f()=delete;};static_assert(!C<A>);
+ok	template<class T>concept C=requires(T t){t.f();};class A{int f();};static_assert(!C<A>);
+ok	template<class T>concept C=requires(T t){t.f();};struct A{int f();};struct B:virtual A{};struct D:virtual A{};struct E:B,D{};static_assert(C<E>);
+ok	template<class T>concept C=requires(T t){t.f();};struct A{int f();};struct B:A{};struct D:A{};struct E:B,D{};static_assert(!C<E>);
+
+# Combined constraints and calls within requirements
+ok	template<class T>concept C=requires(T t){t.x;};template<C T,int N>requires (N>0) struct S{T a[N];};struct A{int x;};S<A,2> s;int b=s.a[1].x;
+LGT-00100001	template<class T>concept C=requires(T t){t.x;};template<C T,int N>requires (N>0) struct S{T a[N];};struct A{int x;};S<A,0> s;
+LGT-00100001	template<class T>concept C=requires(T t){t.x;};template<C T,int N>requires (N>0) struct S{T a[N];};S<int,2> s;
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){t.y;};template<C T>requires D<T> int f(T t){return t.y;}struct A{int x;int y;};A a;int n=f(a);
+LGT-00070001	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){t.y;};template<C T>requires D<T> int f(T t){return t.y;}struct A{int y;};A a;int n=f(a);
+LGT-00070001	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){t.y;};template<C T>requires D<T> int f(T t){return t.y;}struct A{int x;};A a;int n=f(a);
+ok	template<class T>concept C=requires(T t){t.x;};template<C T>int f(T t){return t.x;}template<class T>concept D=requires(T t){f(t);};struct A{int x;};static_assert(D<A>);static_assert(!D<int>);
+
+# Subsumption and distinct atomic constraints
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=C<T> || requires(T t){t.y;};template<C T>int f(T t){return t.x;}template<D T>int f(T t){return t.bad;}struct A{int x;};A a;int n=f(a);
+ok	template<class T>concept C=requires(T t){t.x;};template<C T>int f(T t){return t.bad;}template<class T>requires C<T> && requires(T t){t.y;} int f(T t){return t.y;}struct A{int x;int y;};A a;int n=f(a);
+LGT-00070002	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){t.x;};template<C T>int f(T t){return t.x;}template<D T>int f(T t){return t.x;}struct A{int x;};A a;int n=f(a);
+LGT-00070002	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=C<T>;template<C T>int f(T t){return t.x;}template<D T>int f(T t){return t.x;}struct A{int x;};A a;int n=f(a);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){t.y;};template<C T>int f(T t){return t.bad;}template<C T>requires D<T> int f(T t){return t.y;}struct A{int x;int y;};A a;int n=f(a);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){t.y;};template<C T>int f(T t){return t.x;}template<C T>requires D<T> int f(T t){return t.bad;}struct A{int x;};A a;int n=f(a);
+ok	template<class T>concept C=requires(T t){t.x;};template<class T>concept D=requires(T t){t.y;};template<class T>requires C<T> || D<T> int f(T t){return t.bad;}template<class T>requires C<T> && D<T> int f(T t){return t.y;}struct A{int x;int y;};A a;int n=f(a);
+
+# Documentation examples and duplicate declarations
+ok	template<class T, int N = 4> struct Buffer { T data[N]; }; Buffer<int, (1 << 2)> a; Buffer<int> b = a;
+ok	template<class T> concept HasX = requires(T t) { t.x; }; template<class T> concept HasXY = HasX<T> && requires(T t) { t.y; }; template<HasX T> int read(T t) { return t.x; } template<HasXY T> int read(T t) { return t.x + t.y; } struct Point { int x; int y; }; static_assert(HasXY<Point>); static_assert(!HasX<int>); Point p{1, 2}; int n = read(p);
+LGT-000F0003	template<class T,class T>concept C=true;
+LGT-00040001	template<class T>concept C=true;template<C T>int f(T t){return 0;}template<C T>int f(T t){return 1;}

@@ -1,0 +1,64 @@
+# Pointer initialization, assignment, and parameters
+warning[LGT-00170002]	int* f(){int x=1;int* p=&x;return p;}
+warning[LGT-00170002]	int* f(){int x=1;int* p=&x;int* q=p;return q;}
+warning[LGT-00170002]	int* f(){int x=1;int* p;p=&x;return p;}
+ok	int* f(){int x=1;int* p=&x;p=nullptr;return p;}
+ok	int* f(int* p){return p;}
+ok	int* f(int& x){int* p=&x;return p;}
+warning[LGT-00170002]	int* f(int x){int* p=&x;return p;}
+ok	int g;int* f(){int x=1;int* p=&x;p=&g;return p;}
+ok	int g;int* f(){int* p=&g;return p;}
+
+# Reference bindings, local temporaries and dereferencing
+warning[LGT-00170002]	int* f(){int x=1;int& r=x;return &r;}
+warning[LGT-00170002]	int* f(){int x=1;int& r=x;int& t=r;return &t;}
+warning[LGT-00170003]	int& f(){int x=1;int& r=x;return r;}
+warning[LGT-00170003]	int& f(){int x=1;int& r=x;int& t=r;return t;}
+LGT-00170001	const int& f(){const int& r=42;return r;}
+LGT-00170001	const int& f(){const int& r=42;const int& t=r;return t;}
+ok	const int& f(const int& r){const int& t=r;return t;}
+warning[LGT-00170003]	const int& f(int x){const int& r=x;return r;}
+warning[LGT-00170003]	int& f(){int x=1;int* p=&x;return *p;}
+ok	int& f(int* p){return *p;}
+
+# Array decay, pointer arithmetic, subscripts and fields
+warning[LGT-00170002]	int* f(){int a[3];return a+1;}
+warning[LGT-00170002]	int* f(){int a[3];return 1+a;}
+warning[LGT-00170002]	int* f(){int a[3];return &a[1];}
+warning[LGT-00170003]	int& f(){int a[3];return a[1];}
+ok	int& f(int* a){return a[1];}
+warning[LGT-00170002]	int* f(){int a[3];int* p=a;return p+1;}
+warning[LGT-00170002]	struct S{int x;};int* f(){S s;return &s.x;}
+warning[LGT-00170003]	struct S{int x;};int& f(){S s;return s.x;}
+ok	struct S{int x;};int& f(S& s){return s.x;}
+warning[LGT-00170003]	struct S{int x;};int& f(){S s;S* p=&s;return p->x;}
+warning[LGT-00170002]	struct S{int x;};int* f(){S s;S* p=&s;return &p->x;}
+ok	struct S{int x;};int& f(S* p){return p->x;}
+
+# Temporary lifetime extension, casts and aliases
+LGT-00170001	struct S{int x;};const int& f(){const S& s=S{};return s.x;}
+LGT-00170001	const int& f(){return 42;}
+LGT-00170001	const int& f(){double x=0;return x;}
+warning[LGT-00170003]	const int& f(){int x=1;return x;}
+warning[LGT-00170002]	int* f(){int x;int* p=&x;return static_cast<int*>(p);}
+warning[LGT-00170002]	int* f(){int x;int* p=&x;return &*p;}
+warning[LGT-00170002]	int* f(){int x;int* p=&x;int** q=&p;return *q;}
+warning[LGT-00170002]	int* f(){int x;int* p=&x;int*& q=p;return q;}
+ok	int* f(){int x;int* p=&x;int*& q=p;q=nullptr;return p;}
+
+# Conditional expressions, nested scopes and alias updates
+warning[LGT-00170002]	int* f(bool b){int x=0;int* p=&x;return b?p:p;}
+warning[LGT-00170003]	int& f(bool b){int x=0;int& r=x;return b?r:r;}
+ok	int* f(bool b){int x=0;int* p=nullptr;if(b)p=&x;return p;}
+warning[LGT-00170002]	int* f(){int* p=nullptr;{int x=0;p=&x;}return p;}
+warning[LGT-00170002]	const int* f(){const int& r=42;return &r;}
+warning[LGT-00170003]	const int& f(){const int x=42;const int& r=x;return r;}
+LGT-00170001	const int& f(){const double x=1.0;const int& r=x;return r;}
+warning[LGT-00170003]	const int& f(){const int& r=42;const int* p=&r;return *p;}
+LGT-00170001	const int& f(){const int& r=42;return *(&r);}
+ok	int g;const int& f(){const int& r=g;return r;}
+ok	const int& g=42;const int& f(){return g;}
+warning[LGT-00170002]	int* f(){int x;int* p=&x;int* q=p;p=nullptr;return q;}
+ok	int* f(){int x;int* p=&x;int* q=p;p=nullptr;return p;}
+ok	struct A{int n;};const int& f(const A& a){return a.n;}
+warning[LGT-00170003]	struct A{int n;};const int& f(A a){return a.n;}

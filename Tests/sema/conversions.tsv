@@ -1,0 +1,186 @@
+# Conversion functions, direct initialization, explicit casts and deletion
+ok	struct A{operator int()const;};A a;int x=a;
+ok	struct A{operator int()const{return 1;}};A a;int x=a;
+ok	struct A{operator int(){return 1;}};A a;int x=a;
+ok	struct A{operator int()const{return true;}};int f(const A&a){return a;}
+LGT-00060001	struct A{operator int();};int f(const A&a){return a;}
+ok	struct A{operator int()const;};int f(A a){return a;}
+ok	struct A{operator int()const;};A a;double x=a;
+LGT-00060003	struct A{operator double()const;};A a;int x{a};
+ok	struct A{operator int()const;};A a;int x(a);
+LGT-00060001	struct A{explicit operator int()const;};A a;int x=a;
+ok	struct A{explicit operator int()const;};A a;int x(a);
+ok	struct A{explicit operator int()const;};A a;int x{a};
+ok	struct A{explicit operator int()const;};A a;int x=static_cast<int>(a);
+LGT-00060002	struct A{explicit operator int()const;};A a;double x=static_cast<double>(a);
+LGT-00060011	struct A{operator int()const=delete;};A a;int x=a;
+LGT-000C000C	class A{operator int()const;};A a;int x=a;
+ok	class A{operator int()const{return 1;}public:int f(){return *this;}};
+LGT-000C0001	struct A{operator int(int);};
+LGT-000C0001	struct A{int operator int();};
+LGT-000C0002	struct A{operator int();operator int();};
+LGT-000C0002	using I=int;struct A{operator int();operator I();};
+
+# Contextual conversion to bool
+ok	struct A{operator bool()const;};bool f(A a){return a;}
+LGT-00060001	struct A{explicit operator bool()const;};bool f(A a){return a;}
+ok	struct A{explicit operator bool()const;};int f(A a){if(a)return 1;return 0;}
+ok	struct A{explicit operator bool()const;};int f(A a){while(a){return 1;}return 0;}
+ok	struct A{explicit operator bool()const;};bool f(A a){return !a;}
+ok	struct A{explicit operator bool()const;};bool f(A a){return a&&true;}
+ok	struct A{explicit operator bool()const;};bool f(A a){return a||false;}
+ok	struct A{explicit operator bool()const;};int f(A a){return a?1:2;}
+LGT-000A0001	struct A{explicit operator int()const;};int f(A a){if(a)return 1;return 0;}
+ok	struct A{operator int()const;};int f(A a){if(a)return 1;return 0;}
+ok	struct A{explicit operator bool()const;};A a;bool x=static_cast<bool>(a);
+LGT-00060001	struct A{explicit operator bool()const;};A a;bool x=a;
+
+# Pointer and reference results
+ok	struct A{operator int*()const;};A a;int* p=a;
+ok	struct A{operator int*()const;};A a;const int* p=a;
+LGT-00060001	struct A{operator const int*()const;};A a;int* p=a;
+ok	struct A{operator int*()const;};A a;bool b=a;
+ok	struct A{operator int&();};A a;int& x=a;
+LGT-00060008	struct A{operator int()const;};A a;int& x=a;
+ok	struct A{operator int()const;};A a;const int& x=a;
+ok	struct A{operator int&();};int& f(A&a){return a;}
+LGT-00170001	struct A{operator int()const;};const int& f(A&a){return a;}
+ok	struct A{operator const int&()const;};const int& f(const A&a){return a;}
+
+# Overload ranking before and after user-defined conversions
+ok	struct A{operator int()const;};void f(int);void g(A a){f(a);}
+LGT-00070001	struct A{explicit operator int()const;};void f(int);void g(A a){f(a);}
+ok	struct A{operator int()const;};void f(int);void f(double)=delete;void g(A a){f(a);}
+LGT-0007000B	struct A{operator int()const;};void f(int)=delete;void f(double);void g(A a){f(a);}
+ok	struct A{operator int()const;};void f(int)=delete;void f(A);void g(A a){f(a);}
+ok	struct A{operator int()const;operator double()const;};A a;int x=a;
+LGT-00060010	struct A{operator int()const;operator double()const;};A a;bool x=a;
+LGT-00070002	struct A{operator int()const;operator double()const;};void f(int);void f(double);void g(A a){f(a);}
+LGT-00060011	struct A{operator int()=delete;operator int()const;};A a;int x=a;
+ok	struct A{operator int()=delete;operator int()const;};int f(const A&a){return a;}
+ok	struct A{operator short()const;};void f(int);void f(double)=delete;void g(A a){f(a);}
+
+# Inheritance, virtual bases and overriding
+ok	struct A{operator int()const;};struct B:A{};B b;int x=b;
+ok	struct A{operator int()const=delete;};struct B:A{operator int()const;};B b;int x=b;
+LGT-000D0007	struct A{operator int()const;};struct B:private A{};B b;int x=b;
+LGT-000D0006	struct A{operator int()const;};struct B:A{};struct C:A{};struct D:B,C{};D d;int x=d;
+ok	struct A{operator int()const;};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};D d;int x=d;
+LGT-00060010	struct A{operator int()const;};struct B{operator int()const;};struct D:A,B{};D d;int x=d;
+ok	struct A{virtual operator int()const;};struct B:A{operator int()const override;};B b;int x=b;
+
+# Converting constructors and the single user-defined step
+ok	struct A{A(int);};void f(A);void g(){f(1);}
+LGT-00070001	struct A{explicit A(int);};void f(A);void g(){f(1);}
+ok	struct A{A(int);};void f(const A&);void g(){f(1);}
+LGT-00070001	struct A{A(int);};void f(A&);void g(){f(1);}
+ok	struct A{A(int);};A f(){return 1;}
+LGT-00060001	struct A{explicit A(int);};A f(){return 1;}
+LGT-00060011	struct A{A(int)=delete;};void f(A);void g(){f(1);}
+LGT-000C000C	class A{A(int);};void f(A);void g(){f(1);}
+ok	struct A{A(int);};void f(A)=delete;void f(double);void g(){f(1);}
+LGT-00070002	struct A{A(int);};struct B{B(int);};void f(A);void f(B);void g(){f(1);}
+LGT-00070001	struct A{operator int()const;};struct B{B(int);};A a;B b=a;
+ok	struct A{operator int()const;};struct B{B(int);};A a;B b(a);
+LGT-00070001	struct A{operator int()const;};struct B{B(int);};void f(B);void g(A a){f(a);}
+LGT-00070001	struct A{A(int);};struct B{B(A);};B b=1;
+ok	struct A{A(int);};struct B{B(A);};B b(1);
+ok	struct B{};struct A{operator B()const;};A a;B b=a;
+LGT-00060001	struct B{};struct A{explicit operator B()const;};A a;B b=a;
+ok	struct B{};struct A{explicit operator B()const;};A a;B b=static_cast<B>(a);
+
+# Built-in operands, initialization and constraints
+ok	struct A{operator int()const;};int f(A a){return a+1;}
+ok	struct A{operator int()const;};int f(A a){return 2*a;}
+ok	struct A{operator int()const;};bool f(A a){return a<2;}
+ok	struct A{operator int()const;};int f(A a){return -a;}
+LGT-00090001	struct A{explicit operator int()const;};int f(A a){return -a;}
+ok	struct A{operator int()const;};void f(A a){int x;x=a;}
+ok	struct A{operator int()const;};A a;int xs[2]={a,1};
+ok	struct A{operator int()const;};struct B{int x;};A a;B b{a};
+ok	struct A{operator int()const;};struct B{int x;B(A a):x(a){}};
+ok	struct A{operator int()const;};A a;struct B{int x=a;};
+ok	template<class T>struct A{T v;operator T()const{return v;}};A<int> a{1};int n=a;
+ok	template<class T>concept C=requires(T t){t+1;};struct A{operator int()const;};static_assert(C<A>);
+ok	template<class T>concept C=requires(T t){t+1;};struct A{explicit operator int()const;};static_assert(!C<A>);
+ok	void f(int);template<class T>concept C=requires(T t){f(t);};struct A{operator int()const;};static_assert(C<A>);
+ok	void f(int);template<class T>concept C=requires(T t){f(t);};struct A{operator int()const=delete;};static_assert(!C<A>);
+
+# Ref-qualified conversion functions and explicit calls
+ok	struct A{operator int() &;};A a;int x=a;
+LGT-00060001	struct A{operator int() &&;};A a;int x=a;
+ok	struct A{operator int() &&;};int x=A{};
+LGT-00060001	struct A{operator int() &;};int x=A{};
+ok	struct A{operator int()const &;};int x=A{};
+ok	struct A{operator int() &;operator int() &&=delete;};A a;int x=a;
+LGT-00060011	struct A{operator int() &;operator int() &&=delete;};int x=A{};
+LGT-00060011	struct A{operator int()const &;operator int() &&=delete;};int x=A{};
+ok	struct A{operator int() &;operator int() &&;};int f(A a){return a;}
+ok	struct A{operator int() &;operator int() &&;};A a;int x=static_cast<A&&>(a);
+ok	struct A{operator int() const;};A a;int x=a.operator int();
+ok	struct A{explicit operator int()const;};A a;int x=a.operator int();
+
+# Conditional explicit specifiers
+LGT-00060001	struct A{explicit(true) operator int()const;};A a;int x=a;
+ok	struct A{explicit(false) operator int()const;};A a;int x=a;
+ok	struct A{explicit(false) A(int);};A a=1;
+LGT-00070001	struct A{explicit(true) A(int);};A a=1;
+ok	struct A{explicit(false) operator bool()const;};A a;bool b=a;
+
+# Pointer arithmetic, ambiguity, conditional operands and casts
+ok	struct A{operator int*()const;};int f(A a){return *a;}
+ok	struct A{operator int*()const;};int* f(A a){return a+1;}
+LGT-00060010	struct A{operator int()const;operator double()const;};int f(A a){return a+1;}
+LGT-00060010	struct A{operator int()const;operator double()const;};double f(A a){return -a;}
+ok	struct A{operator int()const;};int f(A a){return true?a:1;}
+ok	struct A{operator int()const;};int f(A a){return true?1:a;}
+ok	struct A{operator int()const;};int f(A a){int xs[3];return xs[a];}
+ok	struct A{operator int()const;};struct B{B(int);};A a;B b=static_cast<B>(a);
+ok	struct A{operator int()const;};A a;int x=int(a);
+ok	struct A{operator int()const;};A a;int x=static_cast<int>(a);
+ok	struct A{operator int()const;};A a;bool x=!a;
+
+# Inherited conversions and constructor ranking
+ok	struct A{operator int()const;};struct B:A{operator double()const;};B b;int x=b;
+ok	struct A{operator int()const;};struct B:A{operator double()const;};B b;double x=b;
+LGT-00060010	struct A{operator int()const;};struct B:A{operator double()const;};B b;bool x=b;
+ok	struct A{operator int()const;};struct B{B(const A&);};A a;B b=a;
+LGT-00070001	struct A{operator int()const;};struct B{explicit B(const A&);};A a;B b=a;
+ok	struct A{operator int()const;};struct B{explicit B(const A&);};A a;B b(a);
+LGT-00060011	struct A{operator int()const;};struct B{B(const A&)=delete;};A a;B b=a;
+ok	struct A{operator int()const;};struct B{B(A&);B(const A&)=delete;};A a;B b=a;
+ok	struct A{operator int()const;};struct B{B(A&&);B(const A&)=delete;};B b=A{};
+LGT-00060011	struct A{operator int()const;};struct B{B(A&&);B(const A&)=delete;};A a;B b=a;
+LGT-00070001	struct A{operator int()const;};struct B{B(A&&);};A a;B b=a;
+ok	struct A{operator int()const;};struct B{B(A&&);};A a;B b=static_cast<A&&>(a);
+
+# Ref-qualified member calls and move-eligible operands
+ok	struct A{int f() &;int f() &&=delete;};A a;int x=a.f();
+LGT-0007000B	struct A{int f() &;int f() &&=delete;};int x=A{}.f();
+LGT-00070001	struct A{int f() &&;};A a;int x=a.f();
+ok	struct A{int f() &&;};int x=A{}.f();
+ok	struct A{int f()const &;};int x=A{}.f();
+LGT-00040002	struct A{int f() &;int f();};
+LGT-000C0003	struct A{A() &;};
+LGT-000C0004	struct A{~A() &&;};
+LGT-00060011	struct A{operator int() &;operator int() &&=delete;};int f(A a){return a;}
+ok	struct A{operator int() &;operator int() &&=delete;};int f(A& a){return a;}
+ok	struct A{operator int()const &;operator int() &&=delete;};int f(const A& a){return a;}
+LGT-00060011	struct A{operator int()const &;operator int() &&=delete;};int f(A&& a){return a;}
+
+# Constant and dependent explicit specifiers
+ok	struct A{explicit(1==0) operator int();};A a;int n=a;
+LGT-00060001	struct A{explicit(1==1) operator int();};A a;int n=a;
+LGT-00070001	constexpr bool b=true;struct A{explicit(b) A(int);};A a=1;
+ok	constexpr bool b=false;struct A{explicit(b) A(int);};A a=1;
+LGT-00110001	bool b=false;struct A{explicit(b) A(int);};A a=1;
+LGT-00060001	template<bool B>struct A{explicit(B) operator int()const;};A<true> a;int n=a;
+ok	template<bool B>struct A{explicit(B) operator int()const;};A<false> a;int n=a;
+
+# Built-in operators and competing conversions
+ok	struct A{operator int*()const;};A a;int x=a[1];
+ok	struct A{operator int()const;};A a;int x=2+a;
+ok	struct A{operator int()const;};A a;int x=(a<<1);
+ok	struct A{operator int()const;};A a;int x=~a;
+LGT-00090001	struct A{explicit operator int()const;};A a;int x=a+1;
+LGT-00070002	struct A{operator int()const;};struct B:A{operator double()const;};void f(int);void f(double);void g(B b){f(b);}

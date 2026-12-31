@@ -1,0 +1,117 @@
+# Arity, trailing parameters, redeclarations and overloads
+ok	int f(int=1);int n=f();
+ok	int f(int x=2){return x;}int n=f();
+ok	int f(int x,int y=2){return x+y;}int a=f(1);int b=f(1,3);
+LGT-00070001	int f(int,int=2);int a=f();
+ok	int f(int=1,int=2);int a=f();
+LGT-000B0005	int f(int=1,int);int n=f(2,3);
+LGT-000B0005	int f(int n=1,int x);int n=f(1,2);
+LGT-000B0006	int f(int=1);int f(int=1);
+LGT-000B0006	int f(int=1);int f(int=2);
+ok	int f(int,int=2);int f(int=1,int);int n=f();
+ok	int f(int=1);int f(int x){return x;}int a=f();
+ok	int f(int);int f(int x=1){return x;}int a=f();
+LGT-00070001	int f(int);int a=f();int f(int=1);
+LGT-00070002	int f(int=1);int f();int x=f();
+LGT-00070002	int f(int);int f(int,int=2);int x=f(1);
+ok	int f(int,int=1);int f(double)=delete;int x=f(1);
+ok	int f(double,int=1)=delete;int f(int);int x=f(1);
+LGT-0007000B	int f(int=1)=delete;int x=f();
+
+# Declaration context and conversions
+LGT-00030001	int f(int x=bad);
+LGT-000B0007	int f(int n,int x=n);
+LGT-000B0007	int f(int n=n);
+LGT-000B0007	int f(int& x=1);
+ok	int f(const int& x=1);int n=f();
+ok	int f(int* p=nullptr);int n=f();
+LGT-000B0007	int f(int* p=1);
+ok	int x=1;int f(int n=x);int n=f();
+ok	int g();int f(int n=g());int n=f();
+ok	int g();int f(int n=g())noexcept;static_assert(!noexcept(f()));static_assert(noexcept(f(1)));
+ok	int g()noexcept;int f(int n=g())noexcept;static_assert(noexcept(f()));
+ok	int f(int n=1)noexcept;static_assert(noexcept(f()));
+
+# Constructors, bases and implicit conversions
+ok	struct A{A(int=1);};A a;
+ok	struct A{A(int n=1){}};A a;
+ok	struct A{A(int=1);};A a{};
+ok	struct A{A(int=1);};A a(2);
+ok	struct A{A(int=1);};A a=2;
+LGT-0007000B	struct A{A(int=1)=delete;};A a;
+LGT-0007000B	struct A{A(int=1)=delete;};A a{};
+LGT-00070002	struct A{A();A(int=1);};A a;
+LGT-00070001	struct A{A(int,int=1);};A a;
+ok	struct A{A(int,int=1);};A a(2);
+ok	struct A{A(int,int=1);};A a=2;
+LGT-00070001	struct A{explicit A(int,int=1);};A a=2;
+ok	struct A{explicit A(int,int=1);};A a{2};
+ok	struct A{A(int,int=1);};void f(A);void g(){f(2);}
+ok	struct A{A(int,int=1);};A f(){return 2;}
+ok	struct A{A(int=0);};struct B:A{};B b;
+ok	struct A{A(int=0);};struct B{A a;};B b;
+LGT-0007000B	struct A{A(int=0)=delete;};struct B{A a;};B b;
+ok	struct A{A(int=0);};A a[2];
+ok	struct A{A(int=0);};struct B:virtual A{};struct C:virtual A{};struct D:B,C{};D d;
+
+# Copy and move constructors
+ok	struct A{A();A(const A&,int=0);};A a;A b=a;
+LGT-0007000B	struct A{A();A(const A&,int=0)=delete;};A a;A b=a;
+LGT-000C000F	struct A{A();A(A&&,int=0);};A a;A b=a;
+ok	struct A{A();A(A&&,int=0);};A a;A b=static_cast<A&&>(a);
+LGT-0007000B	struct A{A();A(A&&,int=0)=delete;};A a;A b=static_cast<A&&>(a);
+ok	struct A{A();A(const A&,int);};A a;A b=a;
+LGT-000B0007	struct A{A(int=1)=default;};
+LGT-000B0007	struct A{A(const A&,int=1)=default;};
+LGT-000B0007	struct A{A& operator=(const A& a=A{});};
+
+# Member definitions and virtual dispatch
+ok	struct A{int f(int=2);};A a;int x=a.f();
+ok	struct A{int f(int=2);};int A::f(int n){return n;}A a;int x=a.f();
+ok	struct A{int f(int);};int A::f(int n=2){return n;}A a;int x=a.f();
+LGT-000B0007	struct A{A(int);};A::A(int n=0){}A a;
+ok	struct A{A(int,int);};A::A(int n,int m=0){}A a(1);
+LGT-000C000B	struct A{int n;int f(int x=n);};
+LGT-00070001	struct A{virtual int f(int=1);};struct B:A{int f(int)override;};B b;int n=b.f();
+ok	struct A{virtual int f(int=1);};struct B:A{int f(int)override;};int g(A& a){return a.f();}
+
+# Templates and deduction
+ok	template<class T>int f(T t,int n=1){return n;}int a=f(2);
+LGT-00070001	template<class T>int f(T t=1){return 1;}int a=f();
+ok	template<class T>int f(T t=1){return 1;}int a=f<int>();
+ok	template<class T>struct S{S(int=1);};S<int> s;
+ok	template<class T>struct S{T f(T n=1){return n;}};S<int> s;int x=s.f();
+
+# Braced arguments and user-defined conversions
+ok	int f(int n={});int a=f();
+ok	int f(int n={1});int a=f();
+LGT-00060003	int f(int n={1.5});
+LGT-00080002	int f(int n={1,2});
+ok	int f(int* n={});int a=f();
+ok	struct A{A(int);};int f(A a=1);int n=f();
+LGT-000B0007	struct A{explicit A(int);};int f(A a=1);int n=f();
+ok	struct A{A(int);};int f(A a=A(1));int n=f();
+ok	struct A{A(int);};int f(A a={1});int n=f();
+LGT-0007000B	struct A{A()=delete;};int f(A a=A{});int n=f();
+LGT-0007000B	struct A{A()=delete;};int f(A a={});int n=f();
+ok	struct A{A(int);};int f(const A& a=1);int n=f();
+ok	struct A{operator int()const;};A a;int f(int n=a);int x=f();
+LGT-000B0007	struct A{explicit operator int()const;};A a;int f(int n=a);int x=f();
+
+# Default argument redeclarations and special members
+LGT-0007000B	struct A{A();A(const A&,int=0)=delete;};void f(A a);void g(A a){f(a);}
+LGT-0007000B	struct A{A();A(A&&,int=0)=delete;};A f(A a){return a;}
+LGT-000B0007	struct A{A();A(const A&,int);};A::A(const A&,int=0){}
+ok	int f(int x=1,int y=2);int f(int,int);int n=f();
+LGT-000B0006	int f(int x=1,int y=2);int f(int,int y=2);int n=f(3);
+ok	int f(int,int,int=3);int f(int,int=2,int);int f(int=1,int,int);int n=f();
+
+# Exception specifications of omitted arguments
+ok	int g();int f(int x=1,int y=g())noexcept;static_assert(!noexcept(f(3)));static_assert(noexcept(f(3,4)));
+ok	int g();int f(int x=g(),int y=1)noexcept;static_assert(noexcept(f(3)));static_assert(!noexcept(f()));
+ok	struct A{A(int n=1)noexcept;};static_assert(noexcept(A()));
+ok	int g();struct A{A(int n=g())noexcept;};static_assert(!noexcept(A()));static_assert(noexcept(A(1)));
+LGT-00060010	struct A{A(int);A(int,int=2);};A a=1;
+LGT-00070002	struct A{A(int);A(int,int=2);};A a(1);
+LGT-00070002	struct A{A(int=0);A(bool=1);};A a;
+ok	struct A{A(int,int=1);A(double,int=2)=delete;};A a=1;
