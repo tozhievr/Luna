@@ -1,0 +1,15 @@
+schema = 1
+profiles = ["correctness", "lowercase-32"]
+
+[style]
+max_identifier = 32
+max_columns = 120
+column_mode = "scalar-tabs"
+tab_width = 4
+brace_open = "all"
+brace_close = "own-line"
+
+[policy]
+fail_on = "warning"
+require_complete = true
+allow_inline_suppression = true
