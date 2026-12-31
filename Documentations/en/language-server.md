@@ -38,11 +38,11 @@ Binaries land in `build/language-server/luna-ls` and `build/language-server/luna
 ## VS Code
 
 ```sh
-cd vscode
-npm install
-npm run package
-code --install-extension luna-ls-1.0.0.vsix
+python3 Tools/package_ide.py
+code --install-extension build/luna-ls-$(tr -d '\n' < VERSION)-linux-x64.vsix
 ```
+
+CI builds the same VSIX. The Linux release archive contains `luna-ls`, `luna-ls-worker` and the extension.
 
 The extension looks for `SDK/Luna/std.ixx` in the workspace, then the bundled copy. Override with `luna.stdlibPaths` or `LUNA_STDLIB`. For a local build, set `luna.serverPath` and `luna.workerPath`, or leave them empty so the extension finds `build/language-server`.
 

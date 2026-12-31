@@ -5,4 +5,5 @@ Library/instructions.xml
 vscode/node_modules/
 vscode/bin/
 vscode/*.vsix
+vscode/LICENSE
 

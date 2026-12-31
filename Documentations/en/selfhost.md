@@ -37,7 +37,7 @@ LUNA_RUN='arch -x86_64' sh Tools/selfhost_macos.sh build/luna-darwin
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` builds the Linux seed, self-hosts, runs the Linux example, cross-compiles Windows and macOS compilers, then self-hosts those compilers on `windows-latest` and `macos-latest`.
+`.github/workflows/ci.yml` builds the Linux seed, self-hosts, runs the Linux example, cross-compiles Windows and macOS compilers, then self-hosts those compilers on `windows-latest` and `macos-latest`. The `language-server` job installs Clang 23 or newer, builds Luna LS, packs the VS Code extension and uploads `luna-ls`, `luna-ls-worker` and the `.vsix`.
 
 ## Releases
 
@@ -47,6 +47,7 @@ LUNA_RUN='arch -x86_64' sh Tools/selfhost_macos.sh build/luna-darwin
 2. If `v1.0.0` is free, publish that tag
 3. Otherwise bump the patch number, write `VERSION`, commit `[skip ci]`
 4. Build Linux, Windows and macOS packages
-5. Create a GitHub Release and upload the archives
+5. Build Luna LS and the VS Code extension, then put `luna-ls`, `luna-ls-worker` and `luna-ls-<version>-linux-x64.vsix` into the Linux archive
+6. Create a GitHub Release and upload the archives plus the `.vsix`
 
 `python3 Tools/release.py` prints the tag that the workflow will use.

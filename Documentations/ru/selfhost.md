@@ -37,7 +37,7 @@ LUNA_RUN='arch -x86_64' sh Tools/selfhost_macos.sh build/luna-darwin
 
 ## Непрерывная интеграция
 
-`.github/workflows/ci.yml` собирает посев Linux, выполняет самосборку, запускает пример Linux, кросс-собирает компиляторы Windows и macOS и самособирает их на `windows-latest` и `macos-latest`.
+`.github/workflows/ci.yml` собирает посев Linux, выполняет самосборку, запускает пример Linux, кросс-собирает компиляторы Windows и macOS и самособирает их на `windows-latest` и `macos-latest`. Задача `language-server` ставит Clang 23 или новее, собирает Luna LS, упаковывает расширение VS Code и публикует `luna-ls`, `luna-ls-worker` и `.vsix`.
 
 ## Выпуски
 
@@ -47,6 +47,7 @@ LUNA_RUN='arch -x86_64' sh Tools/selfhost_macos.sh build/luna-darwin
 2. Если тег `v1.0.0` свободен, публикует его
 3. Иначе увеличивает patch, записывает `VERSION`, делает коммит `[skip ci]`
 4. Собирает пакеты Linux, Windows и macOS
-5. Создаёт GitHub Release и загружает архивы
+5. Собирает Luna LS и расширение VS Code и кладёт `luna-ls`, `luna-ls-worker` и `luna-ls-<version>-linux-x64.vsix` в Linux-архив
+6. Создаёт GitHub Release и загружает архивы вместе с `.vsix`
 
 `python3 Tools/release.py` печатает тег, который возьмёт workflow.

@@ -35,6 +35,8 @@ jobs:
           python3 Tools/host.py
           sh Tools/selfhost.sh
           build/luna --version
+      - name: Install Clang toolchain for Luna LS
+        run: sh Tools/setup_language_server.sh
       - name: Package Linux, Windows and macOS
         run: |
           version="${{ steps.tag.outputs.version }}"
@@ -47,6 +49,8 @@ jobs:
           for dest in dist/luna-linux-x86_64 dist/luna-windows-x86_64 dist/luna-macos-x86_64; do
             cp -R Sources SDK Examples Documentations assets README.md README.ru.md LICENSE VERSION "$dest/"
           done
+          python3 Tools/package_ide.py --dest dist/luna-linux-x86_64
+          cp "build/luna-ls-${version}-linux-x64.vsix" .
           tar -C dist -czf "luna-${version}-linux-x86_64.tar.gz" luna-linux-x86_64
           tar -C dist -czf "luna-${version}-windows-x86_64.tar.gz" luna-windows-x86_64
           tar -C dist -czf "luna-${version}-macos-x86_64.tar.gz" luna-macos-x86_64
@@ -64,5 +68,6 @@ jobs:
             "luna-${version}-linux-x86_64.tar.gz" \
             "luna-${version}-windows-x86_64.tar.gz" \
             "luna-${version}-macos-x86_64.tar.gz" \
+            "luna-ls-${version}-linux-x64.vsix" \
             --title "Luna ${version}" \
-            --notes "Luna Labs ${version}. Self-hosted Native compilers for Linux, Windows and macOS x86-64."
+            --notes "Luna Labs ${version}. Self-hosted Native compilers for Linux, Windows and macOS x86-64. The Linux package includes Luna LS and the VS Code extension."
