@@ -45,6 +45,9 @@ def check(root):
     compiler = root / 'luna'
     shutil.copy2(ROOT / 'build/luna', compiler)
     check_image(compiler)
+    version = (ROOT / 'VERSION').read_text().strip()
+    info = execute(root, compiler, '--version')
+    assert info.stdout + info.stderr == f'Luna Native {version} / Linux x86-64 / ELF64\n'.encode()
     for stage in ('one', 'two', 'three'):
         execute(root, compiler, '-I', 'Sources', 'Sources/Driver/Linux/Main.cpp', '-o', stage)
         compiler = root / stage

@@ -4,6 +4,7 @@
 */
 
 import Executable;
+import Native.Version;
 
 namespace luna::native
 {
@@ -47,7 +48,8 @@ namespace luna::native
             }
             else if (EqualOption(option, "--version") && argc == 2)
             {
-                Say(w, "Luna Native 1.0.0 / macOS x86-64 / Mach-O\n");
+                Say(w, CompilerVersion());
+                Say(w, " / macOS x86-64 / Mach-O\n");
                 return 0;
             }
             else if (EqualOption(option, "-fsyntax-only")) check = true;

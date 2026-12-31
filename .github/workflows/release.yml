@@ -26,7 +26,8 @@ jobs:
             python3 Tools/release.py --write
             git config user.name "Luna Labs"
             git config user.email "luna@lunalabs.local"
-            git add VERSION
+            sh Tools/version.sh
+            git add VERSION Sources/Native/Version.ixx
             git commit -m "Bump version to ${version} [skip ci]"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi

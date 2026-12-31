@@ -4,6 +4,7 @@
 */
 
 import Executable;
+import Native.Version;
 
 namespace luna::native
 {
@@ -50,7 +51,8 @@ namespace luna::native
             }
             else if (EqualOption(option, "--version") && argc == 2)
             {
-                Say(w, "Luna Native 1.0.0 / Linux x86-64 / ELF64\n");
+                Say(w, CompilerVersion());
+                Say(w, " / Linux x86-64 / ELF64\n");
                 return 0;
             }
             else if (EqualOption(option, "-fsyntax-only")) check = true;

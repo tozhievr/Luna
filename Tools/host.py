@@ -12,6 +12,7 @@ IMPORT = re.compile(r'^(?:export )?import ([\w.]+);$', re.M)
 
 
 def assemble():
+    subprocess.run(['sh', 'Tools/version.sh'], cwd=ROOT, check=True)
     seen = set()
     parts = []
 
