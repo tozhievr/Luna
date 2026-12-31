@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Seed and self-host
+        run: |
+          python3 Tools/host.py
+          build/luna --version
+          sh Tools/selfhost.sh
+      - name: Linux example
+        run: |
+          build/luna -I SDK/Linux Examples/Linux/Main.cpp -o build/example
+          test "$(build/example)" = "Sum = 42"
+      - name: Cross compile Windows and macOS compilers
+        run: |
+          build/luna --target=windows -I Sources Sources/Driver/Windows/Main.cpp -o build/luna.exe
+          build/luna --target=macos -I Sources Sources/Driver/MacOS/Main.cpp -o build/luna-darwin
+          build/luna --target=windows -I SDK/Windows Examples/Windows/Main.cpp -o build/example.exe
+          build/luna --target=macos -I SDK/MacOS Examples/MacOS/Main.cpp -o build/example.macho
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luna-cross
+          path: |
+            build/luna.exe
+            build/luna-darwin
+            build/example.exe
+            build/example.macho
+
+  windows:
+    needs: linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: luna-cross
+          path: build
+      - name: Self-host and run example
+        shell: bash
+        run: |
+          chmod +x build/luna.exe || true
+          ./build/luna.exe --version
+          ./build/luna.exe -I Sources Sources/Driver/Windows/Main.cpp -o build/luna2.exe
+          ./build/luna2.exe -I Sources Sources/Driver/Windows/Main.cpp -o build/luna3.exe
+          cmp build/luna2.exe build/luna3.exe
+          ./build/luna3.exe -I SDK/Windows Examples/Windows/Main.cpp -o build/wexample.exe
+          ./build/wexample.exe | grep -q "Sum = 42"
+
+  macos:
+    needs: linux
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: luna-cross
+          path: build
+      - name: Self-host under Rosetta
+        run: |
+          chmod +x build/luna-darwin
+          arch -x86_64 ./build/luna-darwin --version
+          arch -x86_64 ./build/luna-darwin -I Sources Sources/Driver/MacOS/Main.cpp -o build/luna-darwin2
+          chmod +x build/luna-darwin2
+          arch -x86_64 ./build/luna-darwin2 -I Sources Sources/Driver/MacOS/Main.cpp -o build/luna-darwin3
+          cmp build/luna-darwin2 build/luna-darwin3
+          arch -x86_64 ./build/luna-darwin3 -I SDK/MacOS Examples/MacOS/Main.cpp -o build/mexample
+          chmod +x build/mexample
+          test "$(arch -x86_64 ./build/mexample)" = "Sum = 42"
