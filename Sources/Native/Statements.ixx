@@ -1,0 +1,821 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+    Author Email : tozhievr@gmail.com
+*/
+
+export import Native.Coroutines;
+
+export namespace luna::native
+{
+    auto BindLocal(Workspace& w, Id name, Id type, Id alignment = 0) noexcept -> Id
+    {
+        if (name && Find(w, w.ScopeId, name)) return Fail(w, "duplicate local declaration");
+        Id id = Declare(w, w.ScopeId, name, Local, type, 0);
+        w.Names[id].Offset = FrameSpace(w, type, alignment);
+        return id;
+    }
+
+    auto InitializeLocal(Workspace& w, Id local, Id value) noexcept -> void;
+
+    // Keep the hidden object alive for the whole scope. Each binding is
+    // an alias to a member, even for a decomposition by value.
+    auto BindMembers(Workspace& w, Id begin, Id object) noexcept -> void
+    {
+        Id resume = w.Position;
+        Id type = Plain(w, w.Names[object].TypeId);
+        const auto& record = w.Shapes[type];
+        if (record.Kind != RecordType || (record.Flags & UnionType))
+        {
+            Fail(w, "decomposition requires a record");
+            return;
+        }
+        w.Position = begin;
+        Need(w, '[');
+        Id field = record.First;
+        do
+        {
+            if (!field)
+            {
+                Fail(w, "too many names in structured binding");
+                break;
+            }
+            Id part = Name(w);
+            Id address = AddressOf(w, Variable(w, object));
+            Id element = w.Names[field].TypeId;
+            Id value = Direct(w, MemberNode, element, address, field);
+            Id alias = BindLocal(w, part, ReferenceTo(w, Plain(w, element)));
+            InitializeLocal(w, alias, value);
+            field = w.Names[field].Member;
+        }
+        while (Take(w, ',') && !w.Status);
+        if (field) Fail(w, "not enough names in structured binding");
+        Need(w, ']');
+        w.Position = resume;
+    }
+
+    auto LocalDeclaration(Workspace& w, Id base, Id flags, Id alignment = 0) noexcept -> void
+    {
+        do
+        {
+            Id type = Declarator(w, base);
+            Id binding = Kind(w) == '[' && Plain(w, type) == Auto ? w.Position : 0;
+            if (binding) Group(w);
+            Id name = binding ? 0 : Name(w);
+            type = Dimensions(w, type);
+            if ((flags & Immediate) && type != Auto && type <= ULong && Take(w, '='))
+            {
+                Word number = ConstExpr(w, 2);
+                Id constant = Declare(w, w.ScopeId, name, Constant, type, 0);
+                w.Names[constant].Value = Truncate(w, number, type);
+                continue;
+            }
+            if (flags & Static)
+            {
+                Id global = Declare(w, w.ScopeId, name, Global, type, flags);
+                w.Names[global].Alignment = alignment;
+                if (Take(w, '=') || Kind(w) == '{')
+                {
+                    w.Names[global].Init = w.Position;
+                    InferBound(w, type);
+                    SkipValue(w);
+                }
+                StaticLocal(w, global);
+                continue;
+            }
+            Id init = 0;
+            if (Take(w, '=') || Kind(w) == '{')
+            {
+                Id element = w.Shapes[type].Base;
+                bool infer = w.Shapes[type].Kind == ArrayType && !w.Shapes[type].Count &&
+                    Kind(w) == '{' && !((element == Char || element == UChar) &&
+                    w.Stream[w.Position + 1].Kind == String);
+                if (!infer) InferBound(w, type);
+                init = Expression(w, 1);
+                if (infer)
+                {
+                    Id count = 0;
+                    for (Id e = w.Tree[init].Left; e; e = w.Tree[e].Next) ++count;
+                    if (!count) Fail(w, "empty initializer cannot determine array extent");
+                    type = ArrayOf(w, w.Shapes[type].Base, count);
+                }
+            }
+            else if (Kind(w) == '(') init = Construct(w, type);
+            if (base == Auto)
+            {
+                if (!init || !w.Tree[init].TypeId)
+                {
+                    Fail(w, "auto requires a typed initializer");
+                    return;
+                }
+                if (w.Shapes[type].Kind == ReferenceType) type = ReferenceTo(w, w.Tree[init].TypeId);
+                else type = Decay(w, w.Tree[init].TypeId);
+            }
+            Id local = BindLocal(w, name, type, alignment);
+            auto& plan = w.Leaf;
+            if (plan.Count < 2 && !flags && !binding && !alignment && init && plan.Phase == plan.Count)
+            {
+                plan.Local[plan.Count] = local;
+                plan.Initial[plan.Count++] = init;
+            }
+            else plan.Phase = LeafRejected;
+            if (init || w.Shapes[type].Kind == RecordType)
+            {
+                FrameAddress(w, w.Names[local].Offset);
+                if (w.Shapes[type].Kind == ReferenceType) w.Extending = init;
+                Initialize(w, type, init, true);
+                w.Extending = 0;
+                FinishExpression(w);
+                Track(w, local);
+                if (binding) BindMembers(w, binding, local);
+            }
+        }
+        while (Take(w, ','));
+    }
+
+    auto Simple(Workspace& w) noexcept -> void
+    {
+        if (Take(w, ';')) return;
+        Id first = w.Position;
+        Id flags = 0;
+        Id alignment = 0;
+        Decorators(w, flags, alignment);
+        Id base = BaseType(w);
+        if (base) Decorators(w, flags, alignment);
+        if (!base && Kind(w) == Identifier)
+        {
+            Id symbol = Qualified(w);
+            if (w.Names[symbol].Kind == GenericRecord && Kind(w) == Identifier &&
+                (w.Stream[w.Position + 1].Kind == '(' || w.Stream[w.Position + 1].Kind == '{'))
+            {
+                Id name = Name(w);
+                Id init = Construct(w, 0, symbol);
+                Id type = w.Tree[init].TypeId;
+                Id local = BindLocal(w, name, type, alignment);
+                FrameAddress(w, w.Names[local].Offset);
+                Initialize(w, type, init, true);
+                FinishExpression(w);
+                Track(w, local);
+                Need(w, ';');
+                return;
+            }
+        }
+        if (base && Kind(w) != '(' && Kind(w) != '{') LocalDeclaration(w, base, flags, alignment);
+        else
+        {
+            w.Position = first;
+            do
+            {
+                Id value = Expression(w, 1);
+                if (w.Leaf.Phase == LeafBody && !w.Leaf.Update) w.Leaf.Update = value;
+                else w.Leaf.Phase = LeafRejected;
+                Generate(w, value);
+            }
+            while (Take(w, ','));
+            FinishExpression(w);
+        }
+        Need(w, ';');
+    }
+
+    auto Statement(Workspace& w) noexcept -> void;
+
+    auto Throw(Workspace& w) noexcept -> void
+    {
+        if (!w.AllocateException || !w.ThrowException || !w.Personality)
+        {
+            Fail(w, "throw requires a linked exception runtime");
+            return;
+        }
+        Id value = Expression(w, 1);
+        Need(w, ';');
+        Id type = w.Tree[value].TypeId;
+        Id descriptor = TypeDescriptor(w, type);
+        if (Nontrivial(w, type)) Fail(w, "exception needs a destructor callback");
+        if (w.Status) return;
+        One(w, 0xbf);
+        Emit(w, w.Shapes[type].Size, 4);
+        One(w, 0xe8);
+        Relative(w, w.AllocateException);
+        Push(w);
+        Initialize(w, type, value, true);
+        FinishExpression(w);
+        Pop(w, 7);
+        Emit(w, 0x358d48, 3);
+        Relative(w, descriptor);
+        Emit(w, 0xd231, 2);
+        Id site = w.CodeSize;
+        One(w, 0xe8);
+        Relative(w, w.ThrowException);
+        Landing(w, site);
+        Emit(w, 0x0b0f, 2);
+    }
+
+    auto Try(Workspace& w) noexcept -> void
+    {
+        if (!w.BeginCatch || !w.EndCatch || !w.Resume || !w.Personality)
+        {
+            Fail(w, "try requires a linked exception runtime");
+            return;
+        }
+        if (w.HandlerCount == 63)
+        {
+            Limit(w, "too many handlers in one function");
+            return;
+        }
+        Id parent = w.ActiveHandler;
+        Id end = LabelId(w);
+        w.ActiveHandler = ++w.HandlerCount;
+        auto& handler = w.Handlers[w.ActiveHandler];
+        handler.Label = LabelId(w);
+        handler.Depth = w.CleanupCount;
+        if (Kind(w) != '{') Fail(w, "try requires a block");
+        Statement(w);
+        w.ActiveHandler = parent;
+        Jump(w, end);
+        Here(w, handler.Label);
+        handler.Count = 0;
+        handler.First = w.FilterCount + 1;
+        bool all = false;
+        while (!w.Status && Eat(w, "catch"))
+        {
+            if (all) Fail(w, "catch-all must be last");
+            if (w.FilterCount == 63 || w.CleanupCount == 4096)
+            {
+                Limit(w, "too many exception filters or live objects");
+                return;
+            }
+            Id next = LabelId(w);
+            Id index = ++w.FilterCount;
+            ++handler.Count;
+            Id scope = w.ScopeId;
+            w.ScopeId = NewScope(w, scope);
+            Id local = 0;
+            Need(w, '(');
+            all = Take(w, Dots);
+            w.Filters[index] = 0;
+            if (!all)
+            {
+                Id type = TypeName(w);
+                if (w.Shapes[type].Kind != ReferenceType)
+                    Fail(w, "expected catch by reference");
+                w.Filters[index] = TypeDescriptor(w, w.Shapes[type].Base);
+                if (Kind(w) != ')') local = BindLocal(w, Name(w), type);
+                Emit(w, 0xfa83, 2);
+                One(w, static_cast<Byte>(index));
+                Emit(w, 0x850f, 2);
+                Relative(w, next);
+            }
+            Need(w, ')');
+            Emit(w, 0xc78948, 3);
+            One(w, 0xe8);
+            Relative(w, w.BeginCatch);
+            if (local)
+            {
+                Emit(w, 0x858948, 3);
+                Emit(w, 0u - w.Names[local].Offset, 4);
+            }
+            w.Cleanups[w.CleanupCount++] = 0;
+            if (Kind(w) != '{') Fail(w, "catch requires a block");
+            Statement(w);
+            Cleanup(w, handler.Depth, true);
+            w.ScopeId = scope;
+            Jump(w, end);
+            Here(w, next);
+        }
+        if (!handler.Count) Fail(w, "expected catch after try");
+        if (!all)
+        {
+            Emit(w, 0xc78948, 3);
+            One(w, 0xe8);
+            Relative(w, w.Resume);
+            Emit(w, 0x0b0f, 2);
+        }
+        Here(w, end);
+    }
+
+    auto Body(Workspace& w) noexcept -> void
+    {
+        Id outer = w.ScopeId;
+        w.ScopeId = NewScope(w, outer);
+        Id depth = w.CleanupCount;
+        Statement(w);
+        Cleanup(w, depth, true);
+        w.ScopeId = outer;
+    }
+
+    auto Epilogue(Workspace& w) noexcept -> void
+    {
+        if (w.Routines[w.Current].Flags & MsAbi)
+        {
+            Emit(w, 0xf87d8b48, 4); // mov rdi,[rbp-8]
+            Emit(w, 0xf0758b48, 4); // mov rsi,[rbp-16]
+        }
+        One(w, 0xc9);
+        FrameState(w, 0);
+        One(w, 0xc3);
+        FrameState(w, 2);
+    }
+
+    auto Return(Workspace& w) noexcept -> void
+    {
+        Id type = w.Names[w.Routines[w.Current].SymbolId].TypeId;
+        if (Kind(w) != ';')
+        {
+            Id value = Expression(w, 1);
+            if (!w.Leaf.Result && (w.Leaf.Phase == LeafEntry || w.Leaf.Phase == LeafExit)) w.Leaf.Result = value;
+            else w.Leaf.Phase = LeafRejected;
+            if (w.Shapes[type].Kind == RecordType)
+            {
+                // An automatic object returned by name is move eligible.
+                // Invoke the move before the cleanup of the local scope.
+                if (w.Tree[value].Op == VariableNode)
+                {
+                    const auto& local = w.Names[w.Tree[value].Left];
+                    if (local.Kind == Local && (w.Shapes[local.TypeId].Kind != ReferenceType ||
+                        RValueReference(w, local.TypeId))) w.Tree[value].Flags |= Expiring;
+                }
+                Generate(w, Variable(w, w.Result));
+                Push(w);
+                Initialize(w, type, value, true);
+                Pop(w, 0);
+            }
+            else if (w.Shapes[type].Kind == ReferenceType) Location(w, value);
+            else
+            {
+                Generate(w, Scalar(w, value));
+                Normalize(w, type);
+            }
+        }
+        else if (type != VoidType) Fail(w, "missing return value");
+        Need(w, ';');
+        FinishExpression(w, true);
+        if (w.CleanupCount)
+        {
+            Push(w);
+            Cleanup(w, 0, false);
+            Pop(w, 0);
+        }
+        if (Floating(type)) Emit(w, 0xc06e0f4866ull, 5);
+        Epilogue(w);
+    }
+
+    auto HeaderHas(Workspace& w, Id wanted) noexcept -> bool
+    {
+        Id start = w.Position;
+        while (Kind(w) && Kind(w) != ')' && Kind(w) != ';' && Kind(w) != wanted) Group(w);
+        bool result = Kind(w) == wanted;
+        w.Position = start;
+        return result;
+    }
+
+    auto Condition(Workspace& w) noexcept -> Id
+    {
+        Id position = w.Position;
+        Id base = BaseType(w);
+        if (base)
+        {
+            Id point = w.Position;
+            Declarator(w, base);
+            if (Kind(w) == Identifier && (w.Stream[w.Position + 1].Kind == '='
+                || w.Stream[w.Position + 1].Kind == '{'))
+            {
+                Id name = Name(w);
+                w.Position = point;
+                w.ScopeId = NewScope(w, w.ScopeId);
+                LocalDeclaration(w, base, 0);
+                return Truth(w, Variable(w, Lookup(w, w.ScopeId, name)));
+            }
+        }
+        w.Position = position;
+        return Truth(w, Expression(w, 1));
+    }
+
+    auto Conditional(Workspace& w) noexcept -> void
+    {
+        if (At(w, "consteval") || (Kind(w) == '!' && Is(w, w.Position + 1, "consteval")))
+        {
+            bool runtime = Take(w, '!');
+            Eat(w, "consteval");
+            if (runtime) Body(w);
+            else Discard(w);
+            if (Eat(w, "else"))
+            {
+                if (runtime) Discard(w);
+                else Body(w);
+            }
+            return;
+        }
+        if (Eat(w, "constexpr"))
+        {
+            Need(w, '(');
+            bool take = ConstExpr(w, 2) != 0;
+            Need(w, ')');
+            if (take) Body(w);
+            else Discard(w);
+            if (Eat(w, "else"))
+            {
+                if (take) Discard(w);
+                else Body(w);
+            }
+            return;
+        }
+        Id depth = w.CleanupCount;
+        Id scope = w.ScopeId;
+        Need(w, '(');
+        if (HeaderHas(w, ';'))
+        {
+            w.ScopeId = NewScope(w, scope);
+            Simple(w);
+        }
+        Id condition = Condition(w);
+        if (w.Leaf.Phase == LeafBody && !w.Leaf.Guard && !w.Leaf.Update) w.Leaf.Guard = condition;
+        else w.Leaf.Phase = LeafRejected;
+        Need(w, ')');
+        Generate(w, condition);
+        FinishExpression(w, true);
+        Id alternate = LabelId(w);
+        Branch(w, alternate, false);
+        Body(w);
+        if (w.Leaf.Guard && !w.Leaf.Update) w.Leaf.Phase = LeafRejected;
+        if (Eat(w, "else"))
+        {
+            Id end = LabelId(w);
+            Jump(w, end);
+            Here(w, alternate);
+            Body(w);
+            Here(w, end);
+        }
+        else Here(w, alternate);
+        Cleanup(w, depth, true);
+        w.ScopeId = scope;
+    }
+
+    auto InitializeLocal(Workspace& w, Id local, Id value) noexcept -> void
+    {
+        FrameAddress(w, w.Names[local].Offset);
+        Initialize(w, w.Names[local].TypeId, value, true);
+        FinishExpression(w);
+    }
+
+    auto RangeLoop(Workspace& w, Id top) noexcept -> void
+    {
+        Id declared = TypeName(w);
+        Id binding = Kind(w) == '[' && Plain(w, declared) == Auto ? w.Position : 0;
+        if (binding) Group(w);
+        Id name = binding ? 0 : Name(w);
+        Need(w, ':');
+        Id range = Expression(w, 1);
+        Need(w, ')');
+        Id type = w.Tree[range].TypeId;
+        if (!type && w.Tree[range].Op == ListNode)
+        {
+            Id head = w.Tree[range].Left;
+            Id element = Decay(w, w.Tree[head].TypeId);
+            Id n = 0;
+            for (Id value = head; value; value = w.Tree[value].Next)
+            {
+                if (!element || element != Decay(w, w.Tree[value].TypeId))
+                    Fail(w, "range initializer has inconsistent element types");
+                ++n;
+            }
+            if (!n) Fail(w, "empty range has no element type");
+            type = ArrayOf(w, element, n);
+            w.Tree[range].TypeId = type;
+            w.Tree[range].Slot = FrameSpace(w, type);
+        }
+        const auto& array = w.Shapes[type];
+        Id iterator = Decay(w, type);
+        Id first = w.Tree[range].Op == ListNode && array.Kind == ArrayType
+            ? Make(w, ReinterpretNode, iterator, range) : range;
+        Id last = 0;
+        Id entryDepth = w.CleanupCount;
+        if (array.Kind == RecordType)
+        {
+            Id begin = MemberNamed(w, type, "begin");
+            Id finish = MemberNamed(w, type, "end");
+            if (!begin || !finish)
+            {
+                Fail(w, "range requires begin and end methods");
+                return;
+            }
+            // The range owns a prvalue until loop exit. An lvalue range
+            // stays borrowed, including noncopyable generators.
+            Id storage = (w.Tree[range].Flags & LValue) ? ReferenceTo(w, type) : type;
+            Id object = BindLocal(w, 0, storage);
+            InitializeLocal(w, object, range);
+            Track(w, object);
+            first = Call(w, begin, AddressOf(w, Variable(w, object)), 0);
+            last = Call(w, finish, AddressOf(w, Variable(w, object)), 0);
+            iterator = w.Tree[first].TypeId;
+        }
+        else if (array.Kind != ArrayType || !array.Count)
+        {
+            Fail(w, "range requires an array of known size");
+            return;
+        }
+        Id cursor = BindLocal(w, 0, iterator);
+        InitializeLocal(w, cursor, first);
+        Track(w, cursor);
+        if (!last) last = Binary(w, '+', Variable(w, cursor), Value(w, ULong, array.Count));
+        Id end = BindLocal(w, 0, w.Tree[last].TypeId);
+        InitializeLocal(w, end, last);
+        Track(w, end);
+        w.BreakCleanup = w.CleanupCount;
+        w.ContinueCleanup = w.CleanupCount;
+        bool pointer = w.Shapes[iterator].Kind == PointerType;
+        Here(w, top);
+        Generate(w, Combine(w, Different, Variable(w, cursor), Variable(w, end)));
+        FinishExpression(w, true);
+        Branch(w, w.BreakLabel, false);
+        Id value = 0;
+        if (pointer) value = Dereference(w, Variable(w, cursor));
+        else
+        {
+            Id read = Find(w, w.Shapes[iterator].Scope, OperatorBase + '*');
+            value = Call(w, read, AddressOf(w, Variable(w, cursor)), 0);
+        }
+        if (Plain(w, declared) == Auto)
+        {
+            Id element = w.Tree[value].TypeId;
+            declared = declared == Auto ? element : ReferenceTo(w, element);
+        }
+        Id item = BindLocal(w, name, declared);
+        InitializeLocal(w, item, value);
+        Track(w, item);
+        if (binding) BindMembers(w, binding, item);
+        Body(w);
+        Cleanup(w, w.ContinueCleanup, true);
+        Here(w, w.ContinueLabel);
+        if (pointer) Generate(w, Make(w, PrefixNode, iterator, Variable(w, cursor), PlusPlus));
+        else
+        {
+            Id step = Find(w, w.Shapes[iterator].Scope, OperatorBase + PlusPlus);
+            Generate(w, Call(w, step, AddressOf(w, Variable(w, cursor)), 0));
+            FinishExpression(w);
+        }
+        Jump(w, top);
+        Here(w, w.BreakLabel);
+        Cleanup(w, entryDepth, true);
+    }
+
+    auto Loop(Workspace& w, bool counted, bool after) noexcept -> void
+    {
+        Id outer = w.ScopeId;
+        w.ScopeId = NewScope(w, outer);
+        Id depth = w.CleanupCount;
+        Id exitDepth = w.BreakCleanup;
+        Id nextDepth = w.ContinueCleanup;
+        w.BreakCleanup = depth;
+        w.ContinueCleanup = depth;
+        Id savedBreak = w.BreakLabel;
+        Id savedContinue = w.ContinueLabel;
+        Id top = LabelId(w);
+        w.ContinueLabel = LabelId(w);
+        w.BreakLabel = LabelId(w);
+        Id increment = 0;
+        if (!after)
+        {
+            Need(w, '(');
+            if (counted && !HeaderHas(w, ';') && HeaderHas(w, ':'))
+            {
+                RangeLoop(w, top);
+                w.BreakCleanup = exitDepth;
+                w.ContinueCleanup = nextDepth;
+                w.ScopeId = outer;
+                w.BreakLabel = savedBreak;
+                w.ContinueLabel = savedContinue;
+                return;
+            }
+            if (counted && w.Leaf.Phase == LeafEntry && w.Leaf.Count == 1) w.Leaf.Phase = LeafHeader;
+            else w.Leaf.Phase = LeafRejected;
+            if (counted) Simple(w);
+            w.BreakCleanup = w.CleanupCount;
+            w.ContinueCleanup = w.CleanupCount;
+        }
+        Here(w, top);
+        if (!after)
+        {
+            if (!counted || Kind(w) != ';')
+            {
+                Id test = counted ? Truth(w, Expression(w, 1)) : Condition(w);
+                if (w.Leaf.Phase == LeafHeader && w.Leaf.Count == 2)
+                {
+                    w.Leaf.Test = test;
+                    w.Leaf.Phase = LeafBody;
+                }
+                Generate(w, test);
+                FinishExpression(w, true);
+                Branch(w, w.BreakLabel, false);
+            }
+            if (counted)
+            {
+                Need(w, ';');
+                increment = w.Position;
+                while (!w.Status && Kind(w) != ')') Group(w);
+            }
+            Need(w, ')');
+        }
+        Body(w);
+        Here(w, w.ContinueLabel);
+        if (after)
+        {
+            if (!Eat(w, "while")) Fail(w, "do loop requires while");
+            Need(w, '(');
+            Id test = Expression(w, 1);
+            Need(w, ')');
+            Need(w, ';');
+            Generate(w, Truth(w, test));
+            FinishExpression(w, true);
+            Branch(w, top, true);
+        }
+        else
+        {
+            if (increment)
+            {
+                Id end = w.Position;
+                w.Position = increment;
+                if (Kind(w) != ')')
+                {
+                    do
+                    {
+                        Id value = Expression(w, 1);
+                        if (w.Leaf.Phase == LeafBody && w.Leaf.Update)
+                        {
+                            w.Leaf.Step = value;
+                            w.Leaf.Phase = LeafExit;
+                        }
+                        else w.Leaf.Phase = LeafRejected;
+                        Generate(w, value);
+                        FinishExpression(w);
+                    }
+                    while (Take(w, ','));
+                }
+                Need(w, ')');
+                w.Position = end;
+            }
+            Jump(w, top);
+        }
+        Here(w, w.BreakLabel);
+        Cleanup(w, depth, true);
+        w.BreakCleanup = exitDepth;
+        w.ContinueCleanup = nextDepth;
+        w.ScopeId = outer;
+        w.BreakLabel = savedBreak;
+        w.ContinueLabel = savedContinue;
+    }
+
+    auto Switch(Workspace& w) noexcept -> void
+    {
+        Need(w, '(');
+        Id value = Expression(w, 1);
+        Need(w, ')');
+        Id exitDepth = w.BreakCleanup;
+        w.BreakCleanup = w.CleanupCount;
+        Id outerBreak = w.BreakLabel;
+        Id outerBase = w.CaseBase;
+        Id outerDefault = w.SwitchDefault;
+        Id outerType = w.SwitchType;
+        w.BreakLabel = LabelId(w);
+        w.CaseBase = w.CaseCount;
+        w.SwitchDefault = 0;
+        w.SwitchType = Common(w, w.Tree[value].TypeId, Int);
+        Id dispatch = LabelId(w);
+        Generate(w, value);
+        FinishExpression(w, true);
+        Normalize(w, w.SwitchType);
+        Jump(w, dispatch);
+        Body(w);
+        Jump(w, w.BreakLabel);
+
+        // Placing the tests after the body lets us preserve source-order
+        // fallthrough without a separate scan for arbitrarily nested labels.
+        Here(w, dispatch);
+        for (Id i = w.CaseBase; i < w.CaseCount; ++i)
+        {
+            Emit(w, 0xb948, 2);
+            Emit(w, w.Cases[i], 8);
+            Emit(w, 0xc83948, 3);
+            Emit(w, 0x840f, 2);
+            Relative(w, w.CaseLabels[i]);
+        }
+        if (w.SwitchDefault) Jump(w, w.SwitchDefault);
+        Here(w, w.BreakLabel);
+        w.CaseCount = w.CaseBase;
+        w.BreakLabel = outerBreak;
+        w.BreakCleanup = exitDepth;
+        w.CaseBase = outerBase;
+        w.SwitchDefault = outerDefault;
+        w.SwitchType = outerType;
+    }
+
+    auto Case(Workspace& w) noexcept -> void
+    {
+        if (!w.SwitchType)
+        {
+            Fail(w, "case outside switch");
+            return;
+        }
+        Id label = LabelId(w);
+        if (Eat(w, "default"))
+        {
+            if (w.SwitchDefault) Fail(w, "duplicate default");
+            w.SwitchDefault = label;
+        }
+        else
+        {
+            ++w.Position;
+            Word key = Truncate(w, ConstExpr(w, 2), w.SwitchType);
+            for (Id i = w.CaseBase; i < w.CaseCount; ++i)
+            {
+                if (w.Cases[i] == key) Fail(w, "duplicate case");
+            }
+            if (w.CaseCount == 8192)
+            {
+                Limit(w, "case storage exhausted");
+                return;
+            }
+            w.Cases[w.CaseCount] = key;
+            w.CaseLabels[w.CaseCount++] = label;
+        }
+        Need(w, ':');
+        Here(w, label);
+    }
+
+    auto Statement(Workspace& w) noexcept -> void
+    {
+        if (w.Status) return;
+        while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '['
+            && (Is(w, w.Position + 2, "likely") || Is(w, w.Position + 2, "unlikely")
+            || Is(w, w.Position + 2, "fallthrough"))) Group(w);
+        // Only straight-line expressions and one counted loop are eligible.
+        if (w.Leaf.Result || (Kind(w) != '{' && !At(w, "return") && !At(w, "for")
+            && !At(w, "if") && !At(w, "long") && !At(w, "unsigned")
+            && Kind(w) != Identifier)) w.Leaf.Phase = LeafRejected;
+        if (Take(w, '{'))
+        {
+            Id outer = w.ScopeId;
+            w.ScopeId = NewScope(w, outer);
+            Id depth = w.CleanupCount;
+            while (Kind(w) && Kind(w) != '}') Statement(w);
+            Cleanup(w, depth, true);
+            Need(w, '}');
+            w.ScopeId = outer;
+        }
+        else if (Eat(w, "try")) Try(w);
+        else if (Eat(w, "throw")) Throw(w);
+        else if (Eat(w, "co_return"))
+        {
+            Id value = Kind(w) == ';' ? 0 : Expression(w, 1);
+            Need(w, ';');
+            CoroutineReturn(w, value);
+        }
+        else if (Eat(w, "co_yield"))
+        {
+            Id value = Expression(w, 1);
+            Need(w, ';');
+            Id yield = Protocol(w, w.Active.Promise, "yield_value", value);
+            Generate(w, Await(w, yield));
+        }
+        else if (Eat(w, "return"))
+        {
+            if (w.Active.Handle) Fail(w, "use co_return in a coroutine");
+            else Return(w);
+        }
+        else if (Eat(w, "switch")) Switch(w);
+        else if (At(w, "case") || At(w, "default")) Case(w);
+        else if (Eat(w, "if")) Conditional(w);
+        else if (Eat(w, "while")) Loop(w, false, false);
+        else if (Eat(w, "for")) Loop(w, true, false);
+        else if (Eat(w, "do")) Loop(w, false, true);
+        else if (At(w, "break") || At(w, "continue"))
+        {
+            Cleanup(w, At(w, "break") ? w.BreakCleanup : w.ContinueCleanup, false);
+            Id target = At(w, "break") ? w.BreakLabel : w.ContinueLabel;
+            if (!target) Fail(w, "missing break or continue target");
+            ++w.Position;
+            Need(w, ';');
+            Jump(w, target);
+        }
+        else if (Eat(w, "using")) Using(w, 0);
+        else if (Eat(w, "enum")) Enumeration(w, 0);
+        else if (At(w, "struct") || At(w, "class") || At(w, "union"))
+        {
+            Id type = Record(w, 0, 0);
+            if (type)
+            {
+                LocalDeclaration(w, type, 0);
+                Need(w, ';');
+            }
+        }
+        else if (Eat(w, "static_assert"))
+        {
+            Need(w, '(');
+            if (!ConstExpr(w, 2)) Fail(w, "static assertion failed");
+            if (Take(w, ',')) Need(w, String);
+            Need(w, ')');
+            Need(w, ';');
+        }
+        else Simple(w);
+        if (w.Depth) Fail(w, "statement left unbalanced temporary storage");
+    }
+}

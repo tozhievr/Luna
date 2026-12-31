@@ -1,0 +1,133 @@
+"""End-to-end tests for the standalone Linux compiler. No toolchain in PATH."""
+from hashlib import sha256
+from pathlib import Path
+import shutil
+from struct import unpack_from
+import subprocess
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def execute(cwd, *argv, status=0, data=b''):
+    result = subprocess.run(argv, cwd=cwd, input=data, capture_output=True,
+                            env={'PATH': '/nonexistent'}, timeout=20)
+    if result.returncode != status:
+        raise AssertionError((argv, result.returncode, result.stderr[:500]))
+    return result
+
+
+def check_image(path):
+    raw = path.read_bytes()
+    assert raw[:7] == b'\x7fELF\x02\x01\x01'
+    assert unpack_from('<HH', raw, 16) == (2, 62)
+    entry, table = unpack_from('<QQ', raw, 24)
+    stride, count = unpack_from('<HH', raw, 54)
+    stack = False
+    executable = False
+    for i in range(count):
+        kind, flags, offset, address, _, size, span, alignment = unpack_from(
+            '<IIQQQQQQ', raw, table + i * stride)
+        assert kind not in (2, 3), 'unexpected dynamic loader'
+        if kind == 1:
+            assert flags in (4, 5, 6) and size <= span and offset + size <= len(raw)
+            assert offset % alignment == address % alignment
+            if address <= entry < address + size and flags == 5:
+                executable = True
+        if kind == 0x6474e551:
+            stack = flags == 6
+    assert stack and executable
+
+
+def check(root):
+    for name in ('Sources/Native', 'Sources/Driver/Linux', 'SDK/Linux', 'Examples/Linux'):
+        shutil.copytree(ROOT / name, root / name)
+    compiler = root / 'luna'
+    shutil.copy2(ROOT / 'build/luna', compiler)
+    check_image(compiler)
+    for stage in ('one', 'two', 'three'):
+        execute(root, compiler, '-I', 'Sources', 'Sources/Driver/Linux/Main.cpp', '-o', stage)
+        compiler = root / stage
+        check_image(compiler)
+        assert compiler.read_bytes() == (root / 'luna').read_bytes(), stage
+    print('Self-host fixed point:', sha256(compiler.read_bytes()).hexdigest())
+
+    def compile_source(*args, **kwargs):
+        return execute(root, compiler, *args, **kwargs)
+
+    for folder, value in [('first', 42), ('second', 11)]:
+        directory = root / folder / 'Test'
+        directory.mkdir(parents=True)
+        (directory / 'Answer.ixx').write_text(
+            f'export module Test.Answer; export int Answer(){{return {value};}}')
+    (root / 'Query.cpp').write_text('import Test.Answer; int main(){return Answer();}')
+    for first, second, expected in [('first', 'second', 42), ('second', 'first', 11)]:
+        compile_source('-I', 'missing', '-I', first, '-I', second, 'Query.cpp', '-o', 'query')
+        execute(root, './query', status=expected)
+    (root / 'first/Test/Answer.ixx').write_text('export module Test.Other;')
+    error = compile_source('-I', 'first', '-I', 'second', 'Query.cpp', status=1)
+    assert b'module name does not match import path' in error.stderr
+
+    (root / 'Base.ixx').write_text('''export namespace base {
+        int Sum(int x, int y){return x+y;}
+        int Sum(int x){return x;}
+    }''')
+    (root / 'Public.ixx').write_text('import Base; export namespace api {using base::Sum;}')
+    (root / 'Overload.cpp').write_text('import Public; int main(){return api::Sum(20,api::Sum(22));}')
+    compile_source('Overload.cpp', '-o', 'overload')
+    execute(root, './overload', status=42)
+
+    (root / 'Globals.cpp').write_text('''
+int count;
+int Next(){return ++count;}
+int first=Next();
+int second=Next();
+int* address=&second;
+int values[4];
+const char* text="Hello";
+int main(int argc,char** argv){
+    values[3]=argc;
+    return 30+*address+count+values[3]+(text[0]=='H')+(argv[1][0]=='a')+first+second;
+}''')
+    (root / 'Main.cpp').write_text('extern "C" int Twice(int x); int main(){return Twice(21);}')
+    (root / 'Other.cpp').write_text('extern "C" int Twice(int x){return x*2;}')
+    for level in range(4):
+        flag = f'-O{level}'
+        compile_source(flag, '-I', 'SDK/Linux', 'Examples/Linux/Main.cpp', '-o', 'example')
+        check_image(root / 'example')
+        assert execute(root, './example').stdout == b'Sum = 42\n'
+        compile_source(flag, 'Globals.cpp', '-o', 'globals')
+        execute(root, './globals', 'arg', 'b', status=42)
+        compile_source(flag, 'Main.cpp', 'Other.cpp')
+        execute(root, './a.out', status=42)
+        compile_source(flag, '-c', 'Main.cpp')
+        assert unpack_from('<HH', (root / 'Main.o').read_bytes(), 16) == (1, 62)
+        raw = compile_source(flag, data=b'extern "C" long Twice(long x){return x+x;}').stdout
+        assert unpack_from('<HH', raw, 16) == (1, 62)
+
+    saved = (root / 'a.out').read_bytes()
+    files = {'Missing.cpp': 'import NotHere; int main(){return 1;}',
+             'Cycle.cpp': 'import Loop; int main(){return 0;}',
+             'Bad.cpp': 'int main(){ return Broken; }',
+             'Invalid.cpp': 'int main(long one){return 0;}'}
+    (root / 'Loop.ixx').write_text('import Loop;')
+    for path, source in files.items():
+        (root / path).write_text(source)
+        result = compile_source(path, status=1)
+        assert result.stderr and not result.stdout
+        assert (root / 'a.out').read_bytes() == saved
+    compile_source('Main.cpp', status=1)
+    compile_source('Main.cpp', 'Main.cpp', status=1)
+    compile_source('Globals.cpp', '-o', './Globals.cpp', status=1)
+    compile_source('-I', 'SDK/Linux', 'Examples/Linux/Main.cpp', '-o', 'SDK/Linux/Luna/IO.ixx', status=1)
+    compile_source('-O9', status=64)
+    (root / 'a.out.luna.tmp').write_bytes(b'keep')
+    compile_source('Globals.cpp', status=3)
+    assert (root / 'a.out.luna.tmp').read_bytes() == b'keep'
+    assert (root / 'a.out').read_bytes() == saved
+    print('Linux modules, startup, static ELF, objects and failure paths passed')
+
+
+if __name__ == '__main__':
+    with TemporaryDirectory() as temp:
+        check(Path(temp))

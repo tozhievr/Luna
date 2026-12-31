@@ -1,0 +1,446 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+    Author Email : tozhievr@gmail.com
+*/
+
+export import pal.nextos.process;
+
+export namespace luna::native
+{
+    using Word = unsigned long long;
+    using Signed = long long;
+    using Byte = unsigned char;
+    using Id = unsigned;
+
+    // Pools are backed by a demand-paged NextOS VM object. Indices start at
+    // one so that a missing edge is also a valid, zero-filled sentinel.
+    constexpr Id SourceLimit = 16 * 1024 * 1024;
+    constexpr Id TokenLimit = 2400000;
+    constexpr Id ModuleLimit = 1024;
+    constexpr Id InternerSize = 262144;
+    constexpr Id TypeLimit = 65536;
+    constexpr Id ScopeLimit = 131072;
+    constexpr Id SymbolLimit = 200000;
+    constexpr Id SymbolBuckets = 262144;
+    constexpr Id FunctionLimit = 32768;
+    constexpr Id ParameterLimit = 131072;
+    constexpr Id ArgumentLimit = 48;
+    constexpr Id NodeLimit = 131072;
+    constexpr Id LabelLimit = 262144;
+    constexpr Id FixupLimit = 1048576;
+    constexpr Id ImageLimit = 48 * 1024 * 1024;
+    constexpr Id DataLimit = 16 * 1024 * 1024;
+
+    struct Token
+    {
+        Id Kind;
+        Id Begin;
+        Id Length;
+        Id Link;
+    };
+
+    struct Module
+    {
+        char Path[224];
+        Id Length;
+        Id Start;
+        Id End;
+        Id First;
+        Id Last;
+        Id Body;
+        Id State;
+        Word Visible[ModuleLimit / 64];
+        Word Exports[ModuleLimit / 64];
+    };
+
+    constexpr Id PatternLimit = 4096;
+    constexpr Id InstanceLimit = 16384;
+    constexpr Id GenericLimit = 48;
+
+    struct Pattern
+    {
+        Id Names[GenericLimit];
+        Id Types[GenericLimit];
+        Id Defaults[GenericLimit];
+        Id Constraints[GenericLimit];
+        Id ConstraintArgs[GenericLimit];
+        Id Requires;
+        Id Count;
+        Id First;
+        Id Body;
+        Id Owner;
+        Id SymbolId;
+        Id Arguments;
+        Id Partial;
+        Id Guide;
+        Id MemberOf[GenericLimit];
+        Id Pack;
+    };
+
+    struct Instance
+    {
+        Word Keys[GenericLimit];
+        Id PatternId;
+        Id Result;
+        Id Next;
+    };
+
+    struct Type
+    {
+        Id Kind;
+        Id Size;
+        Id Align;
+        Id Base;
+        Id Count;
+        Id Scope;
+        Id First;
+        Id Last;
+        Id DispatchCount;
+        Id FirstMethod;
+        Id VTable;
+        Id TypeInfo;
+        Id InitialState;
+        Id Conversion;
+        Id Enclosing;
+        Id Definition;
+        Id Declaration;
+        Id Generic;
+        Id Inherited;
+        Id Constructor;
+        Id Destructor;
+        Id Pointer;
+        Id Reference;
+        Id RValueReference;
+        Id Flags;
+    };
+
+    struct Scope
+    {
+        Id Parent;
+        Id Record;
+        Id FirstUsing;
+        Id Owner;
+    };
+
+    struct Symbol
+    {
+        Id Kind;
+        Id Name;
+        Id Scope;
+        Id TypeId;
+        Id ModuleId;
+        Id TokenId;
+        Id Next;
+        Id Member;
+        Id Previous;
+        Id InitFunction;
+        Id Alignment;
+        Id Offset;
+        Id Init;
+        Id Flags;
+        Id Label;
+        Word Value;
+    };
+
+    struct Parameter
+    {
+        Id Name;
+        Id TypeId;
+        Id Init;
+    };
+
+    struct Function
+    {
+        Id SymbolId;
+        Id Owner;
+        Id First;
+        Id Count;
+        Id Body;
+        Id Origin;
+        Id Variants;
+        Id ObjectName;
+        Id PackName;
+        Id PackStart;
+        Id PackCount;
+        Id VirtualSlot;
+        Id NextMethod;
+        Id Initializers;
+        Id Flags;
+        Id Label;
+        Id LocalBytes;
+        Id CodeEnd;
+        bool Frameless;
+        bool AddressTaken;
+        Id CallGate;
+        Id GateResult;
+        Id ExceptionTable;
+        Id End;
+    };
+
+    struct Node
+    {
+        Id Op;
+        Id TypeId;
+        Id Left;
+        Id Right;
+        Id Third;
+        Id Next;
+        Id Slot;
+        Id Flags;
+        Word Value;
+    };
+
+    struct Materialized
+    {
+        Id Object;
+        Id Guard;
+    };
+
+    struct Label
+    {
+        Id Name;
+        Id Symbol;
+        Id Section;
+        Id Offset;
+    };
+
+    struct Fixup
+    {
+        Id Section;
+        Id Site;
+        Id Target;
+        Id Addend;
+    };
+
+    struct CallSite
+    {
+        Id Start;
+        Id Length;
+        Id Landing;
+        Id Handler;
+    };
+
+    struct Handler
+    {
+        Id Label;
+        Id Depth;
+        Id First;
+        Id Count;
+    };
+
+    struct Suspension
+    {
+        Id Source;
+        Id Object;
+        Id Awaiter;
+        Id Prepare;
+        Id Ready;
+        Id Suspend;
+        Id Resume;
+        bool Final;
+    };
+
+    struct Coroutine
+    {
+        Id Handle;
+        Id Promise;
+        Id Finish;
+        Id Free;
+        Id Storage;
+        Id SizePatch;
+        Id OffsetPatch;
+        Id HeaderBytes;
+        Id Alignment;
+        Id Retained;
+        Id Count;
+    };
+
+    constexpr Id LeafEntry = 0;
+    constexpr Id LeafHeader = 1;
+    constexpr Id LeafBody = 2;
+    constexpr Id LeafExit = 3;
+    constexpr Id LeafRejected = 4;
+
+    struct LeafPlan
+    {
+        Id First;
+        Id Second;
+        Id Local[2];
+        Id Initial[2];
+        Id Count;
+        Id Test;
+        Id Guard;
+        Id Update;
+        Id Step;
+        Id Result;
+        Id Phase;
+    };
+
+    struct Workspace
+    {
+        Coroutine Active;
+        Suspension Awaits[1024];
+        Id NoopFrame;
+        Id NoopEntry;
+        pal::ProcessQueue IO;
+        Word Studio;
+        Word Fs;
+        Word Log;
+        char Root[224];
+        Id RootLength;
+        bool InstalledSDK;
+        char EntryName[96];
+        char Package[128];
+        Id PackageLength;
+        Id Status;
+        Id Missing;
+        Id Expected;
+        Id LineToken;
+        Id ErrorModule;
+        const char* Message;
+        Id File;
+        Id Position;
+        Id HalfAngle;
+        Id SourceBytes;
+        Id Tokens;
+        Id Modules;
+        Id Sorted;
+        Id Types;
+        Id Scopes;
+        Id Symbols;
+        Id Functions;
+        Id Parameters;
+        Id Nodes;
+        Id ScopeId;
+        Id Current;
+        Id Self;
+        Id Result;
+        Id Frame;
+        Id Depth;
+        Id LabelCount;
+        Id Fixups;
+        // Optional frame state log for targets with PC-range unwind tables.
+        Id* FrameStates;
+        bool LibraryTarget;
+        Id FrameCount;
+        Id CodeSize;
+        Id DataSize;
+        Id ZeroSize;
+        Id ReadOnlySize;
+        Id Entry;
+        Id Gate;
+        Id Pending;
+        Id Compiled;
+        Id CaseCount;
+        Id CaseBase;
+        Id SwitchType;
+        Id SwitchDefault;
+        Word Cases[8192];
+        Id CaseLabels[8192];
+        Id Personality;
+        Id AllocateException;
+        Id ThrowException;
+        Id BeginCatch;
+        Id EndCatch;
+        Id Resume;
+        Id ActiveHandler;
+        Id HandlerCount;
+        Id FilterCount;
+        Id SiteCount;
+        Handler Handlers[64];
+        Id Filters[64];
+        CallSite Sites[4096];
+        Id Cleanups[4096];
+        Id CleanupCount;
+        Materialized Temporaries[4096];
+        Id TemporaryCount;
+        Id ConditionalDepth;
+        Id Destination;
+        Id Extending;
+        Id GuardCount;
+        Id GuardPatch;
+        Id GuardSlots[4096];
+        Id BreakCleanup;
+        Id ContinueCleanup;
+        Id BreakLabel;
+        Id ContinueLabel;
+        Id Options;
+        bool DirectLeaves;
+        Id Optimization;
+        Id VectorBits;
+        LeafPlan Leaf;
+        Id SavedRegisters;
+        Id ReturnLabel;
+        Id InitLabel;
+        Id InitCount;
+        Id Initialized;
+        Id Initializers[SymbolLimit];
+        Id EmittedSymbols;
+        Id Recursion;
+        Id InitializationDepth;
+        Id PatternCount;
+        Id InstanceCount;
+        Id ActiveInstance;
+        Id Expansion;
+        Id Specializing;
+        Pattern Patterns[PatternLimit];
+        Instance Instances[InstanceLimit];
+        char Source[SourceLimit];
+        Token Stream[TokenLimit];
+        Id Intern[InternerSize];
+        Module Files[ModuleLimit];
+        Id Order[ModuleLimit];
+        Type Shapes[TypeLimit];
+        Scope Regions[ScopeLimit];
+        Symbol Names[SymbolLimit];
+        Id Buckets[SymbolBuckets];
+        Function Routines[FunctionLimit];
+        Parameter Arguments[ParameterLimit];
+        Id Queue[FunctionLimit];
+        Node Tree[NodeLimit];
+        Id LinkNames[TokenLimit];
+        Label Labels[LabelLimit];
+        Fixup References[FixupLimit];
+        Byte Image[ImageLimit];
+        Byte Data[DataLimit];
+    };
+
+    auto Align(Id value, Id alignment) noexcept -> Id
+    {
+        return (value + alignment - 1) & (0u - alignment);
+    }
+
+    auto Length(const char* text) noexcept -> Id
+    {
+        Id n = 0;
+        while (text[n]) ++n;
+        return n;
+    }
+
+    auto Same(const char* a, const char* b, Id length) noexcept -> bool
+    {
+        for (Id i = 0; i < length; ++i)
+        {
+            if (a[i] != b[i]) return false;
+        }
+        return true;
+    }
+
+    auto Fail(Workspace& w, const char* message, Id status = 2) noexcept -> Id
+    {
+        if (!w.Status)
+        {
+            w.Message = message;
+            w.LineToken = w.Position;
+            w.ErrorModule = w.File;
+            w.Status = status;
+        }
+        return 0;
+    }
+
+    auto Limit(Workspace& w, const char* pool) noexcept -> Id
+    {
+        return Fail(w, pool, 3);
+    }
+}

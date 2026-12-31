@@ -1,0 +1,299 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+    Author Email : tozhievr@gmail.com
+*/
+
+export import Native.Diagnostics;
+
+export namespace luna::native
+{
+    // ASCII punctuation is its own token. Multi-byte operators have distinct
+    // codes so that a spaced pair of tokens cannot silently become a shift.
+    constexpr Id Identifier = 256;
+    constexpr Id Literal = 257;
+    constexpr Id String = 258;
+    constexpr Id Character = 259;
+    constexpr Id Qualify = 260;
+    constexpr Id Arrow = 261;
+    constexpr Id Equal = 262;
+    constexpr Id Different = 263;
+    constexpr Id AtMost = 264;
+    constexpr Id AtLeast = 265;
+    constexpr Id Both = 266;
+    constexpr Id Either = 267;
+    constexpr Id PlusPlus = 268;
+    constexpr Id MinusMinus = 269;
+    constexpr Id ShiftLeft = 270;
+    constexpr Id ShiftRight = 271;
+    constexpr Id Dots = 272;
+    constexpr Id Compound = 512;
+
+    auto Letter(char c) noexcept -> bool
+    {
+        return c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    }
+
+    auto Digit(char c) noexcept -> bool
+    {
+        return c >= '0' && c <= '9';
+    }
+
+    auto Punctuation(const char* input, Id& length) noexcept -> Id
+    {
+        char a = input[0];
+        char b = input[1];
+        length = 2;
+        if (a == ':' && b == ':') return Qualify;
+        if (a == '-' && b == '>') return Arrow;
+        if (a == '.' && b == '.' && input[2] == '.')
+        {
+            length = 3;
+            return Dots;
+        }
+        if (a == b)
+        {
+            if (a == '&') return Both;
+            if (a == '|') return Either;
+            if (a == '+') return PlusPlus;
+            if (a == '-') return MinusMinus;
+            if (a == '<' || a == '>')
+            {
+                Id op = a == '<' ? ShiftLeft : ShiftRight;
+                if (input[2] != '=') return op;
+                length = 3;
+                return op + Compound;
+            }
+        }
+        if (b == '=')
+        {
+            if (a == '=') return Equal;
+            if (a == '!') return Different;
+            if (a == '<') return AtMost;
+            if (a == '>') return AtLeast;
+            if (a == '+' || a == '-' || a == '*' || a == '/' || a == '%'
+                || a == '&' || a == '|' || a == '^') return Compound + a;
+        }
+        length = 1;
+        return static_cast<Byte>(a);
+    }
+
+    auto InternName(Workspace& w, Id token) noexcept -> Id
+    {
+        const auto& item = w.Stream[token];
+        const char* name = w.Source + item.Begin;
+        Id hash = 2166136261u;
+        for (Id i = 0; i < item.Length; ++i)
+            hash = (hash ^ static_cast<Byte>(name[i])) * 16777619u;
+        for (Id i = 0; i < InternerSize; ++i)
+        {
+            auto& slot = w.Intern[(hash + i) & (InternerSize - 1)];
+            if (!slot)
+            {
+                slot = token;
+                return token;
+            }
+            const auto& match = w.Stream[slot];
+            if (match.Length == item.Length && Same(name, w.Source + match.Begin, item.Length))
+                return slot;
+        }
+        return Limit(w, "identifier table exhausted");
+    }
+
+    auto Scan(Workspace& w, Module& file) noexcept -> bool
+    {
+        file.First = w.Tokens + 1;
+        Id i = file.Start;
+        Id open = 0;
+        if (file.End - i >= 3 && Same(w.Source + i, "\xef\xbb\xbf", 3)) i += 3;
+        while (i < file.End && !w.Status)
+        {
+            char c = w.Source[i];
+            char d = w.Source[i + 1];
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f')
+            {
+                ++i;
+                continue;
+            }
+            if (c == '/' && d == '/')
+            {
+                while (i < file.End && w.Source[i] != '\n') ++i;
+                continue;
+            }
+            if (c == '/' && d == '*')
+            {
+                i += 2;
+                while (i < file.End && !(w.Source[i] == '*' && w.Source[i + 1] == '/')) ++i;
+                if (i == file.End) return Fail(w, "unterminated comment");
+                i += 2;
+                continue;
+            }
+            if (w.Tokens >= TokenLimit - 8) return Limit(w, "token storage exhausted");
+            w.Position = ++w.Tokens;
+            auto& token = w.Stream[w.Position];
+            token.Begin = i;
+            if (c == 'R' && d == '"')
+            {
+                // Keep the bytes between the two parentheses as one
+                // token. Backslashes in shader source are ordinary data.
+                Id delimiter = i + 2;
+                i = delimiter;
+                while (i < file.End && w.Source[i] != '(')
+                {
+                    if (i - delimiter == 16 || w.Source[i] <= ' '
+                        || w.Source[i] == ')' || w.Source[i] == 92)
+                        return Fail(w, "invalid raw string delimiter");
+                    ++i;
+                }
+                if (i >= file.End) return Fail(w, "missing raw string body");
+                Id n = i - delimiter;
+                token.Begin = i++;
+                token.Kind = String;
+                token.Link = 1;
+                while (i + n + 1 < file.End)
+                {
+                    if (w.Source[i] == ')' && w.Source[i + n + 1] == '"'
+                        && Same(w.Source + i + 1, w.Source + delimiter, n)) break;
+                    ++i;
+                }
+                if (i + n + 1 >= file.End) return Fail(w, "unterminated raw string");
+                token.Length = i - token.Begin + 1;
+                i += n + 2;
+                continue;
+            }
+            if ((c == 'u' || c == 'U' || c == 'L') && d == 39)
+            {
+                token.Link = c == 'u' ? 2 : 4;
+                token.Begin = ++i;
+                c = d;
+            }
+            if (Letter(c))
+            {
+                token.Kind = Identifier;
+                ++i;
+                while (Letter(w.Source[i]) || Digit(w.Source[i])) ++i;
+                token.Length = i - token.Begin;
+                token.Link = InternName(w, w.Position);
+                continue;
+            }
+            if (Digit(c) || (c == '.' && Digit(d)))
+            {
+                token.Kind = Literal;
+                ++i;
+                while (i < file.End)
+                {
+                    char ch = w.Source[i];
+                    char prev = w.Source[i - 1];
+                    if (!Letter(ch) && !Digit(ch) && ch != '.' && ch != '\''
+                        && !((ch == '+' || ch == '-') &&
+                            ((prev == 'e' || prev == 'E') && d != 'x' && d != 'X'
+                            || (prev == 'p' || prev == 'P') && (d == 'x' || d == 'X')))) break;
+                    ++i;
+                }
+            }
+            else if (c == '"' || c == '\'')
+            {
+                token.Kind = c == '"' ? String : Character;
+                ++i;
+                while (i < file.End && w.Source[i] != c)
+                {
+                    if (w.Source[i] == '\n') break;
+                    if (w.Source[i] == '\\') ++i;
+                    ++i;
+                }
+                if (i >= file.End || w.Source[i] != c) return Fail(w, "unterminated literal");
+                ++i;
+            }
+            else
+            {
+                if (c == '#' || !c) return Fail(w, "invalid character in file module");
+                Id length = 0;
+                token.Kind = Punctuation(w.Source + i, length);
+                i += length;
+                if (c == '(' || c == '[' || c == '{')
+                {
+                    token.Link = open;
+                    open = w.Position;
+                }
+                if (c == ')' || c == ']' || c == '}')
+                {
+                    Id left = w.Stream[open].Kind;
+                    if (!open || (c == ')' && left != '(') || (c == ']' && left != '[')
+                        || (c == '}' && left != '{')) return Fail(w, "unbalanced delimiters");
+                    token.Link = open;
+                    open = w.Stream[token.Link].Link;
+                    w.Stream[token.Link].Link = w.Position;
+                }
+            }
+            token.Length = i - token.Begin;
+        }
+        if (open)
+        {
+            w.Position = open;
+            return Fail(w, "missing closing delimiter");
+        }
+        file.Last = w.Tokens + 1;
+        w.Tokens += 4;
+        return !w.Status;
+    }
+
+    auto Is(Workspace& w, Id token, const char* word) noexcept -> bool
+    {
+        const auto& t = w.Stream[token];
+        if (t.Kind != Identifier) return false;
+        for (Id i = 0; i < t.Length; ++i)
+        {
+            if (!word[i] || word[i] != w.Source[t.Begin + i]) return false;
+        }
+        return !word[t.Length];
+    }
+
+    auto Kind(Workspace& w) noexcept -> Id
+    {
+        if (w.Status) return 0;
+        if (w.HalfAngle && w.Position == w.HalfAngle) return '>';
+        return w.Stream[w.Position].Kind;
+    }
+
+    auto At(Workspace& w, const char* word) noexcept -> bool
+    {
+        return !w.Status && Is(w, w.Position, word);
+    }
+
+    auto Take(Workspace& w, Id kind) noexcept -> bool
+    {
+        if (Kind(w) != kind) return false;
+        if (w.Position == w.HalfAngle) w.HalfAngle = 0;
+        ++w.Position;
+        return true;
+    }
+
+    auto Eat(Workspace& w, const char* word) noexcept -> bool
+    {
+        if (!At(w, word)) return false;
+        ++w.Position;
+        return true;
+    }
+
+    auto Need(Workspace& w, Id kind) noexcept -> bool
+    {
+        if (Take(w, kind)) return true;
+        if (!w.Status) w.Expected = kind;
+        return Fail(w, "expected punctuation");
+    }
+
+    auto Name(Workspace& w) noexcept -> Id
+    {
+        if (!Take(w, Identifier)) return Fail(w, "expected an identifier");
+        return w.Stream[w.Position - 1].Link;
+    }
+
+    auto Group(Workspace& w) noexcept -> void
+    {
+        Id kind = Kind(w);
+        if (kind == '(' || kind == '[' || kind == '{')
+            w.Position = w.Stream[w.Position].Link + 1;
+        else if (kind) ++w.Position;
+        else Fail(w, "unexpected end of source");
+    }
+}

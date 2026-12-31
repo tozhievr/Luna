@@ -1,0 +1,1237 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+    Author Email : tozhievr@gmail.com
+*/
+
+export import Native.Operands;
+
+export namespace luna::native
+{
+    auto Generate(Workspace& w, Id id) noexcept -> void;
+    auto Initialize(Workspace& w, Id type, Id init, bool zero, bool base = false) noexcept -> void;
+
+    auto PrepareAwaiter(Workspace& w, Id local, Id init) noexcept -> void
+    {
+        const auto& object = w.Names[local];
+        FrameAddress(w, object.Offset);
+        Initialize(w, object.TypeId, init, true);
+        Track(w, local);
+    }
+
+    auto DestroyCoroutine(Workspace& w) noexcept -> void
+    {
+        Cleanup(w, w.Active.Retained, false);
+        Id promise = w.Active.Promise;
+        Id type = Plain(w, w.Names[promise].TypeId);
+        if (Nontrivial(w, type))
+        {
+            Emit(w, 0x858b48, 3);
+            Emit(w, 0u - w.Names[promise].Offset, 4);
+            Destroy(w, type);
+        }
+        Id live = w.CleanupCount;
+        w.CleanupCount = w.Active.Retained;
+        Cleanup(w, 0, false);
+        w.CleanupCount = live;
+        CloseFrame(w);
+    }
+
+    auto Suspend(Workspace& w, const Suspension& a) noexcept -> void
+    {
+        Id depth = w.CleanupCount;
+        if (a.Object) PrepareAwaiter(w, a.Object, a.Source);
+        PrepareAwaiter(w, a.Awaiter, a.Prepare);
+        Id ready = LabelId(w);
+        Id cancel = LabelId(w);
+        Id resume = a.Final ? 0 : LabelId(w);
+        Generate(w, a.Ready);
+        Branch(w, ready, true);
+        Id slots = w.Depth;
+        Id spill = SaveTemporaries(w, slots);
+        InstallSuspension(w, resume, cancel);
+        Generate(w, a.Suspend);
+        Id result = w.Tree[a.Suspend].TypeId;
+        if (result == Boolean) Branch(w, ready, false);
+        AdjustStack(w, slots, false);
+        if (w.Shapes[result].Kind == RecordType)
+        {
+            // Symmetric transfer releases the current call frame before
+            // entering the continuation, even for a long chain of awaits.
+            Emit(w, 0x388b48, 3); // mov rdi,[rax]
+            One(w, 0x5d);
+            Emit(w, 0x27ff, 2); // jmp [rdi]
+        }
+        else if (result == VoidType || result == Boolean) Emit(w, 0xc35d, 2);
+        else Fail(w, "invalid await_suspend return type");
+
+        Here(w, cancel);
+        RestoreFrame(w);
+        DestroyCoroutine(w);
+        if (resume)
+        {
+            Here(w, resume);
+            RestoreFrame(w);
+            ReloadTemporaries(w, slots, spill);
+        }
+        else w.Depth = slots;
+        Here(w, ready);
+        Generate(w, a.Resume);
+        if (w.CleanupCount > depth)
+        {
+            Push(w);
+            Cleanup(w, depth, true);
+            Pop(w, 0);
+        }
+    }
+
+    // Array bounds are evaluated exactly once. Reject overflow before the
+    // allocator sees a wrapped size. Only arrays with destructors need a
+    // cookie, which sits immediately before the aligned first element.
+    auto AllocateStorage(Workspace& w, const Node& node) noexcept -> void
+    {
+        Id type = w.Shapes[node.TypeId].Base;
+        Id bytes = w.Shapes[type].Size;
+        Id end = LabelId(w);
+        if (node.Third)
+        {
+            Generate(w, node.Third);
+            Emit(w, 0x858948, 3);
+            Emit(w, 0u - node.Slot, 4);
+            Emit(w, 0xb948, 2);
+            Emit(w, (~0ull - node.Value) / bytes, 8);
+            Emit(w, 0xc83948, 3); // cmp rax,rcx
+            Id valid = LabelId(w);
+            Emit(w, 0x860f, 2);
+            Relative(w, valid);
+            if (w.Routines[w.Tree[node.Left].Left].Flags & NoThrow)
+            {
+                LoadValue(w, 0);
+                Jump(w, end);
+            }
+            else Emit(w, 0x0b0f, 2);
+            Here(w, valid);
+        }
+        Generate(w, node.Left);
+        Branch(w, end, false);
+        if (!node.Third)
+        {
+            if (node.Right || NeedsInitialization(w, type))
+            {
+                Push(w);
+                Initialize(w, type, node.Right, true);
+                Pop(w, 0);
+            }
+        }
+        else
+        {
+            Emit(w, 0x8d8b48, 3);
+            Emit(w, 0u - node.Slot, 4);
+            if (node.Value)
+            {
+                Offset(w, static_cast<Id>(node.Value));
+                Emit(w, 0xf8488948, 4);
+            }
+            if (node.Right || NeedsInitialization(w, type))
+            {
+                Emit(w, 0xc98548, 3);
+                Emit(w, 0x840f, 2);
+                Relative(w, end);
+                Push(w);
+                Id next = LabelId(w);
+                Here(w, next);
+                Push(w);
+                Initialize(w, type, node.Right, true);
+                Pop(w, 0);
+                Offset(w, bytes);
+                Emit(w, 0x8dff48, 3); // dec qword [rbp-count]
+                Emit(w, 0u - node.Slot, 4);
+                Emit(w, 0x850f, 2);
+                Relative(w, next);
+                Pop(w, 0);
+            }
+        }
+        Here(w, end);
+    }
+
+    auto ReleaseStorage(Workspace& w, const Node& node) noexcept -> void
+    {
+        Id type = w.Shapes[w.Tree[node.Left].TypeId].Base;
+        Generate(w, node.Left);
+        Id end = LabelId(w);
+        Branch(w, end, false);
+        if (node.Third && Nontrivial(w, type))
+        {
+            Id prefix = Align(8, w.Shapes[type].Align);
+            Id bytes = w.Shapes[type].Size;
+            Push(w);
+            Emit(w, 0xf8488b48, 4);
+            Emit(w, 0xc96948, 3);
+            Emit(w, bytes, 4);
+            Emit(w, 0xc80148, 3);
+            Id loop = LabelId(w);
+            Id done = LabelId(w);
+            Here(w, loop);
+            Emit(w, 0x24043b48, 4);
+            Emit(w, 0x840f, 2);
+            Relative(w, done);
+            Emit(w, 0x2d48, 2);
+            Emit(w, bytes, 4);
+            Destroy(w, type);
+            Jump(w, loop);
+            Here(w, done);
+            Pop(w, 0);
+            Emit(w, 0x2d48, 2);
+            Emit(w, prefix, 4);
+        }
+        else if (!node.Third) Destroy(w, type);
+        Id pad = w.Depth & 1;
+        Emit(w, 0xc78948, 3);
+        AdjustStack(w, pad, true);
+        One(w, 0xe8);
+        Relative(w, Schedule(w, node.Right));
+        AdjustStack(w, pad, false);
+        Here(w, end);
+    }
+
+    // Evaluate arguments once, left to right. Reserve the whole outgoing
+    // area before evaluation so that nested calls cannot move earlier args.
+    // Register arguments are removed from the stack before the call.
+    auto PutArgument(Workspace& w, Id slot) noexcept -> void
+    {
+        Emit(w, 0x24848948, 4); // mov [rsp+disp32],rax
+        Emit(w, slot * 8, 4);
+    }
+
+    auto Invoke(Workspace& w, Id id) noexcept -> void
+    {
+        const auto& node = w.Tree[id];
+        const auto& fn = w.Routines[node.Left];
+        Id count = fn.Count;
+        if (node.Slot) ++count;
+        if (node.Third) ++count;
+        bool ms = fn.Flags & MsAbi;
+        CallLayout layout;
+        Classify(w, fn, count - fn.Count, layout);
+        Id regs = layout.Registers;
+        Id padding = (w.Depth + count - regs) & 1;
+        Id extra = node.Value ? 1 : 0;
+        AdjustStack(w, count + padding + extra, true);
+        Id slot = 0;
+        if (node.Value)
+        {
+            Generate(w, static_cast<Id>(node.Value));
+            PutArgument(w, 0);
+        }
+        if (node.Slot)
+        {
+            FrameAddress(w, node.Slot);
+            PutArgument(w, extra + layout.Slot[slot++]);
+        }
+        if (node.Third)
+        {
+            Generate(w, node.Third);
+            PutArgument(w, extra + layout.Slot[slot++]);
+        }
+        for (Id argument = node.Right; argument && !w.Status; argument = w.Tree[argument].Next)
+        {
+            Generate(w, argument);
+            PutArgument(w, extra + layout.Slot[slot++]);
+        }
+        if (slot != count) Fail(w, "inconsistent outgoing argument count");
+        if (extra) Pop(w, 11);
+        else if (fn.VirtualSlot)
+        {
+            // Use the saved receiver. Re-evaluating the expression can
+            // both change the result and repeat a hardware operation.
+            if (node.Slot) Emit(w, 0x08245c8b4cull, 5);
+            else Emit(w, 0x241c8b4c, 4);
+            Emit(w, 0x1b8b4d, 3);
+            Emit(w, 0x9b8b4d, 3);
+            Emit(w, (fn.VirtualSlot - 1) * 8, 4);
+        }
+        LoadRegisters(w, layout, count, ms);
+        Id site = w.CodeSize;
+        if (w.FrameStates && (fn.VirtualSlot || (extra && !w.LibraryTarget)))
+            Fail(w, "indirect call requires a CFI signature");
+        if (extra && w.LibraryTarget)
+        {
+            // In a closed library the target is a member of a finite set of
+            // address-taken functions. Lower the call to a direct dispatch.
+            auto& gate = w.Routines[node.Left];
+            if (!gate.CallGate)
+            {
+                gate.CallGate = LabelId(w);
+                gate.GateResult = node.TypeId;
+            }
+            One(w, 0xe8);
+            Relative(w, gate.CallGate);
+        }
+        else if (extra || fn.VirtualSlot) Emit(w, 0xd3ff41, 3); // call r11
+        else
+        {
+            One(w, 0xe8);
+            Relative(w, Schedule(w, node.Left));
+        }
+        if (!(fn.Flags & NoThrow)) Landing(w, site);
+        AdjustStack(w, count + padding - regs + (ms ? 4 : 0), false);
+        if (!(node.Flags & LValue) && Floating(node.TypeId)) RealResult(w, node.TypeId);
+        else if (!(node.Flags & LValue) && !node.Slot && (extra || !fn.Body))
+        {
+            if (node.TypeId == Boolean) Emit(w, 0xc0b60f, 3);
+            else Normalize(w, node.TypeId);
+        }
+        if (node.Slot)
+        {
+            FrameAddress(w, node.Slot);
+            Materialize(w, id);
+        }
+    }
+
+    auto Location(Workspace& w, Id id) noexcept -> void
+    {
+        const auto& node = w.Tree[id];
+        Id type = 0;
+        if (node.Op == VariableNode)
+        {
+            const auto& item = w.Names[node.Left];
+            if (item.Kind == Local) FrameAddress(w, item.Offset);
+            else StaticAddress(w, GlobalLabel(w, node.Left));
+            type = item.TypeId;
+        }
+        else if (node.Op == MemberNode)
+        {
+            const auto& field = w.Names[node.Right];
+            Generate(w, node.Left);
+            Offset(w, field.Offset);
+            type = field.TypeId;
+        }
+        else if (node.Op == IndirectNode) Generate(w, node.Left);
+        else if (node.Op == '?')
+        {
+            Id alternate = LabelId(w);
+            Id end = LabelId(w);
+            Generate(w, node.Left);
+            Branch(w, alternate, false);
+            ++w.ConditionalDepth;
+            Location(w, node.Right);
+            Jump(w, end);
+            Here(w, alternate);
+            Location(w, node.Third);
+            --w.ConditionalDepth;
+            Here(w, end);
+        }
+        else if (node.Op == CallNode) Invoke(w, id);
+        else if (node.Op == StringNode) StaticAddress(w, StringData(w, node.Left, node.Right));
+        else if (node.Op == TemporaryNode || node.Op == ListNode)
+        {
+            if (!node.Slot) Fail(w, "missing object storage");
+            FrameAddress(w, node.Slot);
+            Initialize(w, node.TypeId, node.Op == ListNode ? id : node.Left, true);
+            FrameAddress(w, node.Slot);
+            Materialize(w, id);
+        }
+        else Fail(w, "expression has no storage");
+        if (w.Shapes[type].Kind == ReferenceType) Fetch(w, type);
+    }
+
+    // A list constructor only takes priority if every clause can
+    // initialize its element type. Otherwise perform ordinary overload
+    // resolution on the original clauses (e.g. a string literal cannot
+    // initialize a single char, but it can bind a pointer parameter).
+    auto ListElement(Workspace& w, Id element, Id node) noexcept -> bool
+    {
+        const auto& value = w.Tree[node];
+        if (value.Op == ListNode && !value.TypeId) return true;
+        Id source = value.TypeId;
+        Id actual = Decay(w, source);
+        if (actual == element || DerivedFrom(w, actual, element) ||
+            w.Shapes[actual].Conversion == element) return true;
+        if (w.Shapes[element].Kind == PointerType && value.Op == ImmediateNode &&
+            !value.Value && actual != Boolean && !Floating(actual)) return true;
+        return Constructible(w, element, &source, 1, false, false);
+    }
+
+    // Back initializer_list with a properly aligned local array. The
+    // list object is just a view over that array for the duration of the call.
+    auto ListArgument(Workspace& w, Id type, Id first) noexcept -> Id
+    {
+        Id ctor = Find(w, w.Shapes[type].Scope, OperatorBase + '{');
+        for (Id id = ctor; id; id = w.Names[id].Next)
+        {
+            const auto& item = w.Names[id];
+            if (item.Name != OperatorBase + '{' || item.Scope != w.Shapes[type].Scope ||
+                item.Kind != Routine) continue;
+            const auto& fn = w.Routines[item.Offset];
+            if (!fn.Count || (fn.Count > 1 && !w.Arguments[fn.First + 1].Init)) continue;
+            Id target = Plain(w, w.Arguments[fn.First].TypeId);
+            Id instance = w.Shapes[target].Generic;
+            if (!instance) continue;
+            const auto& generic = w.Instances[instance];
+            Id name = w.Names[w.Patterns[generic.PatternId].SymbolId].Name;
+            if (!Is(w, name, "initializer_list")) continue;
+            Id element = static_cast<Id>(generic.Keys[0]);
+            Id count = 0;
+            Id node = first;
+            while (node && ListElement(w, element, node))
+            {
+                ++count;
+                node = w.Tree[node].Next;
+            }
+            if (node) continue;
+            Id storage = ArrayOf(w, element, count);
+            Id array = Make(w, ListNode, storage, first);
+            w.Tree[array].Slot = FrameSpace(w, storage);
+            Id data = Make(w, ReinterpretNode, PointerTo(w, element), array);
+            w.Tree[data].Next = Value(w, ULong, count);
+            Id list = Make(w, ListNode, target, data);
+            w.Tree[list].Slot = FrameSpace(w, target);
+            return list;
+        }
+        if (w.Shapes[type].Inherited) return ListArgument(w, w.Shapes[type].Inherited, first);
+        return first;
+    }
+
+    auto InitializeObject(Workspace& w, Id type, Id init, bool zero, bool base) noexcept -> void;
+
+    auto Initialize(Workspace& w, Id type, Id init, bool zero, bool base) noexcept -> void
+    {
+        if (w.Status) return;
+        if (w.InitializationDepth >= 128)
+        {
+            DisplayType(w, type);
+            Say(w, " from ");
+            DisplayType(w, w.Tree[init].TypeId);
+            Say(w, "\n");
+            Limit(w, "initialization recursion limit");
+            return;
+        }
+        ++w.InitializationDepth;
+        InitializeObject(w, type, init, zero, base);
+        --w.InitializationDepth;
+    }
+
+    // Bind the already-evaluated address in RAX, so that lowering the
+    // individual subobjects cannot repeat calls or indexing side effects.
+    auto SaveAddress(Workspace& w, Id type) noexcept -> Id
+    {
+        Id pointer = PointerTo(w, type);
+        Id id = Declare(w, w.ScopeId, 0, Local, pointer, 0);
+        Id slot = FrameSpace(w, pointer);
+        w.Names[id].Offset = slot;
+        Emit(w, 0x858948, 3);
+        Emit(w, 0u - slot, 4);
+        return id;
+    }
+
+    auto Subobject(Workspace& w, Id owner, Id type, Id offset) noexcept -> Id
+    {
+        Id value = Variable(w, owner);
+        Id pointer = PointerTo(w, type);
+        auto address = Make(w, offset ? AdjustNode : ReinterpretNode, pointer, value, offset);
+        return Dereference(w, address);
+    }
+
+    auto MemberTransfer(Workspace& w, Id dest, Id src, Id type, Id offset,
+                        bool moving, bool assign) noexcept -> void
+    {
+        Id target = Subobject(w, dest, type, offset);
+        Id value = Subobject(w, src, type, offset);
+        if (moving) w.Tree[value].Flags |= Expiring;
+        if (assign) Generate(w, Combine(w, '=', target, value));
+        else
+        {
+            Location(w, target);
+            Initialize(w, type, value, true);
+        }
+    }
+
+    // Only adjacent trivial members may be combined into a byte copy.
+    // In particular an aggregate containing vector or unique_ptr must
+    // transfer each owner's storage before the old aggregate is destroyed.
+    auto TrivialRange(Workspace& w, Id dest, Id src, Id first, Id end) noexcept -> void
+    {
+        if (end <= first) return;
+        Generate(w, Variable(w, src));
+        Offset(w, first);
+        Push(w);
+        Generate(w, Variable(w, dest));
+        Offset(w, first);
+        Emit(w, 0xc78948, 3);
+        Pop(w, 6);
+        One(w, 0xb9);
+        Emit(w, end - first, 4);
+        Emit(w, 0xa4f3, 2);
+    }
+
+    auto ImplicitTransfer(Workspace& w, Id type, Id init, bool assign) noexcept -> void
+    {
+        const auto& shape = w.Shapes[type];
+        Push(w);
+        Id dest = SaveAddress(w, type);
+        Generate(w, init);
+        Id src = SaveAddress(w, type);
+        bool moving = !Stable(w, init);
+        if (shape.Kind == ArrayType)
+        {
+            // Emit one loop body even for large arrays of owning objects.
+            if (shape.Count)
+            {
+                Offset(w, shape.Size);
+                Push(w);
+                Id again = LabelId(w);
+                Here(w, again);
+                MemberTransfer(w, dest, src, shape.Base, 0, moving, assign);
+                Id size = w.Shapes[shape.Base].Size;
+                Generate(w, Variable(w, dest));
+                Offset(w, size);
+                Emit(w, 0x858948, 3);
+                Emit(w, 0u - w.Names[dest].Offset, 4);
+                Generate(w, Variable(w, src));
+                Offset(w, size);
+                Emit(w, 0x858948, 3);
+                Emit(w, 0u - w.Names[src].Offset, 4);
+                Emit(w, 0x24043b48, 4);
+                Emit(w, 0x850f, 2);
+                Relative(w, again);
+                Pop(w, 0);
+            }
+        }
+        else
+        {
+            Id first = 0;
+            if (shape.Base && !TrivialCopy(w, shape.Base))
+            {
+                MemberTransfer(w, dest, src, shape.Base, 0, moving, assign);
+                first = w.Shapes[shape.Base].Size;
+            }
+            for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
+            {
+                const auto& field = w.Names[id];
+                const auto& part = w.Shapes[field.TypeId];
+                if (part.Kind == ReferenceType || TrivialCopy(w, field.TypeId)) continue;
+                TrivialRange(w, dest, src, first, field.Offset);
+                MemberTransfer(w, dest, src, field.TypeId, field.Offset, moving, assign);
+                first = field.Offset + part.Size;
+            }
+            TrivialRange(w, dest, src, first, shape.Size);
+        }
+        Pop(w, 0);
+    }
+
+    auto InitializeObject(Workspace& w, Id type, Id init, bool zero, bool base) noexcept -> void
+    {
+        if (w.Status) return;
+        const auto& shape = w.Shapes[type];
+        bool list = w.Tree[init].Op == ListNode;
+        bool aggregate = shape.Kind == RecordType || shape.Kind == ArrayType;
+        if (shape.Kind == ArrayType && (shape.Base == Char || shape.Base == UChar))
+        {
+            // The optional braces surround the initializer for the entire
+            // character array. Copy exactly the literal including its null
+            // terminator. A wider destination must never read adjacent data.
+            Id source = list ? w.Tree[init].Left : init;
+            if (w.Tree[source].Op == StringNode)
+            {
+                Id literal = w.Tree[source].TypeId;
+                Id bytes = w.Shapes[literal].Size;
+                if (bytes > shape.Size || (list && w.Tree[source].Next))
+                {
+                    Fail(w, "string exceeds array bound or has trailing initializers");
+                    return;
+                }
+                Push(w);
+                Generate(w, source);
+                Pop(w, 7);
+                Store(w, literal);
+                if (bytes < shape.Size)
+                {
+                    // Store left RDI immediately after the copied bytes.
+                    Push(w);
+                    Emit(w, 0xf88948, 3);
+                    Clear(w, shape.Size - bytes);
+                    Pop(w, 0);
+                }
+                return;
+            }
+        }
+        if (list && shape.Kind == RecordType && w.Tree[init].Left)
+        {
+            Id only = w.Tree[init].Left;
+            if (!w.Tree[only].Next && (w.Tree[only].TypeId == type ||
+                w.Shapes[w.Tree[only].TypeId].Conversion == type))
+            {
+                init = only;
+                list = false;
+            }
+        }
+        if (shape.Kind == RecordType && init && w.Shapes[w.Tree[init].TypeId].Conversion == type)
+        {
+            const auto& source = w.Shapes[w.Tree[init].TypeId];
+            Id method = Find(w, source.Scope, ConversionBase + type);
+            init = Call(w, method, AddressOf(w, init), 0);
+            list = false;
+        }
+        if (shape.Kind == RecordType && w.Tree[init].Op == '?' &&
+            w.Tree[init].TypeId == type && Nontrivial(w, type))
+        {
+            // A conditional can choose a borrowed lvalue on one side and a
+            // prvalue on the other. Initialize in the selected arm so only
+            // the borrowed value is copied and only the prvalue is elided.
+            Id otherwise = LabelId(w);
+            Id done = LabelId(w);
+            Push(w);
+            Generate(w, w.Tree[init].Left);
+            Branch(w, otherwise, false);
+            ++w.ConditionalDepth;
+            Emit(w, 0x24048b48, 4);
+            Initialize(w, type, w.Tree[init].Right, zero, base);
+            Jump(w, done);
+            Here(w, otherwise);
+            Emit(w, 0x24048b48, 4);
+            Initialize(w, type, w.Tree[init].Third, zero, base);
+            --w.ConditionalDepth;
+            Here(w, done);
+            Pop(w, 0);
+            return;
+        }
+        if (shape.Kind == RecordType && shape.Constructor && init && !list &&
+            w.Tree[init].TypeId == type && (w.Tree[init].Flags & LValue))
+        {
+            // A named object owns its storage. Copying its bytes into a
+            // placement-new destination would leave both destructors with
+            // the same allocation. A prvalue can still be elided.
+            Id method = Find(w, shape.Scope, OperatorBase + '{');
+            Id next = w.Tree[init].Next;
+            w.Tree[init].Next = 0;
+            Id ctor = Select(w, method, init, false);
+            const auto& fn = w.Routines[ctor];
+            if (ctor && fn.Count && !(fn.Flags & Defaulted) &&
+                Plain(w, w.Arguments[fn.First].TypeId) == type)
+            {
+                init = Make(w, ListNode, type, init);
+                list = true;
+            }
+            else w.Tree[init].Next = next;
+        }
+        if (shape.Kind == RecordType && (shape.Constructor || shape.Inherited) && init &&
+            w.Tree[init].TypeId && w.Tree[init].TypeId != type &&
+            !DerivedFrom(w, w.Tree[init].TypeId, type))
+        {
+            // A converting constructor initializes the destination in place.
+            // A scalar or string literal cannot be copied as a whole record.
+            Id arg = init;
+            w.Tree[arg].Next = 0;
+            init = Make(w, ListNode, type, arg);
+            list = true;
+        }
+        if (aggregate && init && !list && w.Tree[init].TypeId == type &&
+            (w.Tree[init].Flags & LValue) && !(shape.Flags & UnionType) &&
+            !TrivialCopy(w, type))
+        {
+            ImplicitTransfer(w, type, init, false);
+            return;
+        }
+        if (!aggregate && list)
+        {
+            init = w.Tree[init].Left;
+            if (w.Tree[init].Next) Fail(w, "too many scalar initializers");
+        }
+        if ((!aggregate && init) || (aggregate && init && !list))
+        {
+            Push(w);
+            if (shape.Kind == ReferenceType || shape.Kind == PointerType)
+                Generate(w, Convert(w, type, init));
+            else
+            {
+                Id outer = w.Destination;
+                if (aggregate) w.Destination = init;
+                Generate(w, aggregate ? init : Scalar(w, init));
+                w.Destination = outer;
+            }
+            if (!aggregate && shape.Kind != ReferenceType) Cast(w, w.Tree[init].TypeId, type);
+            Pop(w, 7);
+            Store(w, type);
+            return;
+        }
+        if (!aggregate)
+        {
+            if (zero) Clear(w, shape.Size);
+            return;
+        }
+        Push(w);
+        if (zero) Clear(w, shape.Size);
+        Id next = w.Tree[init].Left;
+        bool construct = shape.Constructor != 0 || (shape.Inherited && next);
+        if (shape.DispatchCount && !base)
+        {
+            Emit(w, 0x243c8b48, 4);
+            StaticAddress(w, DispatchTable(w, type));
+            Store(w, ULong);
+        }
+        if (construct && next && (w.Tree[init].Flags & Braced))
+            next = ListArgument(w, type, next);
+        if (construct && !next)
+        {
+            Id ctor = Select(w, Find(w, shape.Scope, OperatorBase + '{'), 0);
+            if (w.Routines[ctor].Flags & Defaulted) construct = false;
+        }
+        if (construct)
+        {
+            Id temp = FrameSpace(w, PointerTo(w, type));
+            Emit(w, 0x24048b48, 4); // reload destination
+            Emit(w, 0x858948, 3);
+            Emit(w, 0u - temp, 4);
+            Id symbol = Declare(w, w.ScopeId, 0, Local, PointerTo(w, type), 0);
+            w.Names[symbol].Offset = temp;
+            Id constructor = Find(w, shape.Scope, OperatorBase + '{');
+            Id parent = shape.Inherited;
+            while (parent && !Select(w, constructor, next, false))
+            {
+                constructor = Find(w, w.Shapes[parent].Scope, OperatorBase + '{');
+                parent = w.Shapes[parent].Inherited;
+            }
+            Id call = Call(w, constructor, Variable(w, symbol), next);
+            Generate(w, call);
+            next = 0;
+        }
+        else if (shape.Kind == RecordType)
+        {
+            if (shape.Base && (next || NeedsInitialization(w, shape.Base)))
+            {
+                Emit(w, 0x24048b48, 4);
+                Initialize(w, shape.Base, next, false, true);
+                if (next) next = w.Tree[next].Next;
+            }
+            Id receiver = 0;
+            for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
+            {
+                const auto& field = w.Names[id];
+                Id value = next;
+                if (w.Tree[next].Op == DesignatedNode)
+                {
+                    value = w.Tree[next].Right == field.Name ? w.Tree[next].Left : 0;
+                }
+                if (value) next = w.Tree[next].Next;
+                else if (!EmptyInitializer(w, field.Init))
+                {
+                    // A default member initializer may refer to earlier
+                    // members of this aggregate, including during new T{}.
+                    if (!receiver)
+                    {
+                        Id pointer = PointerTo(w, type);
+                        receiver = Declare(w, w.ScopeId, 0, Local, pointer, 0);
+                        w.Names[receiver].Offset = FrameSpace(w, pointer);
+                        Emit(w, 0x24048b48, 4);
+                        Emit(w, 0x858948, 3);
+                        Emit(w, 0u - w.Names[receiver].Offset, 4);
+                    }
+                    Id outer = w.Self;
+                    w.Self = receiver;
+                    value = DefaultExpression(w, field.Init, field.Scope, field.ModuleId);
+                    w.Self = outer;
+                }
+                else if (!NeedsInitialization(w, field.TypeId)) continue;
+                Emit(w, 0x24048b48, 4);
+                Offset(w, field.Offset);
+                Initialize(w, field.TypeId, value, false);
+                if (shape.Flags & UnionType) break;
+            }
+        }
+        else
+        {
+            Id i = 0;
+            for (; i < shape.Count && next && !w.Status; ++i)
+            {
+                Emit(w, 0x24048b48, 4);
+                Offset(w, i * w.Shapes[shape.Base].Size);
+                Id value = next;
+                next = w.Tree[next].Next;
+                Initialize(w, shape.Base, value, false);
+            }
+            if (i < shape.Count && NeedsInitialization(w, shape.Base))
+            {
+                // Arrays of nontrivial elements need an actual loop, even
+                // when aggregate initialization supplies no explicit values.
+                Emit(w, 0x24048b48, 4);
+                Offset(w, shape.Size);
+                Push(w);
+                Emit(w, 0x0824448b48ull, 5);
+                Offset(w, i * w.Shapes[shape.Base].Size);
+                Id again = LabelId(w);
+                Here(w, again);
+                Push(w);
+                Initialize(w, shape.Base, 0, false);
+                Pop(w, 0);
+                Offset(w, w.Shapes[shape.Base].Size);
+                Emit(w, 0x24043b48, 4);
+                Emit(w, 0x850f, 2);
+                Relative(w, again);
+                Pop(w, 0);
+            }
+        }
+        if (next) Fail(w, "too many aggregate initializers");
+        Pop(w, 0);
+    }
+
+    auto Assignment(Workspace& w, const Node& node) noexcept -> void
+    {
+        Id type = node.TypeId;
+        if (node.Op == '=' && w.Tree[node.Right].Op != ListNode)
+        {
+            Id slot = ScalarSlot(w, node.Left);
+            if (slot)
+            {
+                Generate(w, node.Right);
+                Normalize(w, type);
+                FrameStore(w, type, slot);
+                return;
+            }
+        }
+        Location(w, node.Left);
+        const auto& shape = w.Shapes[type];
+        if (node.Op == '=' && (shape.Kind == RecordType || shape.Kind == ArrayType) &&
+            w.Tree[node.Right].Op != ListNode && w.Tree[node.Right].TypeId == type &&
+            !(shape.Flags & UnionType) && !TrivialCopy(w, type))
+        {
+            ImplicitTransfer(w, type, node.Right, true);
+            return;
+        }
+        Push(w);
+        if (node.Op == '=')
+        {
+            if (w.Tree[node.Right].Op == ListNode)
+            {
+                Initialize(w, type, node.Right, true);
+                Pop(w, 0);
+                Fetch(w, type);
+                return;
+            }
+            Id outer = w.Destination;
+            if (w.Shapes[type].Kind == RecordType) w.Destination = node.Right;
+            Generate(w, node.Right);
+            w.Destination = outer;
+        }
+        else
+        {
+            // E1 op= E2 computes in the promoted arithmetic type and
+            // converts only the result back to E1. Keep the address on
+            // the stack so a subscript or function call runs just once.
+            Id op = node.Op - Compound;
+            Id right = Decay(w, w.Tree[node.Right].TypeId);
+            bool pointer = w.Shapes[type].Kind == PointerType;
+            bool shift = op == ShiftLeft || op == ShiftRight;
+            Id operation = Common(w, type, shift ? Int : right);
+            Fetch(w, type);
+            Cast(w, type, operation);
+            Push(w);
+            Generate(w, node.Right);
+            if (pointer && (op == '+' || op == '-'))
+                Scale(w, w.Shapes[w.Shapes[type].Base].Size);
+            else if (!shift) Cast(w, right, operation);
+            Emit(w, 0xc18948, 3);
+            Pop(w, 0);
+            if (Floating(operation))
+            {
+                RealOperation(w, op, operation);
+                Cast(w, operation, type);
+            }
+            else Calculate(w, op, IsSigned(w, operation));
+        }
+        if (w.Shapes[type].Kind != RecordType) Normalize(w, type);
+        Pop(w, 7);
+        Store(w, type);
+    }
+
+    auto Step(Workspace& w, const Node& node) noexcept -> void
+    {
+        Location(w, node.Left);
+        Emit(w, 0xc78948, 3); // mov rdi,rax
+        Fetch(w, node.TypeId);
+        if (node.Op == PostfixNode) Push(w);
+        if (Floating(node.TypeId))
+        {
+            // Add one unit of value, not one unit in the representation.
+            Emit(w, 0xb948, 2); // mov rcx, encoding of 1.0
+            Emit(w, node.TypeId == Float ? 0x3f800000ull : 0x3ff0000000000000ull, 8);
+            RealOperation(w, node.Right == PlusPlus ? '+' : '-', node.TypeId);
+        }
+        else
+        {
+            Id step = 1;
+            const auto& type = w.Shapes[node.TypeId];
+            if (type.Kind == PointerType) step = w.Shapes[type.Base].Size;
+            Emit(w, node.Right == PlusPlus ? 0x0548 : 0x2d48, 2);
+            Emit(w, step, 4);
+        }
+        Normalize(w, node.TypeId);
+        Store(w, node.TypeId);
+        if (node.Op == PostfixNode) Pop(w, 0);
+    }
+
+    auto Arithmetic(Workspace& w, const Node& node) noexcept -> void
+    {
+        Id a = Decay(w, w.Tree[node.Left].TypeId);
+        Id b = Decay(w, w.Tree[node.Right].TypeId);
+        bool pa = w.Shapes[a].Kind == PointerType;
+        bool pb = w.Shapes[b].Kind == PointerType;
+        bool adjust = node.Op == '+' || node.Op == '-';
+        Generate(w, node.Left);
+        if (adjust && !pa && pb) Scale(w, w.Shapes[w.Shapes[b].Base].Size);
+        else Cast(w, a, node.Third);
+        if (!pa && !pb && DirectRight(w, node)) return;
+        Push(w);
+        Generate(w, node.Right);
+        if (adjust && pa && !pb) Scale(w, w.Shapes[w.Shapes[a].Base].Size);
+        else Cast(w, b, node.Third);
+        Emit(w, 0xc18948, 3);
+        Pop(w, 0);
+        if (Floating(node.Third))
+        {
+            RealOperation(w, node.Op, node.Third);
+            return;
+        }
+        Calculate(w, node.Op, IsSigned(w, node.Third));
+        if (pa && pb && node.Op == '-')
+        {
+            Id size = w.Shapes[w.Shapes[a].Base].Size;
+            if (size != 1)
+            {
+                One(w, 0xb9);
+                Emit(w, size, 4);
+                Calculate(w, '/', true);
+            }
+        }
+        if (node.TypeId != Boolean) Normalize(w, node.TypeId);
+    }
+
+    auto Generate(Workspace& w, Id id) noexcept -> void
+    {
+        if (w.Status) return;
+        const auto& node = w.Tree[id];
+        Id op = node.Op;
+        if (op == AwaitNode) Suspend(w, w.Awaits[node.Left]);
+        else if (op == NoopNode) NoopHandle(w);
+        else if (op == ImmediateNode) LoadValue(w, node.Value);
+        else if (op == FunctionNode)
+        {
+            w.Routines[node.Left].AddressTaken = true;
+            StaticAddress(w, Schedule(w, node.Left));
+        }
+        else if (op == AddressNode) Location(w, node.Left);
+        else if (op == ListNode || op == TemporaryNode) Location(w, id);
+        else if (op == CallNode)
+        {
+            Invoke(w, id);
+            if (node.Flags & LValue) Fetch(w, node.TypeId);
+        }
+        else if (node.Flags & LValue)
+        {
+            Id slot = ScalarSlot(w, id);
+            if (slot) FrameLoad(w, node.TypeId, slot);
+            else
+            {
+                Location(w, id);
+                Fetch(w, node.TypeId);
+            }
+        }
+        else if (op == Leading || op == LeadingWide)
+        {
+            Generate(w, node.Left);
+            if (op == LeadingWide) One(w, 0x48);
+            Emit(w, 0xc0bd0f, 3);
+            Emit(w, op == LeadingWide ? 0x3ff083 : 0x1ff083, 3);
+        }
+        else if (op == AbsInt)
+        {
+            Generate(w, node.Left);
+            Emit(w, 0xd029d03199ull, 5); // cdq / xor eax,edx / sub eax,edx
+            Normalize(w, Int);
+        }
+        else if (op == Reverse || op == SwapBytes || op == SwapWide)
+        {
+            Generate(w, node.Left);
+            if (op == Reverse)
+            {
+                // Exchange adjacent bits, pairs and nibbles within each
+                // byte. BSWAP then reverses the order of the bytes.
+                for (Id bits = 1; bits <= 4; bits *= 2)
+                {
+                    Id mask = bits == 1 ? 0x55555555u : bits == 2 ? 0x33333333u : 0x0f0f0f0fu;
+                    Emit(w, 0xe9c1c189, 4);
+                    One(w, static_cast<Byte>(bits));
+                    Emit(w, 0xe181, 2);
+                    Emit(w, mask, 4);
+                    One(w, 0x25);
+                    Emit(w, mask, 4);
+                    Emit(w, 0xe0c1, 2);
+                    One(w, static_cast<Byte>(bits));
+                    Emit(w, 0xc809, 2);
+                }
+            }
+            if (op == SwapWide) One(w, 0x48);
+            Emit(w, 0xc80f, 2);
+        }
+        else if (op == CountZeros)
+        {
+            Generate(w, node.Left);
+            Emit(w, 0xc0bc0f48, 4); // bsf rax,rax
+        }
+        else if (op == Fence)
+        {
+            if (node.Left >= 4) Emit(w, 0xf0ae0f, 3);
+            else if (node.Left == 3) Emit(w, 0xf8ae0f, 3);
+            else if (node.Left) Emit(w, 0xe8ae0f, 3);
+        }
+        else if (op == AtomicLoad)
+        {
+            Generate(w, node.Left);
+            Fetch(w, node.TypeId);
+        }
+        else if (op >= AtomicStore && op <= OrFetch)
+        {
+            Generate(w, node.Left);
+            Push(w);
+            if (node.Third)
+            {
+                Generate(w, node.Third);
+                Push(w);
+            }
+            Generate(w, node.Right);
+            if (node.Third) Pop(w, 6);
+            Pop(w, 7);
+            AtomicOperation(w, node);
+        }
+        else if (op == DestroyNode)
+        {
+            Generate(w, node.Left);
+            Destroy(w, node.Right);
+        }
+        else if (op == AllocationNode) AllocateStorage(w, node);
+        else if (op == DeallocationNode) ReleaseStorage(w, node);
+        else if (op == PlacementNode)
+        {
+            Generate(w, node.Left);
+            Push(w);
+            Initialize(w, w.Shapes[node.TypeId].Base, node.Right, true);
+            Pop(w, 0);
+        }
+        else if (op == DoneNode || op == ResumeNode || op == DeleteFrameNode)
+        {
+            // A suspended frame begins with resume and destroy pointers.
+            // Final suspend clears the resume pointer.
+            Generate(w, node.Left);
+            if (op == DoneNode)
+            {
+                Emit(w, 0x00388348, 4);
+                Emit(w, 0xc0940f, 3);
+                Emit(w, 0xc0b60f, 3);
+            }
+            else
+            {
+                Id pad = w.Depth & 1;
+                AdjustStack(w, pad, true);
+                Emit(w, 0xc78948, 3);
+                if (op == ResumeNode) Emit(w, 0x10ff, 2);
+                else Emit(w, 0x0850ff, 3);
+                AdjustStack(w, pad, false);
+            }
+        }
+        else if (op == CopyNode || op == FillNode || op == MoveBytesNode)
+        {
+            Generate(w, node.Left);
+            Push(w);
+            Generate(w, node.Right);
+            Push(w);
+            Generate(w, node.Third);
+            Emit(w, 0xc18948, 3);
+            Pop(w, op == FillNode ? 0 : 6);
+            Pop(w, 7);
+            Emit(w, 0xfa8948, 3); // mov rdx,rdi
+            if (op == MoveBytesNode)
+            {
+                Id forward = LabelId(w);
+                Id done = LabelId(w);
+                // Unsigned (dst - src) < count is exactly the overlap
+                // requiring a backwards copy. Never leave DF set.
+                Emit(w, 0xf88948, 3);
+                Emit(w, 0xf02948, 3);
+                Emit(w, 0xc83948, 3);
+                Emit(w, 0x830f, 2);
+                Relative(w, forward);
+                Emit(w, 0xff0f7c8d48ull, 5);
+                Emit(w, 0xff0e748d48ull, 5);
+                Emit(w, 0xfca4f3fd, 4);
+                Jump(w, done);
+                Here(w, forward);
+                Emit(w, 0xa4f3, 2);
+                Here(w, done);
+            }
+            else Emit(w, op == CopyNode ? 0xa4f3 : 0xaaf3, 2);
+            Emit(w, 0xd08948, 3);
+        }
+        else if (op == FrameNode) Emit(w, 0xe88948, 3); // mov rax,rbp
+        else if (op == ClockNode)
+        {
+            Emit(w, 0x310f, 2); // rdtsc
+            Emit(w, 0x20e2c148, 4);
+            Emit(w, 0xd00948, 3); // combine EDX:EAX
+        }
+        else if (op == CpuIdEaxNode || op == CpuIdEcxNode)
+        {
+            Generate(w, node.Left);
+            One(w, 0x53); // preserve RBX
+            Emit(w, 0xa20fc931, 4); // xor ecx,ecx; cpuid
+            if (op == CpuIdEcxNode) Emit(w, 0xc889, 2);
+            One(w, 0x5b);
+        }
+        else if (op == ReadPkruNode) Emit(w, 0xee010fc931ull, 5);
+        else if (op == WritePkruNode)
+        {
+            Generate(w, node.Left);
+            Emit(w, 0xef010fd231c931ull, 7);
+        }
+        else if (op == LoadGsNode)
+        {
+            Generate(w, node.Left);
+            Emit(w, 0x008b4865ull, 4); // mov rax, gs:[rax]
+        }
+        else if (op == HostCallNode)
+        {
+            Id args[7]{};
+            Id count = 0;
+            for (Id i = node.Left; i && count < 7; i = w.Tree[i].Next) args[count++] = i;
+            bool ms = w.Options & MsAbiHost;
+            Id payload = count ? count - 1 : 0;
+            Id regs = ms ? 4 : 6;
+            Id stacked = payload > regs ? payload - regs : 0;
+            Id shadow = ms ? 4 : 0;
+            Id outgoing = shadow + stacked;
+            Id padding = (w.Depth + count + outgoing) & 1;
+            AdjustStack(w, count + outgoing + padding, true);
+            for (Id i = 0; i < count; ++i)
+            {
+                Generate(w, args[i]);
+                PutArgument(w, outgoing + i);
+            }
+            for (Id i = 0; i < payload && i < regs; ++i)
+            {
+                Emit(w, 0x24848b48, 4);
+                Emit(w, (outgoing + i + 1) * 8, 4);
+                if (ms)
+                {
+                    if (i == 0) Emit(w, 0xc18948, 3);
+                    else if (i == 1) Emit(w, 0xc28948, 3);
+                    else if (i == 2) Emit(w, 0xc08949, 3);
+                    else Emit(w, 0xc18949, 3);
+                }
+                else if (i == 0) Emit(w, 0xc78948, 3);
+                else if (i == 1) Emit(w, 0xc68948, 3);
+                else if (i == 2) Emit(w, 0xc28948, 3);
+                else if (i == 3) Emit(w, 0xc18948, 3);
+                else if (i == 4) Emit(w, 0xc08949, 3);
+                else Emit(w, 0xc18949, 3);
+            }
+            for (Id i = 0; i < stacked; ++i)
+            {
+                Emit(w, 0x24848b48, 4);
+                Emit(w, (outgoing + regs + i + 1) * 8, 4);
+                Emit(w, 0x24848948, 4);
+                Emit(w, (shadow + i) * 8, 4);
+            }
+            Emit(w, 0x24848b48, 4); // mov rax,[rsp+disp32]
+            Emit(w, outgoing * 8, 4);
+            Emit(w, 0xd0ff, 2);
+            AdjustStack(w, count + outgoing + padding, false);
+        }
+        else if (op == PauseNode) Emit(w, 0x90f3, 2);
+        else if (op == TrapNode) Emit(w, 0x0b0f, 2);
+        else if (op == PostfixNode || op == PrefixNode) Step(w, node);
+        else if (op == ReinterpretNode) Generate(w, node.Left);
+        else if (op == AdjustNode)
+        {
+            Generate(w, node.Left);
+            Id done = LabelId(w);
+            Branch(w, done, false);
+            Offset(w, node.Right);
+            Here(w, done);
+        }
+        else if (op == SquareRootNode)
+        {
+            Generate(w, node.Left);
+            Emit(w, 0xc06e0f4866ull, 5);
+            Emit(w, node.TypeId == Float ? 0xc0510ff3 : 0xc0510ff2, 4);
+            RealResult(w, node.TypeId);
+        }
+        else if (op == ConvertNode)
+        {
+            Generate(w, node.Left);
+            Cast(w, w.Tree[node.Left].TypeId, node.TypeId);
+        }
+        else if (op == NegateNode && Floating(node.TypeId))
+        {
+            Generate(w, node.Left);
+            Emit(w, 0xf8ba0f48, 4); // btc rax,sign-bit
+            One(w, node.TypeId == Float ? 31 : 63);
+        }
+        else if (op == NegateNode || op == InvertNode || op == NotNode)
+        {
+            Generate(w, node.Left);
+            if (op == NegateNode) Emit(w, 0xd8f748, 3);
+            if (op == InvertNode) Emit(w, 0xd0f748, 3);
+            if (op == NotNode)
+            {
+                Emit(w, 0xc0940fc08548ull, 6);
+                Emit(w, 0xc0b60f, 3);
+            }
+            else Normalize(w, node.TypeId);
+        }
+        else if (op == Both || op == Either)
+        {
+            Id end = LabelId(w);
+            Generate(w, node.Left);
+            Branch(w, end, op == Either);
+            ++w.ConditionalDepth;
+            Generate(w, node.Right);
+            --w.ConditionalDepth;
+            Here(w, end);
+            Normalize(w, Boolean);
+        }
+        else if (op == '?')
+        {
+            Id alternate = LabelId(w);
+            Id end = LabelId(w);
+            Generate(w, node.Left);
+            Branch(w, alternate, false);
+            ++w.ConditionalDepth;
+            Generate(w, node.Right);
+            Jump(w, end);
+            Here(w, alternate);
+            Generate(w, node.Third);
+            --w.ConditionalDepth;
+            Here(w, end);
+            if (w.Shapes[node.TypeId].Kind != RecordType) Normalize(w, node.TypeId);
+        }
+        else if (op == CompareArrayNode)
+        {
+            Id loop = LabelId(w);
+            Id end = LabelId(w);
+            Generate(w, node.Left);
+            Here(w, loop);
+            Generate(w, node.Right);
+            Branch(w, end, false);
+            Generate(w, node.Third);
+            Branch(w, loop, true);
+            LoadValue(w, 1);
+            Here(w, end);
+        }
+        else if (op == SequenceNode)
+        {
+            Generate(w, node.Left);
+            Generate(w, node.Right);
+        }
+        else if (Precedence(op) == 1) Assignment(w, node);
+        else if (op && op < Compound) Arithmetic(w, node);
+        else Fail(w, "unknown expression operation");
+    }
+}

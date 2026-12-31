@@ -1,0 +1,1175 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+    Author Email : tozhievr@gmail.com
+*/
+
+export import Native.Intrinsics;
+
+export namespace luna::native
+{
+    auto Expression(Workspace& w, Id minimum) noexcept -> Id;
+
+    auto Arguments(Workspace& w, Id close) noexcept -> Id
+    {
+        Id first = 0;
+        Id last = 0;
+        if (Take(w, close)) return 0;
+        do
+        {
+            if (Kind(w) == close) break;
+            if (close == '}' && Take(w, '.'))
+            {
+                Id member = Name(w);
+                if (Kind(w) != '{') Need(w, '=');
+                Id value = Expression(w, 1);
+                AppendNode(w, first, last, Make(w, DesignatedNode, 0, value, member));
+                continue;
+            }
+            Id start = w.Position;
+            while (Kind(w) && Kind(w) != close && Kind(w) != ',' && Kind(w) != Dots) Group(w);
+            bool expand = Kind(w) == Dots && (w.Stream[w.Position + 1].Kind == close
+                || w.Stream[w.Position + 1].Kind == ',');
+            Id limit = w.Position + 1;
+            w.Position = start;
+            if (expand)
+            {
+                Id saved = w.Expansion;
+                for (Id i = 0; i < w.Routines[w.Current].PackCount && !w.Status; ++i)
+                {
+                    w.Position = start;
+                    w.Expansion = i + 1;
+                    Id argument = Expression(w, 1);
+                    Need(w, Dots);
+                    AppendNode(w, first, last, argument);
+                }
+                w.Expansion = saved;
+                w.Position = limit;
+            }
+            else
+            {
+                Id argument = Expression(w, 1);
+                AppendNode(w, first, last, argument);
+            }
+        }
+        while (Take(w, ','));
+        Need(w, close);
+        return first;
+    }
+
+    auto DefaultExpression(Workspace& w, Id position, Id scope, Id file) noexcept -> Id
+    {
+        Id saved = w.Position;
+        Id outer = w.ScopeId;
+        Id unit = w.File;
+        w.Position = position;
+        w.ScopeId = scope;
+        w.File = file;
+        Id result = Expression(w, 1);
+        w.Position = saved;
+        w.ScopeId = outer;
+        w.File = unit;
+        return result;
+    }
+
+    auto FunctionValue(Workspace& w, Id symbol) noexcept -> Id
+    {
+        const auto& item = w.Names[symbol];
+        const auto& fn = w.Routines[item.Offset];
+        if (fn.Owner) return Fail(w, "expected a static function");
+        Id type = NewType(w, FunctionType, 8, 8);
+        w.Shapes[type].Base = item.TypeId;
+        w.Shapes[type].Count = item.Offset;
+        w.Shapes[type].Flags = fn.Flags;
+        return Make(w, FunctionNode, type, item.Offset);
+    }
+
+    auto InferResult(Workspace& w, Id symbol) noexcept -> void;
+
+    auto Call(Workspace& w, Id symbol, Id receiver, Id args, Id target = 0) noexcept -> Id
+    {
+        if (Abbreviated(w, symbol) && !target) symbol = BindAuto(w, symbol, args);
+        if (w.Names[symbol].Kind == Routine && !target)
+        {
+            // A method template specialization lives in a private argument
+            // scope. Unqualified calls can still select sibling overloads.
+            const auto& item = w.Names[symbol];
+            Id owner = w.Routines[item.Offset].Owner;
+            Id origin = w.Routines[item.Offset].Origin;
+            if (origin && !Select(w, symbol, args, false))
+                symbol = Find(w, w.Names[origin].Scope, item.Name);
+            else if (owner && w.Shapes[owner].Scope != item.Scope && !Select(w, symbol, args, false))
+                symbol = Find(w, w.Shapes[owner].Scope, item.Name);
+        }
+        if (symbol && !target)
+        {
+            Id existing = Select(w, symbol, args, false);
+            if (!existing)
+            {
+                Id generic = BestTemplate(w, symbol, args);
+                if (generic)
+                {
+                    Id match = Deduce(w, generic, args);
+                    const auto& decl = w.Names[generic];
+                    for (Id id = symbol; id && !match && !w.Status; id = w.Names[id].Next)
+                    {
+                        const auto& other = w.Names[id];
+                        if (id == generic || other.Kind != GenericFunction ||
+                            other.Name != decl.Name || other.Scope != decl.Scope ||
+                            (other.ModuleId != decl.ModuleId && !Visible(w, id))) continue;
+                        Id file = w.File;
+                        w.File = other.ModuleId;
+                        Id rank = Candidate(w, id, args);
+                        w.File = file;
+                        if (rank) match = Deduce(w, id, args);
+                    }
+                    if (match) symbol = match;
+                }
+            }
+        }
+        Id signature = w.Tree[target].TypeId;
+        Id index = target ? w.Shapes[signature].Count : Select(w, symbol, args);
+        if (!index) return 0;
+        const auto& fn = w.Routines[index];
+        const auto& entry = w.Names[fn.SymbolId];
+        if (Plain(w, entry.TypeId) == Auto) InferResult(w, fn.SymbolId);
+        if (fn.Owner && !receiver)
+        {
+            if (!w.Self) return Fail(w, "missing method receiver");
+            receiver = Receiver(w, fn.Owner);
+        }
+        Id first = 0;
+        Id last = 0;
+        for (Id i = 0; i < fn.Count && !w.Status; ++i)
+        {
+            const auto& parameter = w.Arguments[fn.First + i];
+            Id arg = args;
+            if (arg) args = w.Tree[arg].Next;
+            else if (parameter.Init) arg = DefaultExpression(w, parameter.Init, entry.Scope, entry.ModuleId);
+            else return Fail(w, "missing callback argument");
+            w.Tree[arg].Next = 0;
+            Id type = parameter.TypeId;
+            if (w.Tree[arg].Op == ListNode && !w.Tree[arg].TypeId)
+            {
+                Id object = Plain(w, type);
+                w.Tree[arg].TypeId = object;
+                if (type != object || w.Shapes[type].Kind != RecordType)
+                    w.Tree[arg].Slot = FrameSpace(w, object);
+            }
+            if (w.Shapes[type].Kind == RecordType)
+            {
+                const auto& record = w.Shapes[w.Tree[arg].TypeId];
+                if (record.Conversion == type)
+                {
+                    Id method = Find(w, record.Scope, ConversionBase + type);
+                    arg = Call(w, method, AddressOf(w, arg), 0);
+                }
+                Id temp = Make(w, TemporaryNode, type, arg);
+                w.Tree[temp].Slot = FrameSpace(w, type);
+                arg = temp;
+            }
+            else
+            {
+                const auto& source = w.Shapes[w.Tree[arg].TypeId];
+                Id expected = Plain(w, type);
+                if (type != expected && w.Shapes[expected].Kind == RecordType &&
+                    !DerivedFrom(w, w.Tree[arg].TypeId, expected))
+                {
+                    Id object = Make(w, TemporaryNode, expected, arg);
+                    w.Tree[object].Slot = FrameSpace(w, expected);
+                    arg = object;
+                }
+                if (source.Conversion && w.Shapes[type].Kind != ReferenceType)
+                {
+                    Id conversion = Find(w, source.Scope, ConversionBase + source.Conversion);
+                    arg = Call(w, conversion, AddressOf(w, arg), 0);
+                }
+                arg = Convert(w, type, arg);
+            }
+            AppendNode(w, first, last, arg);
+        }
+        if (args) return Fail(w, "extra callback arguments");
+        Id type = target ? w.Shapes[signature].Base : entry.TypeId;
+        Id result = Make(w, CallNode, type, index, first);
+        w.Tree[result].Value = target;
+        if (fn.Owner) w.Tree[result].Third = AdjustPointer(w, receiver, fn.Owner);
+        if (w.Shapes[type].Kind == RecordType)
+            w.Tree[result].Slot = FrameSpace(w, type);
+        return result;
+    }
+
+    auto Scalar(Workspace& w, Id value) noexcept -> Id
+    {
+        const auto& type = w.Shapes[w.Tree[value].TypeId];
+        if (!type.Conversion) return value;
+        Id method = Find(w, type.Scope, ConversionBase + type.Conversion);
+        return Call(w, method, AddressOf(w, value), 0);
+    }
+
+    auto Truth(Workspace& w, Id value) noexcept -> Id;
+
+    auto OperatorCall(Workspace& w, Id method, Id left, Id right) noexcept -> Id
+    {
+        if (w.Names[method].Kind == Routine && !w.Routines[w.Names[method].Offset].Owner)
+        {
+            w.Tree[left].Next = right;
+            return Call(w, method, 0, left);
+        }
+        return Call(w, method, AddressOf(w, left), right);
+    }
+
+    auto SavedObject(Workspace& w, Id type) noexcept -> Id;
+    auto Combine(Workspace& w, Id op, Id left, Id right) noexcept -> Id;
+
+    // Defaulted equality observes subobject values, including floating-point
+    // rules and overloaded operators. Padding and object addresses are not
+    // values. Array members are lowered to short-circuiting counted loops.
+    auto EqualMember(Workspace& w, Id type, Id left, Id right) noexcept -> Id
+    {
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind != ArrayType) return Combine(w, Equal, left, right);
+        if (!shape.Count) return Value(w, Boolean, 1);
+        Id index = SavedObject(w, UInt);
+        Id start = Binary(w, '=', Variable(w, index), Value(w, UInt, 0));
+        Id a = Dereference(w, Binary(w, '+', left, Variable(w, index)));
+        Id b = Dereference(w, Binary(w, '+', right, Variable(w, index)));
+        Id match = EqualMember(w, shape.Base, a, b);
+        Id next = Binary(w, '+', Variable(w, index), Value(w, UInt, 1));
+        Id step = Binary(w, '=', Variable(w, index), next);
+        Id loop = Make(w, CompareArrayNode, Boolean, start, match);
+        w.Tree[loop].Third = Binary(w, '<', step, Value(w, UInt, shape.Count));
+        return loop;
+    }
+
+    auto DefaultEquality(Workspace& w, Id left, Id right) noexcept -> Id
+    {
+        Id type = w.Tree[left].TypeId;
+        if (w.Tree[right].TypeId != type)
+            return Fail(w, "incompatible operands for defaulted equality");
+        const auto& shape = w.Shapes[type];
+        Id pointer = PointerTo(w, type);
+        Id a = SavedObject(w, pointer);
+        Id b = SavedObject(w, pointer);
+        // Store each operand once, including temporaries returned by calls.
+        Id saveA = Binary(w, '=', Variable(w, a), AddressOf(w, left));
+        Id saveB = Binary(w, '=', Variable(w, b), AddressOf(w, right));
+        Id match = 0;
+        if (shape.Base)
+        {
+            Id x = Dereference(w, AdjustPointer(w, Variable(w, a), shape.Base));
+            Id y = Dereference(w, AdjustPointer(w, Variable(w, b), shape.Base));
+            match = EqualMember(w, shape.Base, x, y);
+        }
+        for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
+        {
+            Id member = w.Names[id].TypeId;
+            Id x = Direct(w, MemberNode, member, Variable(w, a), id);
+            Id y = Direct(w, MemberNode, member, Variable(w, b), id);
+            Id part = EqualMember(w, member, x, y);
+            match = match ? Make(w, Both, Boolean, match, part) : part;
+        }
+        if (!match) match = Value(w, Boolean, 1);
+        Id result = Make(w, SequenceNode, Boolean, saveB, match);
+        return Make(w, SequenceNode, Boolean, saveA, result);
+    }
+
+    auto Combine(Workspace& w, Id op, Id left, Id right) noexcept -> Id
+    {
+        const auto& shape = w.Shapes[w.Tree[left].TypeId];
+        if (shape.Kind == RecordType)
+        {
+            Id method = Find(w, shape.Scope, OperatorBase + op);
+            if (op == Equal || (op == Different && !method))
+            {
+                Id equal = Find(w, shape.Scope, OperatorBase + Equal);
+                if (equal && w.Names[equal].Kind == Routine)
+                {
+                    Id flags = w.Routines[w.Names[equal].Offset].Flags;
+                    if (flags & Deleted) return Fail(w, "use of deleted equality operator");
+                    if (flags & Defaulted)
+                    {
+                        Id match = DefaultEquality(w, left, right);
+                        if (op == Different) return Make(w, NotNode, Boolean, match);
+                        return match;
+                    }
+                }
+            }
+            if (!method && op == Different)
+            {
+                Id equal = Find(w, shape.Scope, OperatorBase + Equal);
+                if (equal && !(w.Routines[w.Names[equal].Offset].Flags & (Deleted | Defaulted)))
+                {
+                    Id match = OperatorCall(w, equal, left, right);
+                    return Make(w, NotNode, Boolean, Truth(w, match));
+                }
+            }
+            if (op == '=' && method && w.Tree[left].TypeId == w.Tree[right].TypeId &&
+                !Select(w, method, right, false)) method = 0;
+            if (method && !(w.Routines[w.Names[method].Offset].Flags & (Deleted | Defaulted)))
+                return OperatorCall(w, method, left, right);
+            Id type = w.Tree[left].TypeId;
+            Id source = w.Tree[right].TypeId;
+            // Braced assignment first constructs a value. Initializing over
+            // the live destination would lose its owned fields and destroy
+            // any input that refers back to the original object.
+            if (op == '=' && w.Tree[right].Op == ListNode &&
+                !(shape.Flags & UnionType))
+            {
+                right = Make(w, TemporaryNode, type, right);
+                w.Tree[right].Slot = FrameSpace(w, type);
+            }
+            else if (op == '=' && w.Tree[right].Op != ListNode && source != type)
+            {
+                // A record assignment copies a value of the destination type.
+                // Materialize the conversion before writing to the destination,
+                // since the initializer can alias its previous contents.
+                Id offset = BasePosition(w, source, type);
+                if (offset == 0xffffffffu)
+                {
+                    if (!shape.Constructor && !shape.Inherited && w.Shapes[source].Conversion != type)
+                        return Fail(w, "incompatible record assignment");
+                    right = Make(w, TemporaryNode, type, right);
+                    w.Tree[right].Slot = FrameSpace(w, type);
+                }
+                else if (offset)
+                    right = Dereference(w, AdjustPointer(w, AddressOf(w, right), type));
+            }
+        }
+        // Hidden friends are associated with both argument types. Looking
+        // only at the left operand turned "prefix" + string into pointer
+        // arithmetic, even when the right type supplied an exact overload.
+        // Probe before scalar conversions, preserving the argument links
+        // if the operator is not viable. A member of the right operand
+        // cannot act as a non-member operator on the original arguments.
+        const auto& rhs = w.Shapes[w.Tree[right].TypeId];
+        if (Precedence(op) != 1 && rhs.Kind == RecordType &&
+            w.Tree[left].TypeId != w.Tree[right].TypeId)
+        {
+            Id symbol = Find(w, rhs.Scope, OperatorBase + op);
+            if (symbol && w.Names[symbol].Kind == Routine)
+            {
+                Id tail = w.Tree[left].Next;
+                w.Tree[left].Next = right;
+                Id candidate = Select(w, symbol, left, false);
+                if (candidate && !w.Routines[candidate].Owner)
+                    return Call(w, symbol, 0, left);
+                w.Tree[left].Next = tail;
+            }
+        }
+        if (Precedence(op) != 1) left = Scalar(w, left);
+        if (Precedence(op) != 1 || shape.Kind != RecordType) right = Scalar(w, right);
+        if (op == '=' && w.Tree[right].Op != ListNode && (Floating(w.Tree[left].TypeId) ||
+            Floating(w.Tree[right].TypeId) || shape.Kind == PointerType))
+            right = Convert(w, w.Tree[left].TypeId, right);
+        return Binary(w, op, left, right);
+    }
+
+    auto Construct(Workspace& w, Id type, Id guide = 0) noexcept -> Id
+    {
+        bool braces = Take(w, '{');
+        if (!braces) Need(w, '(');
+        Id args = Arguments(w, braces ? '}' : ')');
+        if (guide) type = w.Names[Deduce(w, guide, args)].TypeId;
+        if (w.Shapes[type].Kind == RecordType)
+        {
+            Id node = Make(w, ListNode, type, args);
+            if (braces) w.Tree[node].Flags |= Braced;
+            w.Tree[node].Slot = FrameSpace(w, type);
+            return node;
+        }
+        if (!args) return Value(w, type, 0);
+        if (w.Tree[args].Next) return Fail(w, "too many scalar initializers");
+        return Convert(w, type, args);
+    }
+
+    auto Truth(Workspace& w, Id value) noexcept -> Id
+    {
+        Id type = w.Tree[value].TypeId;
+        if (w.Shapes[type].Kind != RecordType) return value;
+        Id fn = Find(w, w.Shapes[type].Scope, ConversionBase + Boolean);
+        if (!fn) return Fail(w, "missing conversion to bool");
+        return Call(w, fn, AddressOf(w, value), 0);
+    }
+
+    auto Unary(Workspace& w) noexcept -> Id;
+
+    // Deduced lambdas are type-checked in their own parameter scope. A
+    // local named by the return expression may come from an if initializer.
+    auto InferResult(Workspace& w, Id symbol) noexcept -> void
+    {
+        auto& entry = w.Names[symbol];
+        const auto& fn = w.Routines[entry.Offset];
+        if (Plain(w, entry.TypeId) != Auto) return;
+        bool reference = entry.TypeId != Auto;
+        Id outer = w.ScopeId;
+        Id saved = w.Position;
+        Id unit = w.File;
+        w.File = entry.ModuleId;
+        Id self = w.Self;
+        Id frame = w.Frame;
+        Id nodes = w.Nodes;
+        w.ScopeId = NewScope(w, entry.Scope);
+        w.Self = fn.Owner ? Declare(w, w.ScopeId, 0, Local, PointerTo(w, fn.Owner), 0) : 0;
+        if (fn.ObjectName)
+            Declare(w, w.ScopeId, fn.ObjectName, Local, ReferenceTo(w, fn.Owner), 0);
+        for (Id i = 0; i < fn.Count; ++i)
+        {
+            const auto& arg = w.Arguments[fn.First + i];
+            if (arg.Name) Declare(w, w.ScopeId, arg.Name, Local, arg.TypeId, 0);
+        }
+        entry.TypeId = VoidType;
+        w.Position = fn.Body + 1;
+        while (w.Position < fn.End && !w.Status)
+        {
+            if (Eat(w, "return"))
+            {
+                if (Kind(w) != ';')
+                {
+                    Id value = Expression(w, 1);
+                    entry.TypeId = reference ? ReferenceTo(w, w.Tree[value].TypeId)
+                                             : Decay(w, w.Tree[value].TypeId);
+                }
+                break;
+            }
+            if (Eat(w, "using"))
+            {
+                Using(w, 0);
+                continue;
+            }
+            Id before = w.Position;
+            if (Kind(w) == Identifier)
+            {
+                Id type = TypeName(w);
+                if (type && Kind(w) == Identifier)
+                {
+                    Id name = Name(w);
+                    type = Dimensions(w, type);
+                    if ((Plain(w, type) == Auto || (w.Shapes[type].Kind == PointerType &&
+                        w.Shapes[type].Base == Auto)) && Take(w, '='))
+                    {
+                        Id init = Expression(w, 1);
+                        type = w.Shapes[type].Kind == ReferenceType ?
+                            ReferenceTo(w, w.Tree[init].TypeId) : Decay(w, w.Tree[init].TypeId);
+                    }
+                    Declare(w, w.ScopeId, name, Local, type, 0);
+                    continue;
+                }
+            }
+            w.Position = before + 1;
+        }
+        w.File = unit;
+        w.Frame = frame;
+        w.Nodes = nodes;
+        w.Self = self;
+        w.ScopeId = outer;
+        w.Position = saved;
+    }
+
+    auto SavedObject(Workspace& w, Id type) noexcept -> Id
+    {
+        Id id = Declare(w, w.ScopeId, 0, Local, type, 0);
+        w.Names[id].Offset = FrameSpace(w, type);
+        return id;
+    }
+
+    auto Protocol(Workspace& w, Id object, const char* name, Id args = 0) noexcept -> Id
+    {
+        Id type = Plain(w, w.Names[object].TypeId);
+        Complete(w, type);
+        Id method = MemberNamed(w, type, name);
+        if (!method)
+        {
+            Say(w, "Missing protocol member ");
+            Say(w, name);
+            Say(w, "\n");
+            return Fail(w, "incomplete coroutine protocol");
+        }
+        return Call(w, method, AddressOf(w, Variable(w, object)), args);
+    }
+
+    auto Await(Workspace& w, Id value, bool final = false) noexcept -> Id
+    {
+        if (!w.Active.Handle) return Fail(w, "suspension outside coroutine");
+        if (w.Active.Count >= 1024) return Limit(w, "suspension storage exhausted");
+        Id index = w.Active.Count++;
+        auto& a = w.Awaits[index];
+        a = Suspension{};
+        Id type = w.Tree[value].TypeId;
+        Complete(w, type);
+        Id conversion = Find(w, w.Shapes[type].Scope, OperatorBase + 2105);
+        a.Final = final;
+        if (conversion)
+        {
+            a.Source = value;
+            if (w.Tree[value].Flags & LValue) type = ReferenceTo(w, type);
+            a.Object = SavedObject(w, type);
+            value = Call(w, conversion, AddressOf(w, Variable(w, a.Object)), 0);
+        }
+        a.Prepare = value;
+        type = w.Tree[value].TypeId;
+        if (w.Tree[value].Flags & LValue) type = ReferenceTo(w, type);
+        a.Awaiter = SavedObject(w, type);
+        a.Ready = Protocol(w, a.Awaiter, "await_ready");
+        a.Suspend = Protocol(w, a.Awaiter, "await_suspend", Variable(w, w.Active.Handle));
+        a.Resume = Protocol(w, a.Awaiter, "await_resume");
+        return Make(w, AwaitNode, w.Tree[a.Resume].TypeId, index);
+    }
+
+    auto Allocate(Workspace& w) noexcept -> Id
+    {
+        Id placement = Take(w, '(') ? Arguments(w, ')') : 0;
+        Id type = TypeName(w);
+        if (!type) return Fail(w, "unknown allocation type");
+        Complete(w, type);
+        const auto& shape = w.Shapes[type];
+        if (!shape.Size || type == VoidType) return Fail(w, "allocation of incomplete type");
+        Id count = 0;
+        if (Take(w, '['))
+        {
+            count = Expression(w, 1);
+            Need(w, ']');
+        }
+        Id init = 0;
+        if (Kind(w) == '(' || Kind(w) == '{')
+        {
+            bool braces = Kind(w) == '{';
+            ++w.Position;
+            Id list = Arguments(w, braces ? '}' : ')');
+            if (count && list) return Fail(w, "array initializer requires a fixed bound");
+            init = Make(w, ListNode, type, list);
+            if (braces) w.Tree[init].Flags |= Braced;
+        }
+        Id pointer = PointerTo(w, type);
+        if (placement && !w.Tree[placement].Next &&
+            w.Shapes[Decay(w, w.Tree[placement].TypeId)].Kind == PointerType && !count)
+            return Make(w, PlacementNode, pointer, placement, init);
+        Id allocator = Find(w, 1, OperatorBase + (count ? 2102 : 2100));
+        if (!allocator) return Fail(w, "allocation operator is not visible");
+        Id bytes = Value(w, ULong, shape.Size);
+        Id local = 0;
+        Id prefix = 0;
+        if (count)
+        {
+            local = Declare(w, w.ScopeId, 0, Local, ULong, 0);
+            w.Names[local].Offset = FrameSpace(w, ULong);
+            bytes = Binary(w, '*', bytes, Variable(w, local));
+            if (Nontrivial(w, type))
+            {
+                prefix = Align(8, shape.Align);
+                bytes = Binary(w, '+', bytes, Value(w, ULong, prefix));
+            }
+        }
+        if (shape.Align > 16 && (!placement ||
+            w.Shapes[w.Tree[placement].TypeId].Kind == RecordType))
+        {
+            Id standard = Named(w, 1, "std");
+            Id align = Named(w, Region(w, standard), "align_val_t");
+            if (align)
+            {
+                Id arg = Value(w, w.Names[align].TypeId, shape.Align);
+                w.Tree[arg].Next = placement;
+                placement = arg;
+            }
+        }
+        w.Tree[bytes].Next = placement;
+        Id allocate = Call(w, allocator, 0, bytes);
+        Id node = Make(w, AllocationNode, pointer, allocate, init);
+        w.Tree[node].Third = count;
+        w.Tree[node].Slot = w.Names[local].Offset;
+        w.Tree[node].Value = prefix;
+        return node;
+    }
+
+    auto ExplicitFunction(Workspace& w, Id symbol, Id receiver) noexcept -> Id
+    {
+        Id begin = w.Position;
+        Id depth = 1;
+        ++w.Position;
+        while (depth && Kind(w))
+        {
+            if (Take(w, '<')) ++depth;
+            else if (Take(w, '>')) --depth;
+            else if (Take(w, ShiftRight))
+            {
+                if (depth < 2) return Fail(w, "unexpected closing template bracket");
+                depth -= 2;
+            }
+            else Group(w);
+        }
+        if (Kind(w) != '(')
+        {
+            w.Position = begin;
+            return FunctionValue(w, Specialize(w, symbol));
+        }
+        ++w.Position;
+        Id args = Arguments(w, ')');
+        Id resume = w.Position;
+        Id candidate = BestTemplate(w, symbol, args);
+        w.Position = begin;
+        Id instance = Specialize(w, candidate ? candidate : symbol, args);
+        if (instance && !Select(w, instance, args, false)) instance = 0;
+        if (!instance && candidate && !w.Status)
+        {
+            const auto& entry = w.Names[symbol];
+            for (Id other = symbol; other && !instance && !w.Status; other = w.Names[other].Next)
+            {
+                const auto& item = w.Names[other];
+                if (other == candidate || item.Name != entry.Name || item.Scope != entry.Scope
+                    || item.Kind != GenericFunction ||
+                    (entry.ModuleId != item.ModuleId && !Visible(w, other))) continue;
+                Id file = w.File;
+                w.File = item.ModuleId;
+                Id rank = Candidate(w, other, args);
+                w.File = file;
+                if (!rank) continue;
+                w.Position = begin;
+                instance = Specialize(w, other, args);
+                if (instance && !Select(w, instance, args, false)) instance = 0;
+            }
+        }
+        w.Position = resume;
+        if (!instance) return Fail(w, "no viable constrained template");
+        return Call(w, instance, receiver, args);
+    }
+
+    auto Primary(Workspace& w) noexcept -> Id
+    {
+        Id op = Kind(w);
+        if (At(w, "__builtin_sqrtf") || At(w, "__builtin_sqrt"))
+        {
+            Id type = At(w, "__builtin_sqrtf") ? Float : Double;
+            ++w.Position;
+            Need(w, '(');
+            Id value = Convert(w, type, Expression(w, 1));
+            Need(w, ')');
+            return Make(w, SquareRootNode, type, value);
+        }
+        if (At(w, "__builtin_fabsf") || At(w, "__builtin_fabs"))
+        {
+            bool single = At(w, "__builtin_fabsf");
+            ++w.Position;
+            Need(w, '(');
+            Id type = single ? Float : Double;
+            Id value = Convert(w, type, Expression(w, 1));
+            Need(w, ')');
+            Id bits = Make(w, ReinterpretNode, ULong, value);
+            Id mask = Value(w, ULong, single ? 0x7fffffffull : 0x7fffffffffffffffull);
+            return Make(w, ReinterpretNode, type, Binary(w, '&', bits, mask));
+        }
+        if (At(w, "__builtin_huge_val") || At(w, "__builtin_huge_valf")
+            || At(w, "__builtin_nan") || At(w, "__builtin_nanf"))
+        {
+            bool single = At(w, "__builtin_huge_valf") || At(w, "__builtin_nanf");
+            bool nan = At(w, "__builtin_nan") || At(w, "__builtin_nanf");
+            ++w.Position;
+            Need(w, '(');
+            if (nan && Kind(w) == String && w.Stream[w.Position].Length == 2) ++w.Position;
+            Need(w, ')');
+            if (single) return Value(w, Float, nan ? 0x7fc00000u : 0x7f800000u);
+            return Value(w, Double, nan ? 0x7ff8000000000000ull : 0x7ff0000000000000ull);
+        }
+        if (op == '[')
+        {
+            Id lambda = Closure(w);
+            Id symbol = w.Tree[lambda].Right;
+            if (Abbreviated(w, symbol)) return lambda;
+            InferResult(w, symbol);
+            if (!w.Routines[w.Names[symbol].Offset].Owner) return FunctionValue(w, symbol);
+            return lambda;
+        }
+        if (op == Character || op == Literal)
+        {
+            Id type = 0;
+            auto number = Number(w, type);
+            return Value(w, type, number);
+        }
+        if (Kind(w) == String)
+        {
+            Id first = w.Position;
+            Id size = StringLength(w);
+            return Direct(w, StringNode, ArrayOf(w, Char, size), first, w.Position);
+        }
+        if (Eat(w, "true")) return Value(w, Boolean, 1);
+        if (Eat(w, "false")) return Value(w, Boolean, 0);
+        if (Eat(w, "nullptr")) return Value(w, PointerTo(w, VoidType), 0);
+        if (Eat(w, "this") && w.Self) return Receiver(w, 0);
+        if (op == Qualify && (Is(w, w.Position + 1, "new") ||
+            Is(w, w.Position + 1, "delete") || Is(w, w.Position + 1, "operator"))) ++w.Position;
+        if (Eat(w, "new")) return Allocate(w);
+        if (Eat(w, "operator"))
+        {
+            Id name = OperatorName(w);
+            Id symbol = Find(w, 1, name);
+            Need(w, '(');
+            return Call(w, symbol, 0, Arguments(w, ')'));
+        }
+        if (Eat(w, "delete"))
+        {
+            bool array = Take(w, '[');
+            if (array) Need(w, ']');
+            Id pointer = Unary(w);
+            Id type = Decay(w, w.Tree[pointer].TypeId);
+            if (w.Shapes[type].Kind != PointerType) return Fail(w, "delete requires a pointer");
+            Id symbol = Find(w, 1, OperatorBase + (array ? 2103 : 2101));
+            Id target = Select(w, symbol, pointer);
+            Id node = Make(w, DeallocationNode, VoidType, pointer, target);
+            w.Tree[node].Third = array;
+            return node;
+        }
+        if (Eat(w, "__builtin_is_constant_evaluated"))
+        {
+            Need(w, '(');
+            Need(w, ')');
+            return Value(w, Boolean, 0);
+        }
+        if (Eat(w, "__builtin_launder"))
+        {
+            Need(w, '(');
+            Id pointer = Expression(w, 1);
+            Need(w, ')');
+            return pointer;
+        }
+        if (Eat(w, "__builtin_addressof"))
+        {
+            Need(w, '(');
+            Id value = Expression(w, 1);
+            Need(w, ')');
+            return AddressOf(w, value);
+        }
+        if (Eat(w, "__builtin_bit_cast"))
+        {
+            Need(w, '(');
+            Id type = TypeName(w);
+            Need(w, ',');
+            Id value = Expression(w, 1);
+            Need(w, ')');
+            if (!type || w.Shapes[type].Size != w.Shapes[w.Tree[value].TypeId].Size
+                || w.Shapes[type].Size > 8) return Fail(w, "incompatible bit_cast");
+            return Make(w, ReinterpretNode, type, value);
+        }
+        if (Eat(w, "__ATOMIC_RELAXED")) return Value(w, Int, 0);
+        if (Eat(w, "__ATOMIC_CONSUME")) return Value(w, Int, 1);
+        if (Eat(w, "__ATOMIC_ACQUIRE")) return Value(w, Int, 2);
+        if (Eat(w, "__ATOMIC_RELEASE")) return Value(w, Int, 3);
+        if (Eat(w, "__ATOMIC_ACQ_REL")) return Value(w, Int, 4);
+        if (Eat(w, "__ATOMIC_SEQ_CST")) return Value(w, Int, 5);
+        Id builtin = Builtin(w);
+        if (builtin)
+        {
+            Need(w, '(');
+            return Intrinsic(w, builtin, Arguments(w, ')'));
+        }
+        if (Eat(w, "__builtin_coro_noop"))
+        {
+            Need(w, '(');
+            Need(w, ')');
+            return Make(w, NoopNode, PointerTo(w, VoidType));
+        }
+        if (Eat(w, "__builtin_coro_promise"))
+        {
+            Need(w, '(');
+            Id address = Expression(w, 1);
+            Need(w, ',');
+            Word alignment = ConstExpr(w, 2);
+            Need(w, ',');
+            bool from = ConstExpr(w, 2) != 0;
+            Need(w, ')');
+            if (!alignment || alignment > 65536 || (alignment & (alignment - 1)))
+                return Fail(w, "invalid promise alignment");
+            Id offset = Align(16, static_cast<Id>(alignment));
+            Id raw = Convert(w, ULong, address);
+            Id translated = Binary(w, from ? '-' : '+', raw, Value(w, ULong, offset));
+            return Convert(w, PointerTo(w, VoidType), translated);
+        }
+        if (At(w, "__builtin_coro_resume") || At(w, "__builtin_coro_done")
+            || At(w, "__builtin_coro_destroy"))
+        {
+            Id action = At(w, "__builtin_coro_resume") ? ResumeNode :
+                At(w, "__builtin_coro_done") ? DoneNode : DeleteFrameNode;
+            ++w.Position;
+            Need(w, '(');
+            Id frame = Expression(w, 1);
+            Need(w, ')');
+            return Make(w, action, action == DoneNode ? Boolean : VoidType, frame);
+        }
+        if (At(w, "__builtin_memcpy") || At(w, "__builtin_memset") || At(w, "__builtin_memmove"))
+        {
+            Id action = At(w, "__builtin_memcpy") ? CopyNode :
+                At(w, "__builtin_memmove") ? MoveBytesNode : FillNode;
+            ++w.Position;
+            Need(w, '(');
+            Id dst = Expression(w, 1);
+            Need(w, ',');
+            Id src = Expression(w, 1);
+            Need(w, ',');
+            Id bytes = Expression(w, 1);
+            Need(w, ')');
+            Id operation = Make(w, action, PointerTo(w, VoidType), dst, src);
+            w.Tree[operation].Third = bytes;
+            return operation;
+        }
+        if (Eat(w, "__builtin_frame_address"))
+        {
+            Need(w, '(');
+            if (ConstExpr(w, 2)) return Fail(w, "only the current frame is accessible");
+            Need(w, ')');
+            return Make(w, FrameNode, PointerTo(w, VoidType));
+        }
+        if (Eat(w, "__luna_rdpkru"))
+        {
+            Need(w, '(');
+            Need(w, ')');
+            return Make(w, ReadPkruNode, UInt);
+        }
+        if (At(w, "__luna_wrpkru") || At(w, "__luna_cpuid_eax") || At(w, "__luna_cpuid_ecx"))
+        {
+            Id op = At(w, "__luna_wrpkru") ? WritePkruNode :
+                At(w, "__luna_cpuid_ecx") ? CpuIdEcxNode : CpuIdEaxNode;
+            ++w.Position;
+            Need(w, '(');
+            Id value = Expression(w, 2);
+            Need(w, ')');
+            return Make(w, op, op == WritePkruNode ? VoidType : UInt, value);
+        }
+        if (Eat(w, "__builtin_ia32_rdtsc"))
+        {
+            Need(w, '(');
+            Need(w, ')');
+            return Make(w, ClockNode, ULong);
+        }
+        if (Eat(w, "__builtin_ia32_pause") || Eat(w, "__luna_pause"))
+        {
+            Need(w, '(');
+            Need(w, ')');
+            return Make(w, PauseNode, VoidType);
+        }
+        if (Eat(w, "__luna_load_gs64"))
+        {
+            Need(w, '(');
+            Id offset = Expression(w, 2);
+            Need(w, ')');
+            return Make(w, LoadGsNode, ULong, offset);
+        }
+        if (Eat(w, "__luna_call"))
+        {
+            Need(w, '(');
+            Id args = Arguments(w, ')');
+            Id count = 0;
+            for (Id i = args; i; i = w.Tree[i].Next) ++count;
+            if (!count || count > 7) return Fail(w, "luna_call expects a target and up to six arguments");
+            return Make(w, HostCallNode, Long, args);
+        }
+        if (Eat(w, "__builtin_trap") || Eat(w, "__builtin_unreachable"))
+        {
+            Need(w, '(');
+            Need(w, ')');
+            return Make(w, TrapNode, VoidType);
+        }
+        if (At(w, "__builtin_offsetof")) return Value(w, ULong, ConstAtom(w));
+        if (At(w, "sizeof") && w.Stream[w.Position + 1].Kind == Dots)
+            return Value(w, ULong, PackSize(w));
+        if (At(w, "sizeof") || At(w, "alignof"))
+        {
+            bool size = At(w, "sizeof");
+            ++w.Position;
+            bool parens = Take(w, '(');
+            Id type = 0;
+            if (parens) type = TypeName(w);
+            if (!type)
+            {
+                Id expr = parens ? Expression(w, 1) : Unary(w);
+                type = w.Tree[expr].TypeId;
+            }
+            if (parens) Need(w, ')');
+            if (!type) return Fail(w, "unknown type for size or alignment");
+            Complete(w, Plain(w, type));
+            const auto& shape = w.Shapes[Plain(w, type)];
+            return Value(w, ULong, size ? shape.Size : shape.Align);
+        }
+        if (Eat(w, "static_cast") || Eat(w, "reinterpret_cast") || Eat(w, "const_cast"))
+        {
+            Need(w, '<');
+            Id type = TypeName(w);
+            if (!type) return Fail(w, "missing cast type");
+            Need(w, '>');
+            Need(w, '(');
+            Id value = Expression(w, 1);
+            Need(w, ')');
+            if (w.Shapes[type].Kind == ReferenceType)
+            {
+                Id cast = Direct(w, IndirectNode, w.Shapes[type].Base,
+                    AdjustPointer(w, AddressOf(w, value), w.Shapes[type].Base));
+                if (RValueReference(w, type)) w.Tree[cast].Flags |= Expiring;
+                return cast;
+            }
+            return Convert(w, type, value);
+        }
+        if (Take(w, '('))
+        {
+            Id start = w.Position;
+            Id type = TypeName(w);
+            if (type && Take(w, ')')) return Convert(w, type, Unary(w));
+            w.Position = start;
+            Id value = Expression(w, 1);
+            while (Take(w, ',')) value = Make(w, SequenceNode, w.Tree[value].TypeId, value, Expression(w, 1));
+            Need(w, ')');
+            return value;
+        }
+        if (Take(w, '{'))
+        {
+            Id list = Make(w, ListNode, 0, Arguments(w, '}'));
+            w.Tree[list].Flags |= Braced;
+            return list;
+        }
+        if (Eat(w, "decltype"))
+        {
+            Need(w, '(');
+            Id nodes = w.Nodes;
+            Id frame = w.Frame;
+            Id value = Expression(w, 1);
+            Id type = w.Tree[value].TypeId;
+            w.Nodes = nodes;
+            w.Frame = frame;
+            Need(w, ')');
+            if (!Take(w, Qualify)) return Construct(w, type);
+            Id member = Find(w, w.Shapes[type].Scope, Name(w));
+            if (!member) return Fail(w, "missing member of decltype");
+            return Variable(w, member);
+        }
+        Id point = w.Position;
+        Id symbol = Qualified(w);
+        if (!symbol)
+        {
+            Id type = BaseType(w);
+            if (type) return Construct(w, type);
+            // Enumerators introduced by using enum do not import the
+            // namespace of the argument. Search associated scopes on calls.
+            if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '(')
+            {
+                Id name = Name(w);
+                ++w.Position;
+                Id args = Arguments(w, ')');
+                for (Id arg = args; arg; arg = w.Tree[arg].Next)
+                {
+                    Id associated = Plain(w, w.Tree[arg].TypeId);
+                    while (w.Shapes[associated].Kind == PointerType)
+                        associated = w.Shapes[associated].Base;
+                    Id scope = w.Regions[w.Shapes[associated].Scope].Parent;
+                    while (scope)
+                    {
+                        Id function = Find(w, scope, name);
+                        Id kind = w.Names[function].Kind;
+                        if (kind == Routine || kind == GenericFunction)
+                            return Call(w, function, 0, args);
+                        if (!w.Regions[scope].Record) break;
+                        scope = w.Regions[scope].Parent;
+                    }
+                }
+                w.Position = point;
+            }
+            return Fail(w, "unresolved expression name");
+        }
+        if (w.Names[symbol].Kind == GenericFunction && Kind(w) == '<')
+            return ExplicitFunction(w, symbol, 0);
+        const auto& item = w.Names[symbol];
+        if (item.Kind == PackArgument)
+        {
+            if (!w.Expansion || w.Expansion > item.Value) return Fail(w, "unexpanded argument pack");
+            return Variable(w, item.Offset + w.Expansion - 1);
+        }
+        if (item.Kind == GenericRecord) return Construct(w, 0, symbol);
+        if (item.Kind == Alias) return Construct(w, item.TypeId);
+        if (item.Kind == Routine || item.Kind == GenericFunction)
+        {
+            if (item.Kind == Routine && Kind(w) != '(') return FunctionValue(w, symbol);
+            if (!Need(w, '(')) return 0;
+            Id args = Arguments(w, ')');
+            Id call = Call(w, symbol, 0, args);
+
+            return call;
+        }
+        return Variable(w, symbol);
+    }
+
+    auto Suffix(Workspace& w, Id base) noexcept -> Id
+    {
+        while (!w.Status)
+        {
+            Id op = Kind(w);
+            if (Take(w, '('))
+            {
+                Id type = w.Tree[base].TypeId;
+                Id fn = Find(w, w.Shapes[type].Scope, OperatorBase + '(');
+                Id args = Arguments(w, ')');
+                if (w.Shapes[type].Kind == FunctionType) base = Call(w, 0, 0, args, base);
+                else base = Call(w, fn, AddressOf(w, base), args);
+            }
+            else if (Take(w, '['))
+            {
+                Id index = Expression(w, 1);
+                Need(w, ']');
+                Id type = w.Tree[base].TypeId;
+                if (w.Shapes[type].Kind == RecordType)
+                {
+                    Id fn = Find(w, w.Shapes[type].Scope, OperatorBase + '[');
+                    base = Call(w, fn, AddressOf(w, base), index);
+                }
+                else base = Dereference(w, Binary(w, '+', base, index));
+            }
+            else if (Take(w, '.') || Take(w, Arrow))
+            {
+                Id pointer = op == Arrow ? base : AddressOf(w, base);
+                for (Id depth = 0; op == Arrow &&
+                    w.Shapes[w.Tree[pointer].TypeId].Kind == RecordType; ++depth)
+                {
+                    if (depth >= 32) return Fail(w, "recursive operator arrow");
+                    Id scope = w.Shapes[w.Tree[pointer].TypeId].Scope;
+                    Id method = Find(w, scope, OperatorBase + Arrow);
+                    if (!method) return Fail(w, "missing arrow operator");
+                    pointer = Call(w, method, AddressOf(w, pointer), 0);
+                }
+                Id type = w.Shapes[Decay(w, w.Tree[pointer].TypeId)].Base;
+                if (Take(w, '~'))
+                {
+                    Id target = TypeName(w);
+                    if (target != type) return Fail(w, "invalid destructor type");
+                    Need(w, '(');
+                    Need(w, ')');
+                    base = Make(w, DestroyNode, VoidType, pointer, target);
+                    continue;
+                }
+                Eat(w, "template");
+                Id point = w.Position;
+                Id name = Name(w);
+                Complete(w, type);
+                Id symbol = Find(w, w.Shapes[type].Scope, name);
+                if (w.Names[symbol].Kind == GenericFunction && Kind(w) == '<')
+                {
+                    base = ExplicitFunction(w, symbol, pointer);
+                    continue;
+                }
+                symbol = ObjectMethod(w, type, symbol);
+                const auto& member = w.Names[symbol];
+                if (!symbol)
+                {
+                    w.Position = point;
+                    return Fail(w, "unknown member");
+                }
+                if (member.Kind == Routine || member.Kind == GenericFunction)
+                {
+                    Need(w, '(');
+                    Id args = Arguments(w, ')');
+                    base = Call(w, symbol, pointer, args);
+
+                }
+                else if (member.Kind == Field)
+                    base = Direct(w, MemberNode, member.TypeId,
+                        AdjustPointer(w, pointer, w.Regions[member.Scope].Record), symbol);
+                else base = Variable(w, symbol);
+            }
+            else if (Take(w, PlusPlus) || Take(w, MinusMinus))
+            {
+                base = Make(w, PostfixNode, w.Tree[base].TypeId, base, op);
+            }
+            else break;
+        }
+        return base;
+    }
+
+    auto Unary(Workspace& w) noexcept -> Id
+    {
+        Id op = Kind(w);
+        if (Eat(w, "co_await")) return Await(w, Unary(w));
+        if (Take(w, '&')) return AddressOf(w, Unary(w));
+        if (Take(w, '*'))
+        {
+            Id value = Unary(w);
+            const auto& type = w.Shapes[w.Tree[value].TypeId];
+            if (type.Kind == RecordType)
+            {
+                Id method = Find(w, type.Scope, OperatorBase + '*');
+                if (method) return Call(w, method, AddressOf(w, value), 0);
+            }
+            return Dereference(w, value);
+        }
+        if (Take(w, PlusPlus) || Take(w, MinusMinus))
+        {
+            Id value = Unary(w);
+            return Make(w, PrefixNode, w.Tree[value].TypeId, value, op);
+        }
+        if (Take(w, '!') || Take(w, '~') || Take(w, '-') || Take(w, '+'))
+        {
+            Id value = Unary(w);
+            Id type = Common(w, w.Tree[value].TypeId, Int);
+            if (op == '+') return Convert(w, type, value);
+            if (op == '!') return Make(w, NotNode, Boolean, Truth(w, value));
+            return Make(w, op == '-' ? NegateNode : InvertNode, type, value);
+        }
+        return Suffix(w, Primary(w));
+    }
+
+    auto Expression(Workspace& w, Id minimum) noexcept -> Id
+    {
+        if (++w.Recursion > 256) return Limit(w, "expression nesting too deep");
+        Id left = Unary(w);
+        while (!w.Status)
+        {
+            Id op = Kind(w);
+            Id level = Precedence(op);
+            if (level < minimum) break;
+            ++w.Position;
+            if (op == '?')
+            {
+                Id yes = Expression(w, 1);
+                Need(w, ':');
+                Id no = Expression(w, 1);
+                Id a = w.Tree[yes].TypeId;
+                Id b = w.Tree[no].TypeId;
+                Id type = a == b ? a : Common(w, a, b);
+                // A pointer and a view with a converting constructor must
+                // yield a view. Copying the raw pointer as a record also
+                // reads the unrelated word following the string literal.
+                if (a != b && (w.Shapes[a].Kind == RecordType || w.Shapes[b].Kind == RecordType))
+                {
+                    bool toA = w.Shapes[a].Kind == RecordType &&
+                        Constructible(w, a, &b, 1, false, false, false);
+                    bool toB = w.Shapes[b].Kind == RecordType &&
+                        Constructible(w, b, &a, 1, false, false, false);
+                    if (toA && toB) return Fail(w, "ambiguous conversion in conditional expression");
+                    if (toA || toB)
+                    {
+                        type = toA ? a : b;
+                        Id arm = Make(w, ListNode, type, toA ? no : yes);
+                        w.Tree[arm].Slot = FrameSpace(w, type);
+                        if (toA) no = arm;
+                        else yes = arm;
+                    }
+                }
+                // A branch materializes only its selected operand. Convert
+                // to the common floating representation before the paths
+                // merge, while each operand still has its original type.
+                if (a != b && Floating(type))
+                {
+                    yes = Convert(w, type, yes);
+                    no = Convert(w, type, no);
+                }
+                left = Make(w, '?', type, Truth(w, left), yes);
+                w.Tree[left].Third = no;
+                if (a == b && (w.Tree[yes].Flags & w.Tree[no].Flags & LValue))
+                    w.Tree[left].Flags |= LValue;
+            }
+            else
+            {
+                Id right = Expression(w, level == 1 ? 1 : level + 1);
+                if (op == Both || op == Either)
+                {
+                    left = Truth(w, left);
+                    right = Truth(w, right);
+                }
+                left = Combine(w, op, left, right);
+            }
+        }
+        --w.Recursion;
+        return left;
+    }
+}

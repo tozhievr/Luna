@@ -1,0 +1,315 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+    Author Email : tozhievr@gmail.com
+*/
+
+export import Native.Leaf;
+
+export namespace luna::native
+{
+    // The first six integer slots are passed in RDI, RSI, RDX, RCX, R8,
+    // R9. A record parameter refers to its private copy in the caller.
+    auto Incoming(Workspace& w, Id name, Id type, Id index) noexcept -> Id
+    {
+        if (w.Shapes[type].Kind == RecordType) type = ReferenceTo(w, type);
+        Id id = Declare(w, w.ScopeId, name, Local, type, 0);
+        Id slot = FrameSpace(w, ULong);
+        w.Names[id].Offset = slot;
+        if (index >= VectorLocation)
+        {
+            Emit(w, 0xd60f66, 3); // movq [rbp-disp32],xmmN
+            One(w, static_cast<Byte>(0x85 + (index - VectorLocation) * 8));
+        }
+        else if (w.Routines[w.Current].Flags & MsAbi)
+        {
+            if (index == 0) Emit(w, 0x8d8948, 3);
+            else if (index == 1) Emit(w, 0x958948, 3);
+            else if (index == 2) Emit(w, 0x85894c, 3);
+            else if (index == 3) Emit(w, 0x8d894c, 3);
+            else
+            {
+                // RBP + 16 is the start of the caller's four home slots.
+                Emit(w, 0x858b48, 3);
+                Emit(w, 16 + index * 8, 4);
+                Emit(w, 0x858948, 3);
+            }
+        }
+        else if (index == 0) Emit(w, 0xbd8948, 3);
+        else if (index == 1) Emit(w, 0xb58948, 3);
+        else if (index == 2) Emit(w, 0x958948, 3);
+        else if (index == 3) Emit(w, 0x8d8948, 3);
+        else if (index == 4) Emit(w, 0x85894c, 3);
+        else if (index == 5) Emit(w, 0x8d894c, 3);
+        else
+        {
+            Emit(w, 0x858b48, 3);
+            Emit(w, 16 + (index - 6) * 8, 4);
+            Emit(w, 0x858948, 3);
+        }
+        Emit(w, 0u - slot, 4);
+        return id;
+    }
+
+    // Evaluate the member initializers in declaration order. A later
+    // initializer may read members already initialized by this constructor.
+    auto InitializeMembers(Workspace& w, const Function& fn) noexcept -> void
+    {
+        Id saved = w.Position;
+        const auto& record = w.Shapes[fn.Owner];
+        if (record.Base)
+        {
+            Id init = 0;
+            if (fn.Initializers)
+            {
+                w.Position = fn.Initializers;
+                do
+                {
+                    Id first = w.Position;
+                    Id base = TypeName(w);
+                    if (base == record.Base)
+                    {
+                        bool braces = Kind(w) == '{';
+                        ++w.Position;
+                        init = Make(w, ListNode, 0, Arguments(w, braces ? '}' : ')'));
+                        break;
+                    }
+                    w.Position = first;
+                    Name(w);
+                    Group(w);
+                }
+                while (Take(w, ','));
+            }
+            Generate(w, Variable(w, w.Self));
+            Initialize(w, record.Base, init, false, true);
+            FinishExpression(w);
+        }
+        for (Id id = record.First; id && !w.Status; id = w.Names[id].Member)
+        {
+            const auto& field = w.Names[id];
+            Id position = field.Init;
+            if (fn.Initializers)
+            {
+                w.Position = fn.Initializers;
+                do
+                {
+                    Id name = Name(w);
+                    if (Kind(w) == '<' || Kind(w) == Qualify)
+                    {
+                        --w.Position;
+                        TypeName(w);
+                    }
+                    if (field.Name == name)
+                    {
+                        position = w.Position;
+                        break;
+                    }
+                    Group(w);
+                }
+                while (Take(w, ','));
+            }
+            if (!position && w.Shapes[field.TypeId].Kind != RecordType) continue;
+            Id init = 0;
+            if (position)
+            {
+                w.Position = position;
+                if (Take(w, '(')) init = Make(w, ListNode, 0, Arguments(w, ')'));
+                else init = Expression(w, 1);
+            }
+            Generate(w, Variable(w, w.Self));
+            Offset(w, field.Offset);
+            Initialize(w, field.TypeId, init, true);
+            FinishExpression(w);
+        }
+        w.Position = saved;
+    }
+
+    auto CompileFunction(Workspace& w, Id index) noexcept -> void
+    {
+        auto& fn = w.Routines[index];
+        const auto& item = w.Names[fn.SymbolId];
+        w.File = item.ModuleId;
+        w.Position = fn.Body;
+        w.ScopeId = NewScope(w, item.Scope);
+        w.Current = index;
+        w.Active = Coroutine{};
+        w.Self = 0;
+        w.Result = 0;
+        w.Frame = 0;
+        w.Nodes = 0;
+        w.Depth = 0;
+        w.CleanupCount = 0;
+        w.ActiveHandler = 0;
+        w.HandlerCount = 0;
+        w.FilterCount = 0;
+        w.SiteCount = 0;
+        w.ReturnLabel = 0;
+        Here(w, fn.Label);
+        Id savedLabels = w.LabelCount;
+        Id savedFixups = w.Fixups;
+        w.Leaf = LeafPlan{};
+        Id frames = w.FrameCount;
+        FrameStart(w);
+        if (fn.Flags & MsAbi)
+        {
+            // RDI and RSI are nonvolatile for firmware callers.
+            Emit(w, 0x5657, 2);
+            w.Frame = 16;
+        }
+        Emit(w, 0xec8148, 3);
+        Id framePatch = w.CodeSize;
+        Emit(w, 0, 4);
+        Id param = 0;
+        CallLayout layout;
+        Id hidden = fn.Owner ? 1 : 0;
+        if (w.Shapes[item.TypeId].Kind == RecordType) ++hidden;
+        Classify(w, fn, hidden, layout);
+        if (w.Shapes[item.TypeId].Kind == RecordType)
+            w.Result = Incoming(w, 0, PointerTo(w, item.TypeId), layout.Location[param++]);
+        if (fn.Owner) w.Self = Incoming(w, 0, PointerTo(w, fn.Owner), layout.Location[param++]);
+        if (fn.ObjectName)
+        {
+            Id object = Declare(w, w.ScopeId, fn.ObjectName, Local, ReferenceTo(w, fn.Owner), 0);
+            w.Names[object].Offset = w.Names[w.Self].Offset;
+        }
+        for (Id i = 0; i < fn.Count; ++i)
+        {
+            const auto& arg = w.Arguments[fn.First + i];
+            Id local = Incoming(w, arg.Name, arg.TypeId, layout.Location[param++]);
+            if (i == 0) w.Leaf.First = local;
+            if (i == 1) w.Leaf.Second = local;
+        }
+        if (fn.PackName)
+        {
+            Id start = w.Symbols + 1 - fn.PackCount;
+            Id pack = Declare(w, w.ScopeId, fn.PackName, PackArgument, 0, 0);
+            w.Names[pack].Value = fn.PackCount;
+            w.Names[pack].Offset = start;
+        }
+        if ((w.Options & FirmwareFile) && (fn.Flags & External) && (fn.Flags & MsAbi))
+        {
+            One(w, 0xe8);
+            Relative(w, w.InitLabel);
+        }
+        bool coroutine = fn.Body && IsCoroutine(w, fn);
+        if (w.FrameStates && coroutine)
+        {
+            Fail(w, "coroutine unwind is unavailable for this target");
+            return;
+        }
+        Id incoming = Align(w.Frame, 16);
+        if (coroutine) BeginCoroutine(w, fn);
+        BeginLifetimes(w);
+        if (fn.Flags & Constructor) InitializeMembers(w, fn);
+        if (fn.Body) Statement(w);
+        if (w.Status) return;
+        if (w.Position != fn.End) Fail(w, "function boundary mismatch");
+        if (coroutine) EndCoroutine(w);
+        else if (item.TypeId == VoidType || Is(w, item.Name, "main"))
+        {
+            Emit(w, 0xc031, 2);
+            Epilogue(w);
+        }
+        else Emit(w, 0x0b0f, 2); // unreachable if all paths return
+        EndLifetimes(w);
+        fn.CodeEnd = w.CodeSize;
+        if (w.SiteCount) ExceptionTable(w, fn);
+        fn.LocalBytes = coroutine ? incoming : Align(w.Frame, 16);
+        Little(w.Image + framePatch, fn.LocalBytes - ((fn.Flags & MsAbi) ? 16 : 0), 4);
+        if (!coroutine) OptimizeLeaf(w, fn, savedLabels, savedFixups);
+        if (fn.Frameless) w.FrameCount = frames;
+        else FrameState(w, 0);
+    }
+
+    auto EntryPoint(Workspace& w, const char* name, Id parameters) noexcept -> Id
+    {
+        for (Id i = 1; i <= w.Functions; ++i)
+        {
+            const auto& fn = w.Routines[i];
+            const auto& symbol = w.Names[fn.SymbolId];
+            if (fn.Body && symbol.ModuleId == 1 && symbol.Scope == 1 && symbol.Name < TokenLimit
+                && fn.Count == parameters && Is(w, symbol.Name, name)) return i;
+        }
+        return 0;
+    }
+
+    auto FinishProgram(Workspace& w) noexcept -> bool
+    {
+        while ((w.Compiled < w.Pending || w.Initialized < w.InitCount) && !w.Status)
+        {
+            if (w.Compiled < w.Pending)
+            {
+                Id index = w.Queue[w.Compiled++];
+                CompileFunction(w, index);
+                if (!(w.Compiled & 127u)) Cooperate(w);
+            }
+            else InitializeGlobal(w, w.Initializers[w.Initialized++]);
+        }
+        if (!w.Status) Startup(w);
+        return !w.Status;
+    }
+
+    auto Program(Workspace& w) noexcept -> bool
+    {
+        w.InitLabel = LabelId(w);
+        if (w.Options & ObjectFile)
+        {
+            w.CodeSize = ObjectStart;
+            for (Id i = 1; i <= w.Functions; ++i)
+            {
+                const auto& fn = w.Routines[i];
+                bool exported = fn.Flags & External;
+                if ((fn.Flags & RayExport) && !(fn.Flags & Immediate)) exported = true;
+                if (fn.Body && exported && !(fn.Flags & Static))
+                {
+                    Id label = Schedule(w, i);
+                    Id name = w.Names[fn.SymbolId].Name;
+                    w.Labels[label].Name = name;
+                    if (Is(w, name, "__gxx_personality_v0")) w.Personality = label;
+                    if (Is(w, name, "__cxa_allocate_exception")) w.AllocateException = label;
+                    if (Is(w, name, "__cxa_throw")) w.ThrowException = label;
+                    if (Is(w, name, "__cxa_begin_catch")) w.BeginCatch = label;
+                    if (Is(w, name, "__cxa_end_catch")) w.EndCatch = label;
+                    if (Is(w, name, "_Unwind_Resume")) w.Resume = label;
+                }
+            }
+            Id defined = 0;
+            for (Id i = 1; i <= w.Symbols && !w.Status; ++i)
+            {
+                const auto& symbol = w.Names[i];
+                if (symbol.Kind == Global && (((symbol.Flags & External) && symbol.Init) || RuntimeScalar(w, symbol)))
+                    defined = GlobalLabel(w, i);
+            }
+            if (!w.Pending && !defined) return Fail(w, "no exported definitions in object");
+            return FinishProgram(w);
+        }
+        // A named Vela entry receives exactly the same startup page as
+        // start(). Never fall back to main() after an explicit selection.
+        Id entry = EntryPoint(w, w.EntryName[0] ? w.EntryName : "start", 1);
+        if (!entry && w.EntryName[0]) return Fail(w, "named entry(void*) not found");
+        if (!entry) entry = EntryPoint(w, "main", 0);
+        if (!entry) return Fail(w, "expected start(void*) or main()");
+        w.CodeSize = 4096;
+        w.Gate = LabelId(w);
+        w.Entry = w.CodeSize;
+        // Ring 3 starts with the NPABI function entry alignment. A return
+        // from either entry point must be converted into a process exit.
+        One(w, 0x57);
+        One(w, 0xe8);
+        Relative(w, w.InitLabel);
+        One(w, 0x5f);
+        Emit(w, 0x08ec8348, 4);
+        One(w, 0xe8);
+        Relative(w, Schedule(w, entry));
+        Emit(w, 0x08c48348, 4);
+        Emit(w, 0xf06348, 3);
+        One(w, 0xbf);
+        Emit(w, static_cast<Id>(next::abi::Syscall::Exit), 4);
+        Emit(w, 0xc931d231, 4);
+        Here(w, w.Gate);
+        Emit(w, 0xf78948f88948ull, 6);
+        Emit(w, 0xca8948d68948ull, 6);
+        Emit(w, 0xc3050f, 3);
+        return FinishProgram(w);
+    }
+}
