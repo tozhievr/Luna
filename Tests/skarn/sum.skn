@@ -1,0 +1,15 @@
+fn @sum(%p: ptr, %n: i64, %m0: mem<0>) -> i64 {
+^entry:
+  %z = iconst.i64 0
+  br (icmp.sgt %n, %z), ^loop(%z, %z), ^exit(%z)
+
+^loop(%i: i64, %acc: i64):
+  %a    = gep.inbounds %p, %i, 8
+  %x    = load.i64 %m0, %a
+  %acc2 = add %acc, %x                  ; без nsw: фронтенд задаёт семантику
+  %i2   = add.nsw %i, (iconst.i64 1)
+  br (icmp.slt %i2, %n), ^loop(%i2, %acc2), ^exit(%acc2)
+
+^exit(%r: i64):
+  ret %r, %m0
+}

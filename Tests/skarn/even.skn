@@ -1,0 +1,9 @@
+fn @even(%x:i64) -> i64 {
+^entry:
+  %a = mul %x, (iconst.i64 6)
+  br (icmp.eq %a, (iconst.i64 14)), ^yes, ^no
+^yes:
+  ret (iconst.i64 1)
+^no:
+  ret (iconst.i64 0)
+}

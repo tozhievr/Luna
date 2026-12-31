@@ -1,0 +1,18 @@
+fn @pressure(%x:i64,%y:i64) -> i64 {
+^entry:
+  %a = add %x, %y
+  %b = sub %x, %y
+  %c = mul %x, %y
+  %d = xor %x, %y
+  %e = and %x, %y
+  %f = or %x, %y
+  %g = sub %y, %x
+  %h = mul %g, %g
+  %j = add %g, %h
+  %k = add %j, %a
+  %l = add %k, %b
+  %m = add %l, %c
+  %n = add %m, %d
+  %o = add %n, %e
+  ret (add %o, %f)
+}

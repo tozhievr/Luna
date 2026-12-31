@@ -1,0 +1,8 @@
+fn @independent(%x:i64, %y:i64) -> i64 {
+^entry:
+  %a = xor %x, (iconst.i64 2)
+  %b = xor %x, (iconst.i64 3)
+  %c = add %x, (iconst.i64 4)
+  %d = mul %x, (iconst.i64 5)
+  ret (xor (xor %b,%a), (or %c,%d))
+}

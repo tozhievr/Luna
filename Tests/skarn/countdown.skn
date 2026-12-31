@@ -1,0 +1,10 @@
+fn @countdown(%x:i64, %y:i64) -> i64 {
+^entry:
+  jump ^loop(%x, (iconst.i64 4))
+^loop(%sum:i64, %i:i64):
+  %value = add %sum, %y
+  %next = sub %i, (iconst.i64 1)
+  br (icmp.eq %next, (iconst.i64 0)), ^done(%value), ^loop(%value, %next)
+^done(%answer:i64):
+  ret %answer
+}

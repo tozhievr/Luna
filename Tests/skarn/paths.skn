@@ -1,0 +1,8 @@
+fn @paths(%x:i64, %y:i64) -> i64 {
+^entry:
+  br (icmp.eq (add %x,%y), (iconst.i64 17)), ^hit, ^miss
+^hit:
+  ret (sub (add %x,%y),%y)
+^miss:
+  ret (xor %x,%y)
+}

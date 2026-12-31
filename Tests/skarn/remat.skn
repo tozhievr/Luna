@@ -1,0 +1,17 @@
+fn @remat(%x:i64,%y:i64) -> i64 {
+^entry:
+  %a = iconst.i64 17
+  %b = iconst.i64 31
+  %c = iconst.i64 49
+  %d = iconst.i64 79
+  %e = iconst.i64 2147483647
+  %f = iconst.i64 2147483648
+  jump ^use()
+^use:
+  %p = xor %x, %a
+  %q = mul %p, %b
+  %r = xor %q, %c
+  %s = mul %r, %d
+  %t = xor %s, %e
+  ret (add (xor %t, %y), %f)
+}

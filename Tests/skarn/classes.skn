@@ -1,0 +1,10 @@
+fn @classes(%p:ptr, %q:ptr, %a:mem<0>, %b:mem<3>) -> i64 {
+^entry:
+  %x = load.i64 %a, %p
+  %y = load.i64 %b, %q
+  %na = store.i64 %a, %p, %y
+  %nb = store.i64 %b, %q, %x
+  jump ^done(%nb, %na)
+^done(%d:mem<3>, %c:mem<0>):
+  ret (sub (load.i64 %c, %p), (load.i64 %d, %q)), %c, %d
+}

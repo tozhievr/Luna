@@ -1,0 +1,9 @@
+fn @caller(%x:i64, %y:i64, %m:mem<0>) -> i64 {
+^entry:
+  %ok, %next = call.i1 @predicate((icmp.ult %x, %y)), %m
+  br %ok, ^left(%next), ^right(%next)
+^left(%a:mem<0>):
+  ret %x, %a
+^right(%b:mem<0>):
+  ret %y, %b
+}

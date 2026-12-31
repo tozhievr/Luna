@@ -1,0 +1,11 @@
+fn @carry(%x:i64, %y:i64) -> i64 {
+^entry:
+  %keep = xor %x, %y
+  jump ^loop(%x, (iconst.i64 4))
+^loop(%a:i64, %n:i64):
+  %b = add %a, %y
+  %m = sub %n, (iconst.i64 1)
+  br (icmp.ne %m, (iconst.i64 0)), ^loop(%b, %m), ^exit(%b)
+^exit(%answer:i64):
+  ret (xor %answer, %keep)
+}
