@@ -10,6 +10,7 @@ Luna Labs publishes Luna as a self-contained compiler. Native Luna reads C++ sou
 4. [Use cases](use-cases.md)
 5. [Benchmarks](benchmarks.md)
 6. [Self-hosting, CI and releases](selfhost.md)
+7. [Language server and VS Code](language-server.md)
 
 Russian pages: [../ru/index.md](../ru/index.md).
 

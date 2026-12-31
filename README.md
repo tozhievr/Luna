@@ -80,6 +80,7 @@ Windows and macOS packages ship a native `luna` that compiles `Sources/Driver/Wi
 | Use cases | [use cases](Documentations/en/use-cases.md) | [сценарии](Documentations/ru/use-cases.md) |
 | Benchmarks | [benchmarks](Documentations/en/benchmarks.md) | [замеры](Documentations/ru/benchmarks.md) |
 | Self-hosting and CI | [self-host](Documentations/en/selfhost.md) | [самосборка](Documentations/ru/selfhost.md) |
+| Language server and VS Code | [language server](Documentations/en/language-server.md) | [языковой сервер](Documentations/ru/language-server.md) |
 
 Deep notes on Native, SEAL, Skarn and the historical recode tree remain in [`Documentations/`](Documentations/README.md).
 
@@ -95,6 +96,8 @@ Deep notes on Native, SEAL, Skarn and the historical recode tree remain in [`Doc
 | `SDK/Linux`, `SDK/Windows`, `SDK/MacOS` | Native I/O modules |
 | `Examples` | Small programs for each Native target |
 | `Tools` | Seed build, self-host, checks, release tag |
+| `cppls`, `Host` | Luna LS language server and host analysis frontend |
+| `vscode` | VS Code extension for Luna LS |
 | `.github/workflows` | CI, self-host and GitHub Releases |
 
 ## License

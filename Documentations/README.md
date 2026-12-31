@@ -17,6 +17,7 @@ Luna Labs: [English overview](en/index.md) · [русский обзор](ru/ind
 | Собрать бэкенд на Luna и выполнить TIR | [Skarn и покрытие RFC-0001](skarn.md) |
 | Собрать и подключить Diagnostics | [Модули, форматирование и доставка](diagnostics.md) |
 | Настроить сборку, Gelly, диагностику и редактор | [Инструменты](Tools.md) |
+| Собрать языковой сервер и расширение VS Code | [Языковой сервер](ru/language-server.md) · [English](en/language-server.md) |
 | Найти известный отказ или воспроизвести прогон | [Проверки и ограничения](tests.md) |
 
 ## Первый запуск

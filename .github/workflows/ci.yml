@@ -33,6 +33,17 @@ jobs:
             build/example.exe
             build/example.macho
 
+  language-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang, CMake and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld ninja-build cmake libstdc++-16-dev || sudo apt-get install -y clang lld ninja-build cmake
+      - name: Build and test Luna LS
+        run: python3 Tools/language_server.py test
+
   windows:
     needs: linux
     runs-on: windows-latest
