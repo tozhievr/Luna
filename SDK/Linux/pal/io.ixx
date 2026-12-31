@@ -1,0 +1,97 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+*/
+
+export import pal.config;
+import Luna.IO;
+
+export namespace luna::pal
+{
+    extern "C" long luna_open(const char* path, long flags, long mode);
+    extern "C" long luna_close(long fd);
+    extern "C" long luna_rename(const char* from, const char* to);
+    extern "C" long luna_unlink(const char* path);
+
+    auto Read(long fd, void* data, u64 size) noexcept -> long
+    {
+        long n = -4;
+        while (n == -4) n = io::luna_read(fd, data, size);
+        return n;
+    }
+
+    auto Write(long fd, const void* data, u64 size) noexcept -> long
+    {
+        long n = -4;
+        while (n == -4) n = io::luna_write(fd, data, size);
+        return n;
+    }
+
+    auto console_read_stdin(void* data, u64 size) noexcept -> u64
+    {
+        long n = Read(0, data, size);
+        return n > 0 ? static_cast<u64>(n) : 0;
+    }
+
+    auto console_write_stdout(const void* data, u64 size) noexcept -> u64
+    {
+        long n = Write(1, data, size);
+        return n > 0 ? static_cast<u64>(n) : 0;
+    }
+
+    auto console_write_stderr(const void* data, u64 size) noexcept -> u64
+    {
+        long n = Write(2, data, size);
+        return n > 0 ? static_cast<u64>(n) : 0;
+    }
+
+    auto open_file(const char* path, open_flags flags, file_handle& file) noexcept -> pal_status
+    {
+        if (!path || (!flags.read && !flags.write)) return pal_status::invalid_arg;
+        long mode = flags.write ? (flags.read ? 2 : 1) : 0;
+        if (flags.create_new) mode |= 192;
+        else if (flags.create) mode |= 64;
+        if (flags.truncate) mode |= 512;
+        if (flags.append) mode |= 1024;
+        if (flags.directory) mode |= 65536;
+        long fd = luna_open(path, mode, 438);
+        if (fd == -2) return pal_status::not_found;
+        if (fd == -17) return pal_status::already_exists;
+        if (fd < 0) return pal_status::io_error;
+        file.handle = reinterpret_cast<void*>(fd + 1);
+        return pal_status::ok;
+    }
+
+    auto read_file(file_handle file, void* data, u64 size, u64& used) noexcept -> pal_status
+    {
+        long n = Read(reinterpret_cast<long>(file.handle) - 1, data, size);
+        if (n < 0) return pal_status::io_error;
+        used = static_cast<u64>(n);
+        return pal_status::ok;
+    }
+
+    auto write_file(file_handle file, const void* data, u64 size, u64& used) noexcept -> pal_status
+    {
+        long n = Write(reinterpret_cast<long>(file.handle) - 1, data, size);
+        if (n < 0) return pal_status::io_error;
+        used = static_cast<u64>(n);
+        return pal_status::ok;
+    }
+
+    auto close_file(file_handle& file) noexcept -> pal_status
+    {
+        long result = luna_close(reinterpret_cast<long>(file.handle) - 1);
+        file.handle = nullptr;
+        return result ? pal_status::io_error : pal_status::ok;
+    }
+
+    auto rename_path(const char* from, const char* to) noexcept -> pal_status
+    {
+        return luna_rename(from, to) ? pal_status::io_error : pal_status::ok;
+    }
+
+    auto remove_path(const char* path) noexcept -> pal_status
+    {
+        return luna_unlink(path) ? pal_status::io_error : pal_status::ok;
+    }
+}
