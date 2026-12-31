@@ -2,3 +2,7 @@
 __pycache__/
 *.pyc
 Library/instructions.xml
+vscode/node_modules/
+vscode/bin/
+vscode/*.vsix
+

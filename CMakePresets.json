@@ -1,0 +1,32 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "language-server",
+      "displayName": "Luna language server with Clang and libstdc++",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/language-server",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O2 -DNDEBUG",
+        "BUILD_TESTING": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "language-server",
+      "configurePreset": "language-server",
+      "jobs": 6
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "language-server",
+      "configurePreset": "language-server",
+      "execution": { "jobs": 4, "timeout": 120 },
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}
