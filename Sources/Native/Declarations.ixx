@@ -1,0 +1,3482 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+    Author Email : tozhievr@gmail.com
+*/
+
+export import Native.Constants;
+
+export namespace luna::native
+{
+
+    constexpr Id LValue = 1;
+    constexpr Id Braced = 2;
+    constexpr Id Expiring = 4;
+
+    auto Stable(Workspace& w, Id value) noexcept -> bool
+    {
+        return (w.Tree[value].Flags & (LValue | Expiring)) == LValue;
+    }
+
+    constexpr Id Immediate = 512;
+    auto Complete(Workspace& w, Id type) noexcept -> void;
+    auto Specialize(Workspace& w, Id symbol, Id supplied = 0) noexcept -> Id;
+
+    auto TemplateName(Id kind) noexcept -> bool
+    {
+        return kind == GenericAlias || kind == GenericRecord || kind == GenericValue || kind == Concept;
+    }
+
+    auto Qualified(Workspace& w) noexcept -> Id
+    {
+        Id start = w.Position;
+        bool global = Take(w, Qualify);
+        if (Kind(w) != Identifier)
+        {
+            w.Position = start;
+            return 0;
+        }
+        Id name = Name(w);
+        Id id = global ? Find(w, 1, name) : Lookup(w, w.ScopeId, name);
+        // A nested-name-specifier only considers types and namespaces.
+        // A field named like a namespace must not hide that namespace.
+        if (!global && Kind(w) == Qualify && !Region(w, id))
+        {
+            for (Id s = w.ScopeId; s; s = w.Regions[s].Parent)
+            {
+                Id candidate = Imported(w, s, name, 0);
+                if (!Region(w, candidate)) continue;
+                id = candidate;
+                break;
+            }
+        }
+        if (Kind(w) == '<' && w.Names[id].Kind == Routine)
+        {
+            Id origin = w.Routines[w.Names[id].Offset].Origin;
+            if (origin) id = origin;
+        }
+        if (Kind(w) == '<' && w.Names[id].Kind == Alias)
+        {
+            Id instance = w.Shapes[w.Names[id].TypeId].Generic;
+            Id original = w.Patterns[w.Instances[instance].PatternId].SymbolId;
+            if (instance && w.Names[original].Name == name) id = original;
+        }
+        if (Kind(w) == '<' && TemplateName(w.Names[id].Kind)) id = Specialize(w, id);
+        while (id && Take(w, Qualify))
+        {
+            bool space = w.Names[id].Kind == Namespace;
+            if (w.Names[id].Kind == Alias) Complete(w, w.Names[id].TypeId);
+            Id scope = Region(w, id);
+            if (!scope || Kind(w) != Identifier)
+            {
+                id = 0;
+                break;
+            }
+            name = Name(w);
+            id = space ? Imported(w, scope, name, 0) : Find(w, scope, name);
+            if (Kind(w) == '<' && TemplateName(w.Names[id].Kind)) id = Specialize(w, id);
+        }
+        if (!id) w.Position = start;
+        return id;
+    }
+
+    auto Qualifiers(Workspace& w) noexcept -> void
+    {
+        while (Eat(w, "const") || Eat(w, "volatile") || Eat(w, "__restrict")) {}
+    }
+
+    auto TypeName(Workspace& w) noexcept -> Id;
+
+    auto DeclvalType(Workspace& w) noexcept -> Id
+    {
+        Need(w, '<');
+        Id type = TypeName(w);
+        Need(w, '>');
+        Need(w, '(');
+        Need(w, ')');
+        return type;
+    }
+
+    auto BaseType(Workspace& w) noexcept -> Id
+    {
+        Id start = w.Position;
+        Qualifiers(w);
+        Id type = 0;
+        if (Eat(w, "decltype"))
+        {
+            if (Kind(w) != '(') return Fail(w, "invalid decltype expression");
+            Id end = w.Stream[w.Position].Link;
+            ++w.Position;
+            if (Eat(w, "static_cast") || Eat(w, "reinterpret_cast") || Eat(w, "const_cast"))
+            {
+                Need(w, '<');
+                type = BaseType(w);
+                while (Take(w, '*')) type = PointerTo(w, type);
+                Need(w, '>');
+                if (Kind(w) == '(' && w.Stream[w.Stream[w.Position].Link + 1].Kind == '-' &&
+                    w.Shapes[type].Kind == PointerType) type = Long;
+            }
+            else if (Eat(w, "auto")) type = Auto;
+            else if (Take(w, '*'))
+            {
+                Id source = Eat(w, "declval") ? DeclvalType(w) : w.Names[Qualified(w)].TypeId;
+                Id pointer = Decay(w, source);
+                if (w.Shapes[pointer].Kind == PointerType)
+                    type = ReferenceTo(w, w.Shapes[pointer].Base);
+            }
+            else if (At(w, "sizeof") || At(w, "alignof")) type = ULong;
+            else if (At(w, "nullptr")) type = PointerTo(w, VoidType);
+            else if (Eat(w, "declval"))
+            {
+                type = DeclvalType(w);
+                while (Take(w, '.'))
+                {
+                    Id object = Plain(w, type);
+                    Complete(w, object);
+                    Id member = Find(w, w.Shapes[object].Scope, Name(w));
+                    if (Kind(w) == '(') Group(w);
+                    type = w.Names[member].TypeId;
+                }
+            }
+            else type = w.Names[Qualified(w)].TypeId;
+            if (!type) return Fail(w, "unknown decltype operand");
+            w.Position = end + 1;
+        }
+        else if (Eat(w, "void")) type = VoidType;
+        else if (Eat(w, "bool")) type = Boolean;
+        else if (Eat(w, "wchar_t")) type = Int;
+        else if (Eat(w, "char8_t")) type = UChar;
+        else if (Eat(w, "char16_t")) type = UShort;
+        else if (Eat(w, "char32_t")) type = UInt;
+        else if (Eat(w, "__SIZE_TYPE__") || Eat(w, "__UINT64_TYPE__") || Eat(w, "__UINTPTR_TYPE__")) type = ULong;
+        else if (Eat(w, "__UINT32_TYPE__")) type = UInt;
+        else if (Eat(w, "__UINT16_TYPE__")) type = UShort;
+        else if (Eat(w, "__UINT8_TYPE__")) type = UChar;
+        else if (Eat(w, "__INT64_TYPE__")) type = Long;
+        else if (Eat(w, "__INT32_TYPE__")) type = Int;
+        else if (Eat(w, "__INT16_TYPE__")) type = Short;
+        else if (Eat(w, "auto")) type = Auto;
+        else if (Eat(w, "float")) type = Float;
+        else if (Eat(w, "double")) type = Double;
+        else
+        {
+            bool positive = Eat(w, "unsigned");
+            bool sign = !positive && Eat(w, "signed");
+            if (Eat(w, "char")) type = positive ? UChar : Char;
+            else if (Eat(w, "short"))
+            {
+                Eat(w, "int");
+                type = positive ? UShort : Short;
+            }
+            else if (Eat(w, "long"))
+            {
+                if (Eat(w, "double")) type = LongDouble;
+                else
+                {
+                    Eat(w, "long");
+                    Eat(w, "int");
+                    type = positive ? ULong : Long;
+                }
+            }
+            else if (Eat(w, "int") || positive || sign) type = positive ? UInt : Int;
+            else
+            {
+                Eat(w, "typename");
+                Id symbol = Qualified(w);
+                if (w.Names[symbol].Kind == Alias) type = w.Names[symbol].TypeId;
+                else if (w.Names[symbol].Kind == PackArgument && w.Expansion)
+                {
+                    const auto& binding = w.Names[symbol];
+                    const auto& instance = w.Instances[binding.Member];
+                    if (!binding.Member || w.Expansion > binding.Value)
+                        return Fail(w, "invalid type pack expansion");
+                    Id offset = w.Patterns[instance.PatternId].Count + w.Expansion - 1;
+                    type = static_cast<Id>(instance.Keys[offset]);
+                }
+            }
+        }
+        if (!type)
+        {
+            w.Position = start;
+            return 0;
+        }
+        Qualifiers(w);
+        return type;
+    }
+
+    auto Declarator(Workspace& w, Id type) noexcept -> Id
+    {
+        while (Take(w, '*'))
+        {
+            type = PointerTo(w, type);
+            Qualifiers(w);
+        }
+        if (Take(w, '&')) type = ReferenceTo(w, type);
+        else if (Take(w, Both)) type = ReferenceTo(w, type, true);
+        return type;
+    }
+
+    auto TypeName(Workspace& w) noexcept -> Id
+    {
+        Id type = BaseType(w);
+        if (!type) return 0;
+        if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*'
+            && w.Stream[w.Position + 2].Kind == ')' && w.Stream[w.Position + 3].Kind == '['
+            && w.Stream[w.Position + 4].Kind == ']')
+        {
+            w.Position += 5;
+            return PointerTo(w, ArrayOf(w, type, 0));
+        }
+        return Declarator(w, type);
+    }
+
+    auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
+
+    // A nested specialization can refer to a pack owned by a different
+    // scope. Always expand against the binding that declared the pack.
+    auto PackIn(Workspace& w, Id begin, Id end) noexcept -> Id
+    {
+        Id pack = 0;
+        for (Id at = begin; at < end; ++at)
+        {
+            if (w.Stream[at].Kind != Identifier) continue;
+            Id name = Lookup(w, w.ScopeId, w.Stream[at].Link);
+            if (w.Names[name].Kind != PackArgument) continue;
+            if (pack && w.Names[pack].Value != w.Names[name].Value)
+                return Fail(w, "mismatched pack lengths");
+            pack = name;
+        }
+        if (!pack) return Fail(w, "expansion contains no parameter pack");
+        return pack;
+    }
+
+    auto ConstUpdate(Workspace& w) noexcept -> void
+    {
+        Id op = Kind(w);
+        bool prefix = Take(w, PlusPlus) || Take(w, MinusMinus);
+        Id id = Qualified(w);
+        auto& target = w.Names[id];
+        if (target.Kind != Constant || (target.Flags & Immediate))
+        {
+            Fail(w, "constant evaluation cannot modify this object");
+            return;
+        }
+        if (!prefix)
+        {
+            op = Kind(w);
+            ++w.Position;
+        }
+        Word result = target.Value;
+        if (op == PlusPlus) ++result;
+        else if (op == MinusMinus) --result;
+        else if (op == '=') result = ConstExpr(w, 2);
+        else if (op >= Compound)
+            result = Fold(w, op - Compound, result, ConstExpr(w, 2), IsSigned(w, target.TypeId));
+        else Fail(w, "expected assignment in constant evaluation");
+        target.Value = Truncate(w, result, target.TypeId);
+    }
+
+    auto ConstLocal(Workspace& w) noexcept -> void
+    {
+        bool immediate = Eat(w, "constexpr");
+        Id type = TypeName(w);
+        if (!type)
+        {
+            ConstUpdate(w);
+            return;
+        }
+        Id key = Name(w);
+        bool braces = Take(w, '{');
+        if (!braces) Need(w, '=');
+        Word initial = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
+        if (braces) Need(w, '}');
+        Id local = Declare(w, w.ScopeId, key, Constant, type, immediate ? Immediate : 0);
+        w.Names[local].Value = Truncate(w, initial, type);
+    }
+
+    // Consume exactly one discarded statement. An if-chain may contain
+    // only compound bodies, with no semicolon before the next function.
+    auto Discard(Workspace& w) noexcept -> void
+    {
+        if (Kind(w) == '{') Group(w);
+        else if (Eat(w, "if"))
+        {
+            Eat(w, "constexpr");
+            Take(w, '!');
+            if (!Eat(w, "consteval"))
+            {
+                if (Kind(w) != '(')
+                {
+                    Fail(w, "missing condition");
+                    return;
+                }
+                Group(w);
+            }
+            Discard(w);
+            if (Eat(w, "else")) Discard(w);
+        }
+        else if (Eat(w, "while") || Eat(w, "for") || Eat(w, "switch"))
+        {
+            Group(w);
+            Discard(w);
+        }
+        else
+        {
+            while (Kind(w) && Kind(w) != ';' && Kind(w) != '}') Group(w);
+            Need(w, ';');
+        }
+    }
+
+    auto ConstBlock(Workspace& w, Word& result, Id& fuel) noexcept -> bool;
+    auto SkipValue(Workspace& w) noexcept -> void;
+
+    auto ConstRange(Workspace& w, Id end, Word& result, Id& fuel) noexcept -> bool
+    {
+        Id elementType = TypeName(w);
+        if (!elementType) return Fail(w, "expected a range variable");
+        Id key = Name(w);
+        Need(w, ':');
+        Id id = Qualified(w);
+        const auto& array = w.Names[id];
+        const auto& shape = w.Shapes[array.TypeId];
+        if (array.Kind != Global || !(array.Flags & Immediate) || shape.Kind != ArrayType)
+            return Fail(w, "constant range requires an array");
+        Need(w, ')');
+        Id start = end + 1;
+        if (Kind(w) == '{') Group(w);
+        else
+        {
+            while (Kind(w) && Kind(w) != ';') Group(w);
+            Need(w, ';');
+        }
+        Id after = w.Position;
+        Id value = Declare(w, array.Scope, 0, Global, shape.Base, Immediate);
+        w.Names[value].ModuleId = array.ModuleId;
+        Id alias = Declare(w, w.ScopeId, key, ObjectAlias, shape.Base, 0);
+        w.Names[alias].Offset = value;
+        Id position = array.Init + 1;
+        for (Id index = 0; index < shape.Count && !w.Status; ++index)
+        {
+            w.Position = position;
+            w.Names[value].Init = 0;
+            if (Kind(w) != '}')
+            {
+                w.Names[value].Init = position;
+                SkipValue(w);
+                Take(w, ',');
+                position = w.Position;
+            }
+            w.Position = start;
+            if (ConstBlock(w, result, fuel)) return true;
+        }
+        w.Position = after;
+        return false;
+    }
+
+    // The step budget is shared by all nested loops in the evaluation.
+    // Scope IDs keep block locals isolated from the next iteration.
+    auto ConstBlock(Workspace& w, Word& result, Id& fuel) noexcept -> bool
+    {
+        bool group = Take(w, '{');
+        Id outer = w.ScopeId;
+        if (group) w.ScopeId = NewScope(w, outer);
+        while (Kind(w) && Kind(w) != '}' && !w.Status)
+        {
+            if (!fuel--)
+            {
+                Limit(w, "constant expression step limit");
+                return false;
+            }
+            if (Eat(w, "return"))
+            {
+                result = ConstExpr(w, 2);
+                Need(w, ';');
+                w.ScopeId = outer;
+                return true;
+            }
+            if (Kind(w) == '(' && w.Stream[w.Stream[w.Position].Link - 1].Kind == Dots)
+            {
+                Id end = w.Stream[w.Position++].Link;
+                Id start = w.Position;
+                Id pack = PackIn(w, start, end - 2);
+                Id saved = w.Expansion;
+                for (Id i = 0; i < w.Names[pack].Value && !w.Status; ++i)
+                {
+                    if (!fuel--) return Limit(w, "constant fold step limit");
+                    w.Position = start;
+                    w.Expansion = i + 1;
+                    bool parens = Take(w, '(');
+                    ConstUpdate(w);
+                    if (parens) Need(w, ')');
+                    Need(w, ',');
+                    Need(w, Dots);
+                    Need(w, ')');
+                }
+                w.Expansion = saved;
+                w.Position = end + 1;
+                Need(w, ';');
+                if (!group) break;
+                continue;
+            }
+            if (Eat(w, "for"))
+            {
+                Id loop = w.ScopeId;
+                w.ScopeId = NewScope(w, loop);
+                Id end = w.Stream[w.Position].Link;
+                Need(w, '(');
+                Id probe = w.Position;
+                while (probe < end && w.Stream[probe].Kind != ';' &&
+                    w.Stream[probe].Kind != ':') ++probe;
+                if (probe < end && w.Stream[probe].Kind == ':')
+                {
+                    bool returned = ConstRange(w, end, result, fuel);
+                    w.ScopeId = returned ? outer : loop;
+                    if (returned) return true;
+                    if (!group) break;
+                    continue;
+                }
+                if (Kind(w) != ';') ConstLocal(w);
+                Need(w, ';');
+                Id test = w.Position;
+                Id body = end + 1;
+                if (w.Stream[body].Kind != '{')
+                {
+                    Fail(w, "constant loop needs a block");
+                    return false;
+                }
+                while (!w.Status)
+                {
+                    if (!fuel--)
+                    {
+                        Limit(w, "constant expression loop limit");
+                        return false;
+                    }
+                    w.Position = test;
+                    if (Kind(w) != ';' && !ConstExpr(w, 2)) break;
+                    Need(w, ';');
+                    Id update = w.Position;
+                    w.Position = body;
+                    if (ConstBlock(w, result, fuel))
+                    {
+                        w.ScopeId = outer;
+                        return true;
+                    }
+                    w.Position = update;
+                    if (Kind(w) != ')') ConstUpdate(w);
+                    Need(w, ')');
+                }
+                w.Position = w.Stream[body].Link + 1;
+                w.ScopeId = loop;
+            }
+            else if (Eat(w, "if"))
+            {
+                Eat(w, "constexpr");
+                Need(w, '(');
+                bool run = ConstExpr(w, 2) != 0;
+                Need(w, ')');
+                for (Id i = 0; i < 2 && !w.Status; ++i)
+                {
+                    if (run)
+                    {
+                        if (ConstBlock(w, result, fuel))
+                        {
+                            w.ScopeId = outer;
+                            return true;
+                        }
+                    }
+                    else Discard(w);
+                    if (i || !Eat(w, "else")) break;
+                    run = !run;
+                }
+            }
+            else
+            {
+                ConstLocal(w);
+                Need(w, ';');
+            }
+            if (!group) break;
+        }
+        if (group) Need(w, '}');
+        w.ScopeId = outer;
+        return false;
+    }
+
+    auto ConstCall(Workspace& w, Id id) noexcept -> Word
+    {
+        const auto& item = w.Names[id];
+        const auto& fn = w.Routines[item.Offset];
+        if (!fn.Body || !(fn.Flags & Immediate))
+            return Fail(w, "constant evaluation requires a constexpr definition");
+        if (++w.Recursion > 128) return Limit(w, "constant call depth exceeded");
+        Word args[ArgumentLimit]{};
+        Id count = 0;
+        Need(w, '(');
+        while (Kind(w) && Kind(w) != ')')
+        {
+            if (count == fn.Count) return Fail(w, "too many constant arguments");
+            Id param = w.Arguments[fn.First + count].TypeId;
+            if (w.Shapes[Plain(w, param)].Kind == ArrayType)
+            {
+                Id source = Qualified(w);
+                if (w.Names[source].Kind != Global)
+                    return Fail(w, "constant array reference requires a global");
+                args[count++] = source;
+            }
+            else args[count++] = ConstExpr(w, 2);
+            if (!Take(w, ',')) break;
+        }
+        Need(w, ')');
+        Id resume = w.Position;
+        Id file = w.File;
+        Id scope = w.ScopeId;
+        w.File = item.ModuleId;
+        w.ScopeId = NewScope(w, item.Scope);
+        for (Id i = 0; i < fn.Count && !w.Status; ++i)
+        {
+            const auto& arg = w.Arguments[fn.First + i];
+            if (i >= count)
+            {
+                if (!arg.Init) return Fail(w, "missing constant argument");
+                w.Position = arg.Init;
+                args[i] = ConstExpr(w, 2);
+            }
+            if (w.Shapes[Plain(w, arg.TypeId)].Kind == ArrayType)
+            {
+                Id alias = Declare(w, w.ScopeId, arg.Name, ObjectAlias, Plain(w, arg.TypeId), 0);
+                w.Names[alias].Offset = static_cast<Id>(args[i]);
+                continue;
+            }
+            Id param = Declare(w, w.ScopeId, arg.Name, Constant, arg.TypeId, 0);
+            w.Names[param].Value = Truncate(w, args[i], arg.TypeId);
+        }
+        w.Position = fn.Body;
+        Id fuel = 1000000;
+        Word value = 0;
+        if (!ConstBlock(w, value, fuel)) Fail(w, "constant function is missing a return");
+        w.Position = resume;
+        w.ScopeId = scope;
+        w.File = file;
+        --w.Recursion;
+        return Truncate(w, value, item.TypeId);
+    }
+
+    auto Requirements(Workspace& w) noexcept -> bool;
+
+    auto PackSize(Workspace& w) noexcept -> Id
+    {
+        ++w.Position;
+        Need(w, Dots);
+        Need(w, '(');
+        Id id = Qualified(w);
+        Need(w, ')');
+        if (w.Names[id].Kind != PackArgument) return Fail(w, "expected a parameter pack");
+        return static_cast<Id>(w.Names[id].Value);
+    }
+
+    auto Nontrivial(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& t = w.Shapes[type];
+        if (t.Kind == ArrayType) return Nontrivial(w, t.Base);
+        if (t.Kind != RecordType) return false;
+        if (t.Destructor && !(w.Routines[t.Destructor].Flags & Defaulted)) return true;
+        if (t.Base && Nontrivial(w, t.Base)) return true;
+        for (Id i = t.First; i; i = w.Names[i].Member)
+        {
+            if (Nontrivial(w, w.Names[i].TypeId)) return true;
+        }
+        return false;
+    }
+
+    auto TrivialCopy(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& item = w.Shapes[type];
+        if (item.Kind == ArrayType) return TrivialCopy(w, item.Base);
+        if (item.Kind != RecordType) return item.Kind != ReferenceType && type != VoidType;
+        Complete(w, type);
+        if (item.DispatchCount || Nontrivial(w, type)) return false;
+        if (item.Base && !TrivialCopy(w, item.Base)) return false;
+        for (Id id = item.First; id; id = w.Names[id].Member)
+        {
+            Id member = w.Names[id].TypeId;
+            if (w.Shapes[member].Kind != ReferenceType && !TrivialCopy(w, member)) return false;
+        }
+        for (Id op = 0; op < 2; ++op)
+        {
+            Id key = TokenLimit + 1 + (op ? '=' : '{');
+            for (Id id = Find(w, item.Scope, key); id; id = w.Names[id].Next)
+            {
+                const auto& f = w.Names[id];
+                if (f.Name != key || f.Scope != item.Scope || f.Kind != Routine) continue;
+                const auto& fn = w.Routines[f.Offset];
+                if (fn.Count == 1 && Plain(w, w.Arguments[fn.First].TypeId) == type
+                    && !(fn.Flags & (Deleted | Defaulted))) return false;
+            }
+        }
+        return true;
+    }
+
+    auto Instantiate(Workspace& w, Id index, const Word* keys) noexcept -> Id;
+
+    // A later constraint may refer to members that only exist when its
+    // predecessor succeeds. Never instantiate it just to find its end.
+    auto Constraints(Workspace& w) noexcept -> bool
+    {
+        bool result = false;
+        bool group = true;
+        while (!w.Status)
+        {
+            if (!result && group) group = ConstExpr(w, Precedence(Both) + 1) != 0;
+            else
+            {
+                Take(w, '!');
+                if (Eat(w, "requires"))
+                {
+                    if (Kind(w) == '(') Group(w);
+                    if (Kind(w) == '{') Group(w);
+                    else Fail(w, "missing requirement list");
+                }
+                else if (Kind(w) == '(') Group(w);
+                else
+                {
+                    Name(w);
+                    while (Take(w, Qualify)) Name(w);
+                    if (Take(w, '<'))
+                    {
+                        Id depth = 1;
+                        while (depth && Kind(w))
+                        {
+                            if (Take(w, '<')) ++depth;
+                            else if (Take(w, '>')) --depth;
+                            else if (Take(w, ShiftRight))
+                            {
+                                if (depth < 2) return Fail(w, "invalid constraint arguments");
+                                depth -= 2;
+                            }
+                            else Group(w);
+                        }
+                    }
+                }
+            }
+            if (Take(w, Both)) continue;
+            result = result || group;
+            if (!Take(w, Either)) break;
+            group = true;
+        }
+        return result;
+    }
+
+    // Constructor constraints can depend on the concrete argument, even
+    // when the constructor body is never emitted. Substitute its signature
+    // in a private scope before answering a type trait.
+    auto ConversionCandidate(Workspace& w, Id index, Id source, bool noThrow) noexcept -> bool
+    {
+        const auto& pattern = w.Patterns[index];
+        Id pos = pattern.Arguments + 1;
+        if (pos >= w.Stream[pattern.Arguments].Link) return false;
+        Word keys[GenericLimit]{};
+        source = Plain(w, source);
+        if (pattern.Count == 1 && pattern.Types[0] &&
+            w.Stream[pos + 1].Kind == '(' && w.Stream[pos + 2].Kind == '&' &&
+            w.Stream[w.Stream[pos + 1].Link + 1].Kind == '[')
+        {
+            if (w.Shapes[source].Kind != ArrayType) return false;
+            keys[0] = w.Shapes[source].Count;
+        }
+        else if (w.Stream[pos + 1].Kind == '<')
+        {
+            Id instance = w.Shapes[source].Generic;
+            if (!instance || w.Names[w.Shapes[source].Declaration].Name != w.Stream[pos].Link)
+                return false;
+            pos += 2;
+            Id i = 0;
+            while (i < pattern.Count && w.Stream[pos].Kind == Identifier)
+            {
+                for (Id j = 0; j < pattern.Count; ++j)
+                    if (w.Stream[pos].Link == pattern.Names[j])
+                        keys[j] = w.Instances[instance].Keys[i];
+                ++i;
+                if (w.Stream[++pos].Kind != ',') break;
+                ++pos;
+            }
+        }
+        else if (pattern.Count == 1 && pattern.Names[0] == w.Stream[pos].Link)
+        {
+            if (pattern.Pack)
+            {
+                keys[0] = 1;
+                keys[1] = source;
+            }
+            else keys[0] = source;
+        }
+        else return false;
+        for (Id i = 0; i < pattern.Count; ++i)
+            if (!keys[i]) return false;
+        Id result = Instantiate(w, index, keys);
+        if (!result) return false;
+        const auto& fn = w.Routines[w.Names[result].Offset];
+        return fn.Count == 1 && (fn.Flags & Constructor) &&
+            !(fn.Flags & Deleted) && (!noThrow || (fn.Flags & NoThrow)) &&
+            Decay(w, w.Arguments[fn.First].TypeId) == Decay(w, source);
+    }
+
+    // Query constructor viability from the declarations alone. In particular
+    // a deleted default constructor must never satisfy a requires clause.
+    auto Constructible(Workspace& w, Id type, Id* args, Id count, bool trivial,
+        bool noThrow, bool templates = true) noexcept -> bool
+    {
+        if (!type || type == VoidType || type == Auto) return false;
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind == ReferenceType)
+            return count == 1 && Plain(w, args[0]) == shape.Base;
+        if (shape.Kind == ArrayType)
+            return !count && Constructible(w, shape.Base, args, 0, trivial, noThrow);
+        if (shape.Kind != RecordType)
+        {
+            if (!count) return true;
+            if (count != 1 || !args[0]) return false;
+            Id value = Decay(w, args[0]);
+            if (value == type) return true;
+            if (shape.Kind == PointerType)
+            {
+                if (w.Shapes[value].Kind != PointerType) return false;
+                Id base = w.Shapes[value].Base;
+                if (shape.Base == VoidType || base == VoidType) return true;
+                if (w.Shapes[base].Kind == ArrayType && w.Shapes[shape.Base].Kind == ArrayType)
+                    return w.Shapes[base].Base == w.Shapes[shape.Base].Base &&
+                        w.Shapes[base].Count == w.Shapes[shape.Base].Count;
+                while (w.Shapes[base].Kind == RecordType)
+                {
+                    if (shape.Base == base) return true;
+                    base = w.Shapes[base].Base;
+                }
+                return false;
+            }
+            if (w.Shapes[value].Kind == RecordType) return w.Shapes[value].Conversion == type;
+            return value != VoidType && (type == Boolean || w.Shapes[value].Kind != PointerType);
+        }
+        Complete(w, type);
+        if (!shape.Size) return false;
+        bool copy = count == 1 && Plain(w, args[0]) == type;
+        Id key = TokenLimit + 1 + '{';
+        bool declared = false;
+        for (Id id = Find(w, shape.Scope, key); id; id = w.Names[id].Next)
+        {
+            const auto& name = w.Names[id];
+            if (name.Name != key || name.Scope != shape.Scope || name.Kind != Routine) continue;
+            const auto& fn = w.Routines[name.Offset];
+            if (fn.Count < count) continue;
+            Id i = 0;
+            for (; i < count; ++i)
+            {
+                Id formal = Decay(w, w.Arguments[fn.First + i].TypeId);
+                if (formal != Decay(w, args[i])) break;
+            }
+            if (i < count || (i < fn.Count && !w.Arguments[fn.First + i].Init)) continue;
+            declared = true;
+            if (fn.Flags & Deleted) continue;
+            if (trivial && !(fn.Flags & Defaulted)) continue;
+            if (noThrow && !(fn.Flags & (NoThrow | Defaulted))) continue;
+            return true;
+        }
+        if (declared) return false;
+        if (copy) return !trivial || TrivialCopy(w, type);
+        if (templates && count == 1 && !trivial)
+        {
+            for (Id id = Find(w, shape.Scope, key); id && !w.Status; id = w.Names[id].Next)
+            {
+                const auto& name = w.Names[id];
+                if (name.Name == key && name.Scope == shape.Scope && name.Kind == GenericFunction
+                    && ConversionCandidate(w, name.Offset, args[0], noThrow)) return true;
+            }
+        }
+        if (count || shape.Constructor) return false;
+        for (Id id = shape.First; id; id = w.Names[id].Member)
+        {
+            if (w.Names[id].Init)
+            {
+                if (trivial) return false;
+            }
+            else if (!Constructible(w, w.Names[id].TypeId, args, 0, trivial, noThrow))
+                return false;
+        }
+        return true;
+    }
+
+    auto StringLength(Workspace& w) noexcept -> Id
+    {
+        Id length = 1;
+        while (Take(w, String))
+        {
+            const auto& token = w.Stream[w.Position - 1];
+            Id index = token.Begin + 1;
+            Id end = token.Begin + token.Length - 1;
+            while (index < end && !w.Status)
+            {
+                if (token.Link) ++index;
+                else Escape(w, index, end);
+                ++length;
+            }
+        }
+        return length;
+    }
+
+
+    // Walk an aggregate initializer by its declared shape. The initializer
+    // belongs to its own module, while index expressions belong to the user.
+    auto ConstMember(Workspace& w, Id symbol) noexcept -> Word
+    {
+        const auto& item = w.Names[symbol];
+        Id pos = item.Init;
+        Id type = item.TypeId;
+        while (!w.Status && (Kind(w) == '[' || Kind(w) == '.'))
+        {
+            const auto& shape = w.Shapes[type];
+            Word index = 0;
+            if (Take(w, '['))
+            {
+                index = ConstExpr(w, 2);
+                Need(w, ']');
+                if (shape.Kind != ArrayType || index >= shape.Count)
+                    return Fail(w, "constant array index out of bounds");
+                type = shape.Base;
+            }
+            else
+            {
+                Need(w, '.');
+                Id target = Find(w, shape.Scope, Name(w));
+                Id id = shape.First;
+                while (id && id != target)
+                {
+                    ++index;
+                    id = w.Names[id].Member;
+                }
+                if (!id) return Fail(w, "unknown constant member");
+                type = w.Names[id].TypeId;
+            }
+            if (!pos) continue;
+            Id resume = w.Position;
+            w.Position = pos;
+            Need(w, '{');
+            while (index && Kind(w) && Kind(w) != '}' && !w.Status)
+            {
+                SkipValue(w);
+                --index;
+                if (!Take(w, ',')) break;
+            }
+            pos = Kind(w) == '}' ? 0 : w.Position;
+            w.Position = resume;
+        }
+        if (!pos) return 0;
+        if (type == item.TypeId) return Fail(w, "expected a scalar constant");
+        Id resume = w.Position;
+        Id file = w.File;
+        Id scope = w.ScopeId;
+        w.File = item.ModuleId;
+        w.ScopeId = item.Scope;
+        w.Position = pos;
+        bool braces = Take(w, '{');
+        Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
+        if (braces) Need(w, '}');
+        w.File = file;
+        w.ScopeId = scope;
+        w.Position = resume;
+        return Truncate(w, value, type);
+    }
+
+    // Static layout queries read the completed type, never host ABI metadata.
+    // The member-list form rejects non-public records, bases and unions.
+    auto LayoutQuery(Workspace& w) noexcept -> Word
+    {
+        bool fields = At(w, "__luna_fields") || At(w, "__luna_field");
+        bool count = At(w, "__luna_fields") || At(w, "__luna_enumerators");
+        ++w.Position;
+        Need(w, '(');
+        Id type = TypeName(w);
+        if (w.Shapes[type].Kind != (fields ? RecordType : EnumType))
+            return Fail(w, "layout query requires a record or enumeration");
+        Complete(w, type);
+        const auto& t = w.Shapes[type];
+        if (fields && (t.Base || t.Constructor || t.DispatchCount || (t.Flags & (UnionType | NonPublic))))
+            return Fail(w, "layout query requires a public aggregate");
+        Id item = t.First;
+        if (count)
+        {
+            Id size = 0;
+            for (; item; item = w.Names[item].Member) ++size;
+            Need(w, ')');
+            return size;
+        }
+        Need(w, ',');
+        Word index = ConstExpr(w, 2);
+        for (; item && index; --index) item = w.Names[item].Member;
+        Need(w, ',');
+        Id name = Name(w);
+        Need(w, ',');
+        Id expected = 0;
+        if (fields)
+        {
+            expected = TypeName(w);
+            Need(w, ',');
+        }
+        Word value = ConstExpr(w, 2);
+        Need(w, ')');
+        const auto& member = w.Names[item];
+        if (!item || member.Name != name) return 0;
+        if (!fields) return member.Value == value;
+        return member.TypeId == expected && member.Offset == value;
+    }
+
+    auto ConstAtom(Workspace& w, Id* resultType = nullptr) noexcept -> Word
+    {
+        if (resultType) *resultType = Int;
+        Id kind = Kind(w);
+        Id type = 0;
+        if (kind == '[' && w.Stream[w.Position + 1].Kind == ']')
+        {
+            w.Position += 2;
+            if (Take(w, '(')) Need(w, ')');
+            Eat(w, "constexpr");
+            Eat(w, "noexcept");
+            if (Take(w, Arrow)) TypeName(w);
+            if (Kind(w) != '{') return Fail(w, "missing constant lambda body");
+            Id end = w.Stream[w.Position].Link;
+            Word value = 0;
+            Id fuel = 100000;
+            if (!ConstBlock(w, value, fuel)) return Fail(w, "constant lambda must return a value");
+            w.Position = end + 1;
+            Need(w, '(');
+            Need(w, ')');
+            return value;
+        }
+        if (kind == Literal || kind == Character)
+        {
+            Word bits = Number(w, type);
+            if (resultType) *resultType = type;
+            return bits;
+        }
+        if (Eat(w, "true")) return 1;
+        if (Eat(w, "requires")) return Requirements(w);
+        if (Eat(w, "__STDCPP_DEFAULT_NEW_ALIGNMENT__")) return 16;
+        if (At(w, "__luna_field") || At(w, "__luna_fields") ||
+            At(w, "__luna_enumerator") || At(w, "__luna_enumerators")) return LayoutQuery(w);
+        if (Eat(w, "__is_same") || Eat(w, "__is_same_as"))
+        {
+            Need(w, '(');
+            Id first = TypeName(w);
+            Need(w, ',');
+            Id second = TypeName(w);
+            Need(w, ')');
+            if (!first || !second) return Fail(w, "expected two types");
+            return first == second;
+        }
+        if (Eat(w, "__atomic_always_lock_free"))
+        {
+            Need(w, '(');
+            Word bytes = ConstExpr(w, 2);
+            Need(w, ',');
+            if (!Eat(w, "nullptr") && ConstExpr(w, 2)) return Fail(w, "expected null alignment argument");
+            Need(w, ')');
+            return bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8;
+        }
+        if (Eat(w, "__builtin_is_constant_evaluated"))
+        {
+            Need(w, '(');
+            Need(w, ')');
+            return 1;
+        }
+        if (At(w, "__is_assignable") || At(w, "__is_nothrow_assignable") ||
+            At(w, "__is_trivially_assignable"))
+        {
+            bool noThrow = At(w, "__is_nothrow_assignable");
+            bool trivial = At(w, "__is_trivially_assignable");
+            ++w.Position;
+            Need(w, '(');
+            Id left = TypeName(w);
+            Need(w, ',');
+            Id right = Plain(w, TypeName(w));
+            Need(w, ')');
+            if (w.Shapes[left].Kind != ReferenceType) return false;
+            Id object = w.Shapes[left].Base;
+            const auto& value = w.Shapes[object];
+            if (value.Kind != RecordType)
+                return Constructible(w, object, &right, 1, trivial, noThrow);
+            Complete(w, object);
+            Id key = TokenLimit + 1 + '=';
+            bool matched = false;
+            for (Id id = Find(w, value.Scope, key); id; id = w.Names[id].Next)
+            {
+                const auto& decl = w.Names[id];
+                if (decl.Name != key || decl.Kind != Routine || decl.Scope != value.Scope) continue;
+                const auto& fn = w.Routines[decl.Offset];
+                if (fn.Count != 1 || Plain(w, w.Arguments[fn.First].TypeId) != right) continue;
+                matched = true;
+                if (fn.Flags & Deleted) continue;
+                if (trivial && !(fn.Flags & Defaulted)) continue;
+                if (noThrow && !(fn.Flags & (Defaulted | NoThrow))) continue;
+                return true;
+            }
+            return !matched && object == right && (!trivial || TrivialCopy(w, object));
+        }
+        if (At(w, "__is_enum") || At(w, "__is_union") || At(w, "__is_class") ||
+            At(w, "__is_function") || At(w, "__is_empty") || At(w, "__is_polymorphic") ||
+            At(w, "__is_aggregate") || At(w, "__is_base_of") || At(w, "__is_member_pointer") ||
+            At(w, "__is_destructible") || At(w, "__is_nothrow_destructible"))
+        {
+            Id property = w.Position++;
+            Need(w, '(');
+            type = TypeName(w);
+            if (!type) return Fail(w, "expected type trait operand");
+            const auto& trait = w.Shapes[type];
+            if (Is(w, property, "__is_base_of"))
+            {
+                Need(w, ',');
+                Id child = TypeName(w);
+                Need(w, ')');
+                while (w.Shapes[child].Kind == RecordType)
+                {
+                    if (child == type) return 1;
+                    child = w.Shapes[child].Base;
+                }
+                return 0;
+            }
+            Need(w, ')');
+            if (Is(w, property, "__is_enum")) return trait.Kind == EnumType;
+            if (Is(w, property, "__is_class"))
+                return trait.Kind == RecordType && !(trait.Flags & UnionType);
+            if (Is(w, property, "__is_union"))
+                return trait.Kind == RecordType && (trait.Flags & UnionType);
+            if (Is(w, property, "__is_function")) return trait.Kind == FunctionType;
+            if (Is(w, property, "__is_member_pointer")) return trait.Kind == MemberPointerType;
+            Complete(w, type);
+            if (Is(w, property, "__is_empty"))
+                return trait.Kind == RecordType && !trait.First && !trait.Base && !trait.DispatchCount;
+            if (Is(w, property, "__is_polymorphic")) return trait.DispatchCount != 0;
+            if (Is(w, property, "__is_aggregate"))
+                return trait.Kind == ArrayType || (trait.Kind == RecordType &&
+                    !trait.Constructor && !trait.DispatchCount);
+            Id flags = w.Routines[trait.Destructor].Flags;
+            return type != VoidType && !(flags & Deleted) &&
+                (!trait.Destructor || Is(w, property, "__is_destructible") ||
+                (flags & (Defaulted | NoThrow)));
+        }
+        if (At(w, "__is_constructible") || At(w, "__is_nothrow_constructible")
+            || At(w, "__is_trivially_constructible") || At(w, "__is_convertible_to"))
+        {
+            bool trivial = At(w, "__is_trivially_constructible");
+            bool noThrow = At(w, "__is_nothrow_constructible");
+            bool convert = At(w, "__is_convertible_to");
+            ++w.Position;
+            Need(w, '(');
+            type = TypeName(w);
+            Id inputs[GenericLimit]{};
+            Id count = 0;
+            while (Take(w, ','))
+            {
+                if (count >= GenericLimit) return Limit(w, "too many trait operands");
+                Id start = w.Position;
+                Id id = Qualified(w);
+                if (w.Names[id].Kind == PackArgument && Take(w, Dots))
+                {
+                    const auto& active = w.Instances[w.ActiveInstance];
+                    Id offset = w.Patterns[active.PatternId].Count;
+                    for (Id i = 0; i < w.Names[id].Value; ++i)
+                    {
+                        if (count >= GenericLimit) return Limit(w, "trait pack too large");
+                        inputs[count++] = static_cast<Id>(active.Keys[offset + i]);
+                    }
+                }
+                else
+                {
+                    w.Position = start;
+                    inputs[count] = TypeName(w);
+                    if (!inputs[count++]) Fail(w, "expected trait operand");
+                }
+            }
+            Need(w, ')');
+            if (convert)
+            {
+                if (count != 1) return Fail(w, "expected conversion source and destination");
+                Id to = inputs[0];
+                inputs[0] = type;
+                type = to;
+            }
+            return Constructible(w, type, inputs, count, trivial, noThrow);
+        }
+        if (Eat(w, "__is_trivially_copyable"))
+        {
+            Need(w, '(');
+            type = TypeName(w);
+            Need(w, ')');
+            return TrivialCopy(w, type);
+        }
+        if (Eat(w, "__is_trivially_destructible"))
+        {
+            Need(w, '(');
+            type = TypeName(w);
+            Need(w, ')');
+            return !Nontrivial(w, type);
+        }
+        if (Eat(w, "false") || Eat(w, "nullptr")) return 0;
+        if (Eat(w, "__BYTE_ORDER__") || Eat(w, "__ORDER_LITTLE_ENDIAN__")) return 1234;
+        if (Eat(w, "__ORDER_BIG_ENDIAN__")) return 4321;
+        if (Take(w, '-') || Take(w, '+') || Take(w, '~'))
+        {
+            Word value = ConstAtom(w, &type);
+            if (type < Int) type = Int;
+            if (resultType) *resultType = type;
+            if (Floating(type))
+            {
+                if (kind == '~') return Fail(w, "bitwise complement of floating constant");
+                if (kind == '-') value ^= 1ull << (type == Float ? 31 : 63);
+                return value;
+            }
+            if (kind == '-') value = 0ull - value;
+            if (kind == '~') value = ~value;
+            return Truncate(w, value, type);
+        }
+        if (Take(w, '!'))
+        {
+            Id source = Int;
+            Word operand = ConstAtom(w, &source);
+            if (resultType) *resultType = Boolean;
+            return !ConstantCast(w, operand, source, Boolean);
+        }
+        if (Take(w, '('))
+        {
+            Word value = ConstExpr(w, 2, false, resultType);
+            Need(w, ')');
+            return value;
+        }
+        if (At(w, "sizeof") && w.Stream[w.Position + 1].Kind == Dots) return PackSize(w);
+        if (At(w, "sizeof") || At(w, "alignof"))
+        {
+            if (resultType) *resultType = ULong;
+            bool size = At(w, "sizeof");
+            ++w.Position;
+            bool parens = Take(w, '(');
+            if (Kind(w) == String)
+            {
+                Id length = StringLength(w);
+                if (parens) Need(w, ')');
+                return size ? length : 1;
+            }
+            Id dereferences = 0;
+            while (Take(w, '*')) ++dereferences;
+            type = TypeName(w);
+            if (!type) type = w.Names[Qualified(w)].TypeId;
+            while (dereferences && !w.Status)
+            {
+                type = Decay(w, type);
+                if (w.Shapes[type].Kind != PointerType)
+                    return Fail(w, "expected a pointer in constant size");
+                type = w.Shapes[type].Base;
+                --dereferences;
+            }
+            while (Kind(w) == '[' || Kind(w) == '.' || Kind(w) == Arrow)
+            {
+                type = Plain(w, type);
+                if (Take(w, '['))
+                {
+                    ConstExpr(w, 2);
+                    Need(w, ']');
+                    type = w.Shapes[type].Base;
+                }
+                else
+                {
+                    if (Take(w, Arrow)) type = w.Shapes[type].Base;
+                    else Need(w, '.');
+                    Id member = Find(w, w.Shapes[type].Scope, Name(w));
+                    type = w.Names[member].TypeId;
+                }
+            }
+            if (parens) Need(w, ')');
+            if (!type) return Fail(w, "unknown type in constant size");
+            Complete(w, Plain(w, type));
+            if (size) return w.Shapes[Plain(w, type)].Size;
+            return w.Shapes[Plain(w, type)].Align;
+        }
+        if (Eat(w, "__builtin_offsetof"))
+        {
+            Need(w, '(');
+            type = TypeName(w);
+            Need(w, ',');
+            Id field = Find(w, w.Shapes[type].Scope, Name(w));
+            Need(w, ')');
+            if (w.Names[field].Kind != Field) return Fail(w, "expected field in offsetof");
+            return w.Names[field].Offset;
+        }
+        if (Eat(w, "static_cast"))
+        {
+            Need(w, '<');
+            type = TypeName(w);
+            Need(w, '>');
+            if (resultType) *resultType = type;
+            Id source = Int;
+            Word operand = ConstAtom(w, &source);
+            return ConstantCast(w, operand, source, type);
+        }
+        Id id = Qualified(w);
+        if (!id && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '(')
+        {
+            Id start = w.Position;
+            Id name = Name(w);
+            ++w.Position;
+            Id first = Qualified(w);
+            Id associated = Plain(w, w.Names[first].TypeId);
+            Id scope = w.Regions[w.Shapes[associated].Scope].Parent;
+            Id fn = Find(w, scope, name);
+            if (w.Names[fn].Kind == Routine) id = fn;
+            w.Position = id ? start + 1 : start;
+        }
+        if (resultType && w.Names[id].TypeId) *resultType = w.Names[id].TypeId;
+        if (w.Names[id].Kind == Constant) return w.Names[id].Value;
+        if (w.Names[id].Kind == PackArgument && w.Expansion)
+        {
+            const auto& binding = w.Names[id];
+            const auto& instance = w.Instances[binding.Member];
+            if (!binding.Member || w.Expansion > binding.Value)
+                return Fail(w, "invalid constant pack expansion");
+            return instance.Keys[w.Patterns[instance.PatternId].Count + w.Expansion - 1];
+        }
+        if (w.Names[id].Kind == Global && (w.Names[id].Flags & Immediate))
+            return ConstMember(w, id);
+        if (w.Names[id].Kind == GenericFunction && Kind(w) == '<') id = Specialize(w, id);
+        if (w.Names[id].Kind == GenericFunction && Kind(w) == '(')
+        {
+            Id saved = w.Position++;
+            Id arg = Qualified(w);
+            w.Position = saved;
+            const auto& shape = w.Shapes[w.Names[arg].TypeId];
+            const auto& pattern = w.Patterns[w.Names[id].Offset];
+            if (shape.Kind == ArrayType && pattern.Count == 1 && pattern.Types[0])
+            {
+                Word keys[GenericLimit]{};
+                keys[0] = shape.Count;
+                id = Instantiate(w, w.Names[id].Offset, keys);
+            }
+        }
+        if (w.Names[id].Kind == Routine && Kind(w) == '(') return ConstCall(w, id);
+        if (w.Names[id].Kind == Alias && Take(w, '{'))
+        {
+            Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
+            Need(w, '}');
+            return Truncate(w, value, w.Names[id].TypeId);
+        }
+        if (w.Names[id].Kind == Alias && Kind(w) == '(')
+            return Truncate(w, ConstAtom(w), w.Names[id].TypeId);
+        if (!id && Kind(w) == Identifier)
+        {
+            type = BaseType(w);
+            if (resultType && type) *resultType = type;
+            if (type && Kind(w) == '(') return Truncate(w, ConstAtom(w), type);
+            if (type && Take(w, '{'))
+            {
+                Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
+                Need(w, '}');
+                return Truncate(w, value, type);
+            }
+        }
+        return Fail(w, "expected constant expression");
+    }
+
+    // Keep the promoted type alongside the bits. In particular a negative
+    // signed operand must not turn into an unsigned maximum when evaluating
+    // concepts, array bounds or a compile-time branch.
+    auto ConstExpr(Workspace& w, Id minimum, bool angle, Id* resultType) noexcept -> Word
+    {
+        Id left = Int;
+        Word value = ConstAtom(w, &left);
+        while (!w.Status)
+        {
+            Id op = Kind(w);
+            if (angle && (op == '>' || op == ShiftRight)) break;
+            Id prec = Precedence(op);
+            if (prec < minimum) break;
+            ++w.Position;
+            if (op == '?')
+            {
+                Id a = 0;
+                Id b = 0;
+                auto yes = ConstExpr(w, 2, false, &a);
+                Need(w, ':');
+                auto no = ConstExpr(w, 2, angle, &b);
+                Id result = a == b ? a : Common(w, a, b);
+                if (resultType) *resultType = result;
+                if (Floating(left)) value = ConstantCast(w, value, left, Boolean);
+                if (!Floating(result)) return value ? yes : no;
+                return value ? ConstantCast(w, yes, a, result) : ConstantCast(w, no, b, result);
+            }
+            Id type = Int;
+            Word right = ConstExpr(w, prec + 1, angle, &type);
+            Id common = Common(w, left, type);
+            if (op == ShiftLeft || op == ShiftRight) common = Common(w, left, Int);
+            if (Floating(common))
+            {
+                if (op == Both || op == Either)
+                {
+                    value = Fold(w, op, ConstantCast(w, value, left, Boolean),
+                                 ConstantCast(w, right, type, Boolean), false);
+                    left = Boolean;
+                }
+                else
+                {
+                    value = FoldReal(w, op, ConstantCast(w, value, left, common),
+                                     ConstantCast(w, right, type, common), common);
+                    left = prec == 8 || prec == 9 ? Boolean : common;
+                }
+                continue;
+            }
+            if (op != Both && op != Either)
+            {
+                value = Truncate(w, value, common);
+                if (op != ShiftLeft && op != ShiftRight) right = Truncate(w, right, common);
+            }
+            value = Fold(w, op, value, right, IsSigned(w, common));
+            left = prec == 8 || prec == 9 || op == Both || op == Either ? Boolean : common;
+            value = Truncate(w, value, left);
+        }
+        if (resultType) *resultType = left;
+        return value;
+    }
+
+    auto Dimensions(Workspace& w, Id type) noexcept -> Id
+    {
+        if (!Take(w, '[')) return type;
+        Complete(w, type);
+        Word count = 0;
+        if (Kind(w) != ']') count = ConstExpr(w, 2);
+        if (!Need(w, ']') || count > 0x7fffffffull) return Fail(w, "invalid array dimension");
+        return ArrayOf(w, Dimensions(w, type), static_cast<Id>(count));
+    }
+
+
+    constexpr Id OperatorBase = TokenLimit + 1;
+    constexpr Id ConversionBase = OperatorBase + 4096;
+
+    auto Decorators(Workspace& w, Id& flags, Id& alignment) noexcept -> void
+    {
+        while (!w.Status)
+        {
+            if (Eat(w, "export")) flags |= Exported;
+            else if (Eat(w, "virtual")) flags |= Virtual;
+            else if (Eat(w, "explicit"))
+            {
+                if (Kind(w) == '(') Group(w);
+            }
+            else if (Eat(w, "mutable")) continue;
+            else if (Eat(w, "inline")) flags |= Inline;
+            else if (Eat(w, "constexpr") || Eat(w, "consteval")) flags |= Immediate;
+            else if (Eat(w, "constinit")) flags |= ConstInit;
+            else if (Eat(w, "static")) flags |= Static;
+            else if (Eat(w, "extern"))
+            {
+                flags |= External;
+                Take(w, String);
+            }
+            else if (Eat(w, "alignas"))
+            {
+                Need(w, '(');
+                Id type = TypeName(w);
+                alignment = type ? w.Shapes[type].Align : static_cast<Id>(ConstExpr(w, 2));
+                if (!alignment || (alignment & (alignment - 1))) Fail(w, "invalid alignment");
+                Need(w, ')');
+            }
+            else if (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[')
+            {
+                Id last = w.Stream[w.Position].Link;
+                for (Id i = w.Position + 2; i < last; ++i)
+                {
+                    if (Is(w, i, "luna_msabi")) flags |= MsAbi;
+                    if (Is(w, i, "nextos_ray_export")) flags |= RayExport;
+                    if (Is(w, i, "packed")) alignment = 1;
+                }
+                Group(w);
+            }
+            else break;
+        }
+    }
+
+    auto SkipValue(Workspace& w) noexcept -> void
+    {
+        while (Kind(w) && Kind(w) != ';' && Kind(w) != ',' && Kind(w) != ')' && Kind(w) != '}')
+            Group(w);
+    }
+
+    auto Member(Workspace& w, Id owner, Id symbol, Id alignment) noexcept -> void
+    {
+        auto& record = w.Shapes[owner];
+        auto& item = w.Names[symbol];
+        const auto& type = w.Shapes[item.TypeId];
+        Complete(w, item.TypeId);
+        if (!type.Size) Fail(w, "incomplete member type");
+        if (record.Flags & Packed) alignment = 1;
+        else if (alignment < type.Align) alignment = type.Align;
+        if (record.Align < alignment) record.Align = alignment;
+        if (record.Flags & UnionType)
+        {
+            item.Offset = 0;
+            if (type.Size > record.Size) record.Size = type.Size;
+        }
+        else
+        {
+            item.Offset = Align(record.Size, alignment);
+            if (item.Offset > 0x7fffffffu - type.Size) Fail(w, "record size overflow");
+            record.Size = item.Offset + type.Size;
+        }
+        item.Previous = record.Last;
+        if (record.Last) w.Names[record.Last].Member = symbol;
+        else record.First = symbol;
+        record.Last = symbol;
+    }
+
+    auto Enumeration(Workspace& w, Id flags) noexcept -> void
+    {
+        bool scoped = Eat(w, "class") || Eat(w, "struct");
+        Id name = Kind(w) == Identifier ? Name(w) : 0;
+        Id base = Take(w, ':') ? TypeName(w) : Int;
+        if (!base)
+        {
+            Fail(w, "invalid enum base");
+            return;
+        }
+        Id type = NewType(w, EnumType, w.Shapes[base].Size, w.Shapes[base].Align);
+        w.Shapes[type].Base = base;
+        if (name) Declare(w, w.ScopeId, name, Alias, type, flags);
+        Id parent = w.ScopeId;
+        w.ScopeId = NewScope(w, parent);
+        w.Shapes[type].Scope = w.ScopeId;
+        w.Regions[w.ScopeId].Record = type;
+        Need(w, '{');
+        Word value = 0;
+        while (Kind(w) && Kind(w) != '}')
+        {
+            Id key = Name(w);
+            if (Take(w, '=')) value = ConstExpr(w, 2);
+            Id id = Declare(w, w.ScopeId, key, Constant, type, flags);
+            w.Names[id].Value = Truncate(w, value, base);
+            if (w.Shapes[type].Last) w.Names[w.Shapes[type].Last].Member = id;
+            else w.Shapes[type].First = id;
+            w.Shapes[type].Last = id;
+            if (!scoped)
+            {
+                Id alias = Declare(w, parent, key, Constant, type, flags);
+                w.Names[alias].Value = w.Names[id].Value;
+            }
+            ++value;
+            if (!Take(w, ',')) break;
+        }
+        w.ScopeId = parent;
+        Need(w, '}');
+        if (Kind(w) == Identifier)
+        {
+            Id owner = w.Regions[parent].Record;
+            Id id = Declare(w, parent, Name(w), owner ? Field : Global, type, flags);
+            if (owner) Member(w, owner, id, 0);
+            if (Take(w, '=') || Kind(w) == '{')
+            {
+                w.Names[id].Init = w.Position;
+                SkipValue(w);
+            }
+        }
+        Need(w, ';');
+    }
+
+    auto Callback(Workspace& w, Id result, Id& name) noexcept -> Id;
+
+    auto Parameters(Workspace& w, Function& fn) noexcept -> void
+    {
+        // Resolving a parameter type can instantiate a class and append
+        // its methods. Publish this signature only after all nested ones.
+        Parameter parsed[ArgumentLimit]{};
+        Need(w, '(');
+        if (Eat(w, "this"))
+        {
+            Id object = TypeName(w);
+            if (!fn.Owner || w.Shapes[object].Kind != ReferenceType ||
+                w.Shapes[object].Base != fn.Owner)
+            {
+                Fail(w, "explicit object parameter must reference the method owner");
+                return;
+            }
+            if (Kind(w) == Identifier) fn.ObjectName = Name(w);
+            if (Kind(w) != ')') Need(w, ',');
+        }
+        if (At(w, "void") && w.Stream[w.Position + 1].Kind == ')') ++w.Position;
+        while (Kind(w) && Kind(w) != ')')
+        {
+            if (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[')
+            {
+                Id flags = 0;
+                Id alignment = 0;
+                Decorators(w, flags, alignment);
+            }
+            if (w.Parameters + 1 >= ParameterLimit || fn.Count + 2 >= ArgumentLimit)
+            {
+                Limit(w, "parameter storage exhausted");
+                return;
+            }
+            if (w.ActiveInstance)
+            {
+                const auto& inst = w.Instances[w.ActiveInstance];
+                const auto& pat = w.Patterns[inst.PatternId];
+                if (pat.Pack && w.Stream[w.Position].Link == pat.Names[pat.Pack - 1])
+                {
+                    ++w.Position;
+                    Qualifiers(w);
+                    bool moving = Take(w, Both);
+                    bool ref = moving || Take(w, '&');
+                    Need(w, Dots);
+                    fn.PackName = Name(w);
+                    fn.PackCount = static_cast<Id>(inst.Keys[pat.Pack - 1]);
+                    fn.PackStart = fn.Count;
+                    if (fn.PackCount + fn.Count + 2 >= ArgumentLimit)
+                    {
+                        Limit(w, "expanded signature too large");
+                        return;
+                    }
+                    for (Id i = 0; i < fn.PackCount; ++i)
+                    {
+                        Id type = static_cast<Id>(inst.Keys[pat.Count + i]);
+                        parsed[fn.Count++].TypeId = ref ? ReferenceTo(w, type, moving) : Decay(w, type);
+                    }
+                    break;
+                }
+            }
+            auto& parameter = parsed[fn.Count];
+            ++fn.Count;
+            Id argument = TypeName(w);
+            if (!argument) Fail(w, "unknown parameter type");
+            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
+                argument = Callback(w, argument, parameter.Name);
+            else if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '&')
+            {
+                w.Position += 2;
+                if (Kind(w) == Identifier) parameter.Name = Name(w);
+                Need(w, ')');
+                argument = ReferenceTo(w, Dimensions(w, argument));
+            }
+            else
+            {
+                if (Kind(w) == Identifier) parameter.Name = Name(w);
+                if (Kind(w) == '[') argument = Dimensions(w, argument);
+            }
+            // An alias or template substitution can name an array without
+            // any brackets at the point of use. Adjust exactly one extent
+            // before publishing the signature. A reference keeps its bound.
+            if (w.Shapes[argument].Kind == ArrayType)
+                argument = Decay(w, argument);
+            parameter.TypeId = argument;
+            if (Take(w, '='))
+            {
+                parameter.Init = w.Position;
+                SkipValue(w);
+            }
+            if (!Take(w, ',')) break;
+        }
+        Need(w, ')');
+        if (fn.Count >= ParameterLimit - w.Parameters)
+        {
+            Limit(w, "parameter storage exhausted");
+            return;
+        }
+        fn.First = w.Parameters + 1;
+        for (Id i = 0; i < fn.Count; ++i) w.Arguments[++w.Parameters] = parsed[i];
+    }
+
+    auto Callback(Workspace& w, Id result, Id& name) noexcept -> Id
+    {
+        Need(w, '(');
+        Need(w, '*');
+        Qualifiers(w);
+        if (Kind(w) == Identifier) name = Name(w);
+        Need(w, ')');
+        if (w.Functions + 1 >= FunctionLimit) return Limit(w, "callback storage exhausted");
+        Id index = ++w.Functions;
+        auto& fn = w.Routines[index];
+        fn.First = w.Parameters + 1;
+        Parameters(w, fn);
+        Eat(w, "noexcept");
+        if (Take(w, Arrow)) result = TypeName(w);
+        Id alignment = 0;
+        Decorators(w, fn.Flags, alignment);
+        if (w.Options & MsAbiHost) fn.Flags |= MsAbi;
+        Id type = NewType(w, FunctionType, 8, 8);
+        w.Shapes[type].Base = result;
+        w.Shapes[type].Count = index;
+        w.Shapes[type].Flags = fn.Flags;
+        return type;
+    }
+
+    auto OperatorName(Workspace& w) noexcept -> Id;
+
+    auto Using(Workspace& w, Id flags) noexcept -> void
+    {
+        bool enumeration = At(w, "enum");
+        if (Eat(w, "namespace") || Eat(w, "enum"))
+        {
+            Id scope = Region(w, Qualified(w));
+            if (!scope) Fail(w, "unknown namespace");
+            Use(w, w.ScopeId, scope, flags, enumeration);
+        }
+        else if (w.Regions[w.ScopeId].Record && w.Stream[w.Position + 1].Kind == Qualify &&
+            (w.Stream[w.Position].Link == w.Stream[w.Position + 2].Link ||
+             Is(w, w.Position + 2, "operator")))
+        {
+            Id id = Lookup(w, w.ScopeId, Name(w));
+            Id derived = w.Regions[w.ScopeId].Record;
+            if (w.Names[id].TypeId != w.Shapes[derived].Base)
+                Fail(w, "using must name a base class");
+            Need(w, Qualify);
+            if (Eat(w, "operator")) OperatorName(w);
+            else
+            {
+                Name(w);
+                w.Shapes[derived].Inherited = w.Shapes[derived].Base;
+            }
+        }
+        else if (w.Stream[w.Position + 1].Kind == '=')
+        {
+            Id name = Name(w);
+            Need(w, '=');
+            Id type = TypeName(w);
+            if (!type) Fail(w, "unknown alias target");
+            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
+            {
+                Id unused = 0;
+                type = Callback(w, type, unused);
+            }
+            type = Dimensions(w, type);
+            Declare(w, w.ScopeId, name, Alias, type, flags);
+        }
+        else
+        {
+            Id id = Qualified(w);
+            if (!id) Fail(w, "using declaration does not resolve");
+            const auto& source = w.Names[id];
+            // A using-declaration binds the existing entity. Cloning a global
+            // here would allocate independent storage in the importing scope,
+            // disconnecting its initializer and all writes from the definition.
+            if (source.Kind == Global || TemplateName(source.Kind) ||
+                source.Kind == GenericFunction)
+            {
+                Id usingId = Declare(w, w.ScopeId, source.Name, ObjectAlias, source.TypeId, flags);
+                w.Names[usingId].Offset = id;
+                Need(w, ';');
+                return;
+            }
+            // Bind every visible overload at the using-declaration. Later
+            // callers may only import the interface containing these bindings.
+            if (source.Kind == Routine)
+            {
+                for (Id entry = source.Next; entry && !w.Status; entry = w.Names[entry].Next)
+                {
+                    const auto& overload = w.Names[entry];
+                    if (overload.Kind != Routine || overload.Scope != source.Scope ||
+                        overload.Name != source.Name || !Visible(w, entry)) continue;
+                    Id binding = Declare(w, w.ScopeId, source.Name, Routine, overload.TypeId, flags);
+                    w.Names[binding].Offset = overload.Offset;
+                }
+            }
+            Id target = Declare(w, w.ScopeId, source.Name, source.Kind, source.TypeId, flags);
+            w.Names[target].Value = source.Value;
+            w.Names[target].Offset = source.Offset;
+        }
+        Need(w, ';');
+    }
+
+    auto VirtualMethod(Workspace& w, Id type, Id slot) noexcept -> Id
+    {
+        while (type)
+        {
+            const auto& shape = w.Shapes[type];
+            for (Id i = shape.FirstMethod; i; i = w.Routines[i].NextMethod)
+            {
+                if (w.Routines[i].VirtualSlot == slot) return i;
+            }
+            type = shape.Base;
+        }
+        return 0;
+    }
+
+    auto Method(Workspace& w, Id owner, Id index, Id name) noexcept -> void
+    {
+        auto& shape = w.Shapes[owner];
+        auto& fn = w.Routines[index];
+        if (!fn.Owner) return;
+        for (Id i = 1; i <= w.Shapes[shape.Base].DispatchCount; ++i)
+        {
+            const auto& inherited = w.Routines[VirtualMethod(w, shape.Base, i)];
+            if (w.Names[inherited.SymbolId].Name != name || fn.Count != inherited.Count
+                || ((fn.Flags ^ inherited.Flags) & ReadOnly)) continue;
+            Id j = 0;
+            while (j < fn.Count && w.Arguments[inherited.First + j].TypeId
+                == w.Arguments[fn.First + j].TypeId) ++j;
+            if (j != fn.Count) continue;
+            fn.VirtualSlot = i;
+            fn.Flags |= Virtual;
+            break;
+        }
+        if ((fn.Flags & Override) && !fn.VirtualSlot) Fail(w, "method does not override a base method");
+        if (!(fn.Flags & Virtual)) return;
+        if (!shape.DispatchCount)
+        {
+            Id displacement = Align(8, shape.Align);
+            if (shape.Align < 8) shape.Align = 8;
+            shape.Size += displacement;
+            for (Id i = shape.First; i; i = w.Names[i].Member) w.Names[i].Offset += displacement;
+        }
+        if (!fn.VirtualSlot) fn.VirtualSlot = ++shape.DispatchCount;
+        fn.NextMethod = shape.FirstMethod;
+        shape.FirstMethod = index;
+    }
+
+    auto Signature(Workspace& w, Id owner, Id name, Id type, Id flags) noexcept -> void
+    {
+        if (w.Functions + 1 >= FunctionLimit)
+        {
+            Limit(w, "function storage exhausted");
+            return;
+        }
+        Id index = ++w.Functions;
+        auto& fn = w.Routines[index];
+        fn.First = w.Parameters + 1;
+        if (!(flags & Static)) fn.Owner = owner;
+        if (!(flags & ClosureBody) || Kind(w) == '(') Parameters(w, fn);
+        if (flags & ClosureBody)
+        {
+            Eat(w, "mutable");
+            if (Eat(w, "constexpr") || Eat(w, "consteval")) flags |= Immediate;
+        }
+        if (Eat(w, "const")) flags |= ReadOnly;
+        if (!Take(w, '&')) Take(w, Both);
+        if (Eat(w, "noexcept"))
+        {
+            if (Kind(w) != '(') flags |= NoThrow;
+            else Group(w);
+        }
+        if (Take(w, Arrow))
+        {
+            type = TypeName(w);
+            if (type && Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '&')
+            {
+                ++w.Position;
+                Need(w, '&');
+                Need(w, ')');
+                type = ReferenceTo(w, Dimensions(w, type));
+            }
+        }
+        if (!type) Fail(w, "unknown function result type");
+        if (Eat(w, "requires"))
+        {
+            // Evaluate trailing constraints in the instantiated class
+            // scope, then remove ineligible members from overload lookup.
+            if (!ConstExpr(w, 2)) flags |= Deleted;
+        }
+        if (Eat(w, "override")) flags |= Override;
+        Eat(w, "final");
+        if (w.Options & MsAbiHost) flags |= MsAbi;
+        fn.Flags = flags;
+        Id symbol = Declare(w, w.ScopeId, name, Routine, type, flags);
+        fn.SymbolId = symbol;
+        w.Names[symbol].Offset = index;
+        if (owner && !(flags & SeparateDefinition)) Method(w, owner, index, name);
+        for (Id id = w.Names[symbol].Next; id; id = w.Names[id].Next)
+        {
+            const auto& prior = w.Names[id];
+            if (prior.Scope != w.ScopeId || prior.Name != name || prior.Kind != Routine
+                || prior.ModuleId != w.File) continue;
+            const auto& old = w.Routines[prior.Offset];
+            if (old.Count != fn.Count || old.Body || old.Owner != fn.Owner) continue;
+            Id i = 0;
+            while (i < fn.Count && w.Arguments[old.First + i].TypeId
+                == w.Arguments[fn.First + i].TypeId) ++i;
+            if (i != fn.Count) continue;
+            for (i = 0; i < fn.Count; ++i)
+            {
+                auto& arg = w.Arguments[fn.First + i];
+                if (!arg.Init) arg.Init = w.Arguments[old.First + i].Init;
+            }
+        }
+        if (owner && (flags & Constructor) && w.Shapes[owner].Scope == w.ScopeId)
+            w.Shapes[owner].Constructor = index;
+        if (owner && (flags & Destructor)) w.Shapes[owner].Destructor = index;
+        if (Take(w, ';')) return;
+        if (Take(w, '='))
+        {
+            if (Eat(w, "default")) fn.Flags |= Defaulted;
+            else if (Eat(w, "delete")) fn.Flags |= Deleted;
+            else if ((fn.Flags & Virtual) && Take(w, Literal)) fn.Flags |= Pure;
+            else Fail(w, "unsupported function specifier");
+            Need(w, ';');
+            return;
+        }
+        if (Take(w, ':'))
+        {
+            fn.Initializers = w.Position;
+            do
+            {
+                Id target = Name(w);
+                while (Take(w, Qualify)) target = Name(w);
+                if (Kind(w) == '<')
+                {
+                    Id record = Lookup(w, w.ScopeId, target);
+                    if (w.Names[record].Kind == Alias)
+                        record = w.Patterns[w.Instances[w.Shapes[w.Names[record].TypeId].Generic].PatternId].SymbolId;
+                    if (w.Names[record].Kind != GenericRecord) Fail(w, "expected base class template");
+                    Id base = Specialize(w, record);
+                    if (w.Names[base].TypeId != w.Shapes[owner].Base)
+                        Fail(w, "initializer does not name the base class");
+                }
+                if (Kind(w) != '(' && Kind(w) != '{') Fail(w, "invalid constructor initializer");
+                Group(w);
+            }
+            while (Take(w, ','));
+        }
+        if (Kind(w) != '{')
+        {
+            Fail(w, "expected function body");
+            return;
+        }
+        fn.Body = w.Position;
+        Group(w);
+        fn.End = w.Position;
+    }
+
+    auto OperatorName(Workspace& w) noexcept -> Id
+    {
+        Id op = Kind(w);
+        if (Take(w, String)) return Name(w);
+        if (op == '(' || op == '[') Group(w);
+        else if (op == Identifier)
+        {
+            if (Eat(w, "new")) op = 2100;
+            else if (Eat(w, "delete")) op = 2101;
+            else if (Eat(w, "co_await")) op = 2105;
+            else Fail(w, "invalid allocation operator");
+            if (Kind(w) == '[')
+            {
+                Group(w);
+                op += 2;
+            }
+        }
+        else if (op)
+        {
+            ++w.Position;
+            if (op == AtMost && Take(w, '>')) op = 2104;
+        }
+        return OperatorBase + op;
+    }
+
+    auto InferBound(Workspace& w, Id type) noexcept -> void
+    {
+        auto& array = w.Shapes[type];
+        if (array.Kind != ArrayType || array.Count) return;
+        Id start = w.Position;
+        Id count = 0;
+        bool characters = array.Base == Char || array.Base == UChar;
+        if (characters && Kind(w) == '{' && w.Stream[w.Position + 1].Kind == String)
+            ++w.Position;
+        if (characters && Kind(w) == String) count = StringLength(w);
+        else if (Take(w, '{'))
+        {
+            while (Kind(w) && Kind(w) != '}')
+            {
+                SkipValue(w);
+                ++count;
+                if (!Take(w, ',')) break;
+            }
+            Need(w, '}');
+        }
+        w.Position = start;
+        if (!count || static_cast<Word>(count) * w.Shapes[array.Base].Size > 0x7fffffffull)
+            Fail(w, "cannot infer array extent");
+        array.Count = count;
+        array.Size = count * w.Shapes[array.Base].Size;
+    }
+
+    auto DefineMethod(Workspace& w, Id owner, Id result, Id flags) noexcept -> void
+    {
+        Complete(w, owner);
+        Id outer = w.ScopeId;
+        w.ScopeId = w.Shapes[owner].Scope;
+        if (!w.ScopeId) Fail(w, "incomplete method owner");
+        Id name = 0;
+        if (Take(w, '~'))
+        {
+            if (Name(w) != w.Regions[w.ScopeId].Owner) Fail(w, "wrong destructor name");
+            name = OperatorBase + '~';
+            flags |= Destructor;
+            result = VoidType;
+        }
+        else name = Eat(w, "operator") ? OperatorName(w) : Name(w);
+        Id prototype = Find(w, w.ScopeId, name);
+        if (!prototype) Fail(w, "method has no declaration");
+        Id index = w.Functions + 1;
+        Signature(w, owner, name, result, flags | SeparateDefinition);
+        auto& fn = w.Routines[index];
+        bool matched = false;
+        for (Id id = prototype; id; id = w.Names[id].Next)
+        {
+            const auto& item = w.Names[id];
+            if (item.Name != name || item.Kind != Routine || item.Scope != w.ScopeId) continue;
+            auto& old = w.Routines[item.Offset];
+            if (old.Count != fn.Count || old.Body || ((old.Flags ^ fn.Flags) & ReadOnly)) continue;
+            Id i = 0;
+            while (i < fn.Count && w.Arguments[old.First + i].TypeId
+                == w.Arguments[fn.First + i].TypeId) ++i;
+            if (i != fn.Count) continue;
+            fn.VirtualSlot = old.VirtualSlot;
+            fn.Flags |= old.Flags;
+            // All references, including inherited vtable slots, keep the
+            // original function identity and pick up the out-of-line body.
+            old.Body = fn.Body;
+            old.End = fn.End;
+            old.Initializers = fn.Initializers;
+            old.Flags = fn.Flags;
+            old.First = fn.First;
+            old.SymbolId = fn.SymbolId;
+            w.Names[fn.SymbolId].Offset = item.Offset;
+            matched = true;
+            break;
+        }
+        if (!matched) Fail(w, "method signature mismatch");
+        w.ScopeId = outer;
+    }
+
+    auto Declarators(Workspace& w, Id owner, Id flags, Id alignment) noexcept -> void
+    {
+        if (!owner && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Qualify
+            && w.Stream[w.Position + 2].Kind == '~')
+        {
+            Id record = Lookup(w, w.ScopeId, Name(w));
+            Need(w, Qualify);
+            DefineMethod(w, w.Names[record].TypeId, VoidType, flags);
+            return;
+        }
+        if (owner)
+        {
+            if (Eat(w, "operator"))
+            {
+                Id target = TypeName(w);
+                if (!target) Fail(w, "invalid conversion type");
+                w.Shapes[owner].Conversion = target;
+                Signature(w, owner, ConversionBase + target, target, flags);
+                return;
+            }
+            bool destructor = Take(w, '~');
+            Id record = w.Regions[w.Shapes[owner].Scope].Owner;
+            if (Kind(w) == Identifier && w.Stream[w.Position].Link == record
+                && w.Stream[w.Position + 1].Kind == '(')
+            {
+                ++w.Position;
+                Signature(w, owner, OperatorBase + (destructor ? '~' : '{'), VoidType,
+                    flags | (destructor ? Destructor : Constructor));
+                return;
+            }
+        }
+        Id base = BaseType(w);
+        if (!base)
+        {
+            Fail(w, "unknown declaration type");
+            return;
+        }
+        Decorators(w, flags, alignment);
+        do
+        {
+            Id type = Declarator(w, base);
+            Id name = 0;
+            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*') type = Callback(w, type, name);
+            else name = Eat(w, "operator") ? OperatorName(w) : Name(w);
+            if (w.Specializing && Kind(w) == '<') w.Position = w.Specializing;
+            if (!owner && Kind(w) == '<')
+            {
+                Id ownerTemplate = Lookup(w, w.ScopeId, name);
+                if (w.Names[ownerTemplate].Kind == GenericRecord)
+                {
+                    Id record = Specialize(w, ownerTemplate);
+                    Need(w, Qualify);
+                    DefineMethod(w, w.Names[record].TypeId, type, flags);
+                    return;
+                }
+            }
+            if (!owner && Take(w, Qualify))
+            {
+                Id record = Lookup(w, w.ScopeId, name);
+                DefineMethod(w, w.Names[record].TypeId, type, flags);
+                return;
+            }
+            if (Kind(w) == '(')
+            {
+                Signature(w, owner, name, type, flags);
+                return;
+            }
+            type = Dimensions(w, type);
+            bool field = owner && !(flags & Static);
+            if (!field && w.Shapes[type].Kind == ReferenceType && Take(w, '='))
+            {
+                Id target = Qualified(w);
+                if (w.Names[target].Kind != Global && w.Names[target].Kind != Constant)
+                    Fail(w, "global reference requires a static object");
+                Id binding = Declare(w, w.ScopeId, name, ObjectAlias, w.Names[target].TypeId, flags);
+                w.Names[binding].Offset = target;
+                continue;
+            }
+            bool constant = !field && (flags & Immediate) && w.Shapes[type].Kind != ArrayType
+                && w.Shapes[type].Kind != RecordType && w.Shapes[type].Kind != PointerType;
+            Id symbol = Declare(w, w.ScopeId, name, field ? Field : constant ? Constant : Global, type, flags);
+            auto& item = w.Names[symbol];
+            item.Alignment = alignment;
+            if (field) Member(w, owner, symbol, alignment);
+            if (Take(w, '=') || Kind(w) == '{')
+            {
+                item.Init = w.Position;
+                InferBound(w, type);
+                if (constant)
+                {
+                    if (type == Auto)
+                    {
+                        Id saved = w.Position;
+                        Take(w, '&');
+                        Id target = Qualified(w);
+                        if (w.Names[target].Kind == Routine && (Kind(w) == ';' || Kind(w) == ','))
+                        {
+                            item.Kind = ObjectAlias;
+                            item.Offset = target;
+                            continue;
+                        }
+                        w.Position = saved;
+                    }
+                    bool braces = Take(w, '{');
+                    Id source = Int;
+                    Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
+                    if (type == Auto && Floating(source)) item.TypeId = source;
+                    item.Value = ConstantCast(w, value, source, type);
+                    if (braces) Need(w, '}');
+                }
+                else SkipValue(w);
+            }
+        }
+        while (Take(w, ','));
+        Need(w, ';');
+    }
+
+    auto Declarations(Workspace& w, Id owner, Id flags) noexcept -> void;
+
+    // Defer the body of a derived type until its layout or members are
+    // needed. References to the type alone do not require its workspace.
+    auto Complete(Workspace& w, Id type) noexcept -> void
+    {
+        auto& shape = w.Shapes[type];
+        if (!shape.Definition || w.Status) return;
+        const auto& declaration = w.Names[shape.Declaration];
+        Id position = w.Position;
+        Id scope = w.ScopeId;
+        Id file = w.File;
+        w.Position = shape.Definition;
+        shape.Definition = 0;
+        w.File = declaration.ModuleId;
+        w.ScopeId = shape.Scope;
+        Need(w, '{');
+        Declarations(w, type, declaration.Flags & Exported);
+        Need(w, '}');
+        shape.Size = shape.Size ? Align(shape.Size, shape.Align) : 1;
+        w.ScopeId = scope;
+        w.File = file;
+        w.Position = position;
+    }
+
+    auto Record(Workspace& w, Id flags, Id alignment) noexcept -> Id
+    {
+        bool shared = At(w, "union");
+        bool hidden = At(w, "class");
+        ++w.Position;
+        Decorators(w, flags, alignment);
+        Id name = Kind(w) == '{' ? 0 : Name(w);
+        Id symbol = name ? Find(w, w.ScopeId, name) : 0;
+        Id type = 0;
+        if (symbol && w.Names[symbol].Kind == Alias)
+        {
+            type = w.Names[symbol].TypeId;
+            if (w.Shapes[type].Kind != RecordType || w.Shapes[type].Size)
+            {
+                if (!Take(w, ';')) Fail(w, "record already defined");
+                return 0;
+            }
+        }
+        else
+        {
+            type = NewType(w, RecordType, 0, 1);
+            symbol = Declare(w, w.ScopeId, name, Alias, type, flags);
+        }
+        if (w.Specializing && Kind(w) == '<')
+        {
+            w.Position = w.Specializing;
+        }
+        if (Take(w, ';')) return 0;
+        auto& shape = w.Shapes[type];
+        if (alignment == 1) shape.Flags |= Packed;
+        if (shared) shape.Flags |= UnionType;
+        if (hidden) shape.Flags |= NonPublic;
+        if (alignment) shape.Align = alignment;
+        if (w.Names[symbol].ModuleId != w.File)
+            symbol = Declare(w, w.ScopeId, name, Alias, type, flags);
+        shape.Declaration = symbol;
+        // Publish the injected class name before parsing its members.
+        // A return type may name this same specialization recursively.
+        if (w.ActiveInstance)
+        {
+            auto& instance = w.Instances[w.ActiveInstance];
+            const auto& primary = w.Patterns[instance.PatternId];
+            if (w.Names[primary.SymbolId].Name == name &&
+                w.Names[primary.SymbolId].Kind == GenericRecord && !instance.Result)
+            {
+                shape.Generic = w.ActiveInstance;
+                instance.Result = symbol;
+            }
+        }
+        Eat(w, "final");
+        if (Take(w, ':'))
+        {
+            if (!Eat(w, "public") && !Eat(w, "protected")) Eat(w, "private");
+            Id base = TypeName(w);
+            Complete(w, base);
+            if (w.Shapes[base].Kind != RecordType || !w.Shapes[base].Size || base == type)
+            {
+                Fail(w, "invalid base class");
+                return 0;
+            }
+            shape.Base = base;
+            shape.DispatchCount = w.Shapes[base].DispatchCount;
+            shape.Conversion = w.Shapes[base].Conversion;
+            shape.Size = w.Shapes[base].Size;
+            shape.Align = w.Shapes[base].Align;
+            // A non-virtual secondary base is an unnamed subobject. Use the
+            // same layout and lifetime order as for ordinary data members.
+            while (Take(w, ',') && !w.Status)
+            {
+                if (!Eat(w, "public") && !Eat(w, "protected")) Eat(w, "private");
+                Id next = TypeName(w);
+                Complete(w, next);
+                if (next == type || next == base || !w.Shapes[next].Size ||
+                    w.Shapes[next].Kind != RecordType)
+                    return Fail(w, "invalid secondary base");
+                if (w.Shapes[next].DispatchCount)
+                    return Fail(w, "secondary base requires a second virtual table");
+                for (Id i = shape.First; i; i = w.Names[i].Member)
+                    if (w.Names[i].TypeId == next) return Fail(w, "duplicate base class");
+                Id field = Declare(w, w.ScopeId, 0, Field, next, SecondaryBase);
+                Member(w, type, field, 0);
+            }
+        }
+        Id parent = w.ScopeId;
+        w.ScopeId = NewScope(w, parent);
+        w.Regions[w.ScopeId].Record = type;
+        w.Regions[w.ScopeId].Owner = name;
+        shape.Scope = w.ScopeId;
+        shape.Definition = w.Position;
+        if (Kind(w) != '{') Fail(w, "expected record body");
+        Group(w);
+        w.ScopeId = parent;
+        if (!shape.Base) Complete(w, type);
+        if (Take(w, ';')) return 0;
+        Id owner = w.Regions[parent].Record;
+        if (w.Current && !owner && !w.Specializing) return type;
+        do
+        {
+            Id key = Name(w);
+            Id declared = Dimensions(w, type);
+            Id id = Declare(w, parent, key, owner ? Field : Global, declared, flags);
+            if (owner) Member(w, owner, id, 0);
+            if (Take(w, '=') || Kind(w) == '{')
+            {
+                w.Names[id].Init = w.Position;
+                InferBound(w, declared);
+                SkipValue(w);
+            }
+        }
+        while (Take(w, ','));
+        Need(w, ';');
+        return 0;
+    }
+
+    auto NamespaceBody(Workspace& w, Id flags) noexcept -> void
+    {
+        Id parent = w.ScopeId;
+        if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '=')
+        {
+            Id key = Name(w);
+            Need(w, '=');
+            Id target = Qualified(w);
+            if (w.Names[target].Kind != Namespace) Fail(w, "namespace alias requires a namespace");
+            Id alias = Declare(w, parent, key, Namespace, 0, flags);
+            w.Names[alias].Offset = w.Names[target].Offset;
+            Need(w, ';');
+            return;
+        }
+        if (Kind(w) == '{')
+        {
+            w.ScopeId = NewScope(w, parent);
+            Use(w, parent, w.ScopeId, 0, false);
+            flags = 0;
+        }
+        else
+        {
+            do
+            {
+                Id name = Name(w);
+                Id id = Find(w, w.ScopeId, name);
+                if (!id)
+                {
+                    id = Declare(w, w.ScopeId, name, Namespace, 0, flags);
+                    w.Names[id].Offset = NewScope(w, w.ScopeId);
+                    w.Regions[w.Names[id].Offset].Owner = name;
+                }
+                if (w.Names[id].Kind != Namespace) Fail(w, "namespace name collision");
+                w.ScopeId = w.Names[id].Offset;
+            }
+            while (Take(w, Qualify));
+        }
+        Need(w, '{');
+        Declarations(w, 0, flags);
+        Need(w, '}');
+        w.ScopeId = parent;
+    }
+
+    auto Template(Workspace& w, Id owner, Id flags) noexcept -> void;
+
+    auto Declarations(Workspace& w, Id owner, Id flags) noexcept -> void
+    {
+        while (Kind(w) && Kind(w) != '}')
+        {
+            if (Take(w, ';')) continue;
+            if (owner && (Eat(w, "public") || Eat(w, "private") || Eat(w, "protected")))
+            {
+                if (!Is(w, w.Position - 1, "public")) w.Shapes[owner].Flags |= NonPublic;
+                Need(w, ':');
+                continue;
+            }
+            Id modifiers = flags;
+            Id alignment = 0;
+            Decorators(w, modifiers, alignment);
+            if (Eat(w, "template")) Template(w, owner, modifiers);
+            else if (Eat(w, "namespace")) NamespaceBody(w, modifiers);
+            else if (Eat(w, "enum")) Enumeration(w, modifiers);
+            else if (At(w, "struct") || At(w, "class") || At(w, "union"))
+                Record(w, modifiers, alignment);
+            else if (owner && Eat(w, "friend"))
+            {
+                if (Eat(w, "struct") || Eat(w, "class"))
+                {
+                    Name(w);
+                    Need(w, ';');
+                }
+                else
+                {
+                    Decorators(w, modifiers, alignment);
+                    Declarators(w, 0, modifiers, alignment);
+                }
+            }
+            else if (Eat(w, "using")) Using(w, modifiers);
+            else if (Eat(w, "static_assert"))
+            {
+                Need(w, '(');
+                if (!ConstExpr(w, 2)) Fail(w, "static assertion failed");
+                if (Take(w, ',')) Need(w, String);
+                Need(w, ')');
+                Need(w, ';');
+            }
+            else if ((modifiers & (External | Exported)) && Take(w, '{'))
+            {
+                Declarations(w, owner, modifiers);
+                Need(w, '}');
+            }
+            else Declarators(w, owner, modifiers, alignment);
+        }
+    }
+
+
+    auto Template(Workspace& w, Id owner, Id flags) noexcept -> void
+    {
+        if (w.PatternCount + 1 >= PatternLimit)
+        {
+            Limit(w, "template storage exhausted");
+            return;
+        }
+        Id index = ++w.PatternCount;
+        auto& pattern = w.Patterns[index];
+        pattern.Owner = owner;
+        Need(w, '<');
+        while (Kind(w) && Kind(w) != '>')
+        {
+            if (pattern.Count == GenericLimit)
+            {
+                Limit(w, "too many template parameters");
+                return;
+            }
+            Id i = pattern.Count++;
+            if (!Eat(w, "class") && !Eat(w, "typename"))
+            {
+                Id point = w.Position;
+                Id declaration = Kind(w) == Identifier
+                    ? Lookup(w, w.ScopeId, w.Stream[point].Link) : 0;
+                while (declaration && w.Stream[w.Position + 1].Kind == Qualify
+                    && w.Stream[w.Position + 2].Kind == Identifier)
+                {
+                    w.Position += 2;
+                    declaration = Find(w, Region(w, declaration), w.Stream[w.Position].Link);
+                }
+                if (w.Names[declaration].Kind == Concept)
+                {
+                    ++w.Position;
+                    pattern.Constraints[i] = declaration;
+                    if (Take(w, '<'))
+                    {
+                        pattern.ConstraintArgs[i] = w.Position;
+                        Id depth = 1;
+                        while (Kind(w) && depth)
+                        {
+                            if (Take(w, '<')) ++depth;
+                            else if (Take(w, '>')) --depth;
+                            else if (Take(w, ShiftRight))
+                            {
+                                if (depth < 2) Fail(w, "invalid constrained parameter");
+                                depth -= 2;
+                            }
+                            else Group(w);
+                        }
+                    }
+                }
+                else
+                {
+                    w.Position = point;
+                    for (Id j = 0; j < i; ++j)
+                    {
+                        if (Kind(w) == Identifier && pattern.Names[j] == w.Stream[point].Link)
+                        {
+                            pattern.Types[i] = TypeLimit + j;
+                            ++w.Position;
+                            break;
+                        }
+                    }
+                    if (!pattern.Types[i]) pattern.Types[i] = TypeName(w);
+                    if (!pattern.Types[i]) Fail(w, "unknown template parameter type");
+                    if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Qualify
+                        && w.Stream[w.Position + 2].Kind == '*')
+                    {
+                        Id ownerName = Name(w);
+                        for (Id j = 0; j < i; ++j)
+                        {
+                            if (ownerName == pattern.Names[j]) pattern.MemberOf[i] = j + 1;
+                        }
+                        if (!pattern.MemberOf[i]) Fail(w, "unknown member pointer owner");
+                        w.Position += 2;
+                    }
+                }
+            }
+            if (Take(w, Dots)) pattern.Pack = i + 1;
+            if (Kind(w) == Identifier) pattern.Names[i] = Name(w);
+            if (Take(w, '='))
+            {
+                pattern.Defaults[i] = w.Position;
+                Id angles = 0;
+                while (Kind(w))
+                {
+                    if (!angles && (Kind(w) == ',' || Kind(w) == '>')) break;
+                    if (Take(w, '<')) ++angles;
+                    else if (Take(w, '>')) --angles;
+                    else if (Kind(w) == ShiftRight)
+                    {
+                        if (angles == 1)
+                        {
+                            w.HalfAngle = w.Position;
+                            break;
+                        }
+                        if (angles < 2) break;
+                        angles -= 2;
+                        ++w.Position;
+                    }
+                    else Group(w);
+                }
+            }
+            if (!Take(w, ',')) break;
+        }
+        if (Kind(w) == ShiftRight && w.HalfAngle != w.Position) ++w.Position;
+        else Need(w, '>');
+        if (Eat(w, "requires"))
+        {
+            pattern.Requires = w.Position;
+            if (Eat(w, "requires"))
+            {
+                if (Kind(w) == '(') Group(w);
+                if (Kind(w) == '{') Group(w);
+                else Fail(w, "expected requirements body");
+            }
+            else
+            {
+                do
+                {
+                    Take(w, '!');
+                    if (Eat(w, "requires"))
+                    {
+                        if (Kind(w) == '(') Group(w);
+                        if (Kind(w) == '{') Group(w);
+                        else Fail(w, "expected nested requirements body");
+                    }
+                    else if (Kind(w) == '(') Group(w);
+                    else
+                    {
+                        Name(w);
+                        while (Take(w, Qualify)) Name(w);
+                        if (Take(w, '<'))
+                        {
+                            Id depth = 1;
+                            while (depth && Kind(w))
+                            {
+                                if (Take(w, '<')) ++depth;
+                                else if (Take(w, '>')) --depth;
+                                else if (Take(w, ShiftRight))
+                                {
+                                    if (depth < 2) Fail(w, "invalid type list in constraint");
+                                    depth -= 2;
+                                }
+                                else Group(w);
+                            }
+                        }
+                    }
+                }
+                while (Take(w, Both) || Take(w, Either));
+            }
+        }
+        Id alignment = 0;
+        Decorators(w, flags, alignment);
+        pattern.Body = w.Position;
+        if (owner && Eat(w, "friend"))
+        {
+            if (Eat(w, "class") || Eat(w, "struct"))
+            {
+                Name(w);
+                Need(w, ';');
+                return;
+            }
+            pattern.Owner = 0;
+            pattern.Body = w.Position;
+        }
+        if (Eat(w, "using"))
+        {
+            Id key = Name(w);
+            Need(w, '=');
+            pattern.SymbolId = Declare(w, w.ScopeId, key, GenericAlias, 0, flags);
+            w.Names[pattern.SymbolId].Offset = index;
+            while (Kind(w) && Kind(w) != ';') Group(w);
+            Need(w, ';');
+            return;
+        }
+        if (Eat(w, "concept"))
+        {
+            Id key = Name(w);
+            Need(w, '=');
+            pattern.Body = w.Position;
+            pattern.SymbolId = Declare(w, w.ScopeId, key, Concept, Boolean, flags);
+            w.Names[pattern.SymbolId].Offset = index;
+            while (Kind(w) && Kind(w) != ';') Group(w);
+            Need(w, ';');
+            return;
+        }
+        bool record = At(w, "struct") || At(w, "class");
+        Id name = 0;
+        if (record)
+        {
+            ++w.Position;
+            Decorators(w, flags, alignment);
+            name = Name(w);
+            // The declaration can supply defaults omitted by a later
+            // definition, even when the parameter names differ.
+            Id prior = Find(w, w.ScopeId, name);
+            while (prior && (w.Names[prior].Kind != GenericRecord ||
+                w.Names[prior].Scope != w.ScopeId || w.Names[prior].Name != name ||
+                w.Patterns[w.Names[prior].Offset].Partial)) prior = w.Names[prior].Next;
+            if (prior && Kind(w) != '<')
+            {
+                const auto& first = w.Patterns[w.Names[prior].Offset];
+                if (!first.Partial && first.Count == pattern.Count)
+                {
+                    for (Id i = 0; i < pattern.Count; ++i)
+                    {
+                        if (!pattern.Defaults[i]) pattern.Defaults[i] = first.Defaults[i];
+                    }
+                }
+            }
+            if (Kind(w) == '<')
+            {
+                // Keep the partial pattern intact. Deduction operates on
+                // canonical types without substituting text into its body.
+                pattern.Partial = w.Position;
+                while (Kind(w) && Kind(w) != '{' && Kind(w) != ';' &&
+                    Kind(w) != ':' && !At(w, "final")) Group(w);
+                pattern.Arguments = w.Position;
+            }
+            if (Kind(w) == ':' || At(w, "final"))
+            {
+                while (Kind(w) && Kind(w) != '{' && Kind(w) != ';')
+                {
+                    if (Eat(w, "requires"))
+                    {
+                        if (Kind(w) == '(') Group(w);
+                        if (Kind(w) == '{') Group(w);
+                    }
+                    else Group(w);
+                }
+            }
+            if (!pattern.Partial && Kind(w) == '{')
+            {
+                Id end = w.Stream[w.Position].Link;
+                for (Id at = w.Position + 1; at < end; ++at)
+                {
+                    Id kind = w.Stream[at].Kind;
+                    if (kind == '{' || kind == '[' || kind == '(') at = w.Stream[at].Link;
+                    else if (kind == Identifier && w.Stream[at].Link == name &&
+                        w.Stream[at + 1].Kind == '(' && w.Stream[at - 1].Kind != '~'
+                        && w.Stream[at + 1].Link > at + 2)
+                    {
+                        pattern.Arguments = at + 1;
+                        break;
+                    }
+                }
+            }
+        }
+        else
+        {
+            while (Kind(w) && Kind(w) != '(' && Kind(w) != '{' && Kind(w) != ';'
+                && Kind(w) != '=' && !At(w, "operator"))
+            {
+                if (Eat(w, "decltype") || Eat(w, "alignas")) Group(w);
+                else ++w.Position;
+            }
+            if (Eat(w, "operator")) name = OperatorName(w);
+            if (Kind(w) == '=' || Kind(w) == '{')
+            {
+                Id variable = w.Position - 1;
+                if (w.Stream[variable].Kind == '>' || w.Stream[variable].Kind == ShiftRight)
+                {
+                    Id depth = 0;
+                    while (variable > pattern.Body)
+                    {
+                        Id op = w.Stream[variable].Kind;
+                        if (op == '>') ++depth;
+                        else if (op == ShiftRight) depth += 2;
+                        else if (op == '<' && !--depth) break;
+                        --variable;
+                    }
+                    pattern.Partial = variable--;
+                    pattern.Arguments = w.Position;
+                }
+                if (w.Stream[variable].Kind != Identifier) Fail(w, "invalid variable template");
+                name = w.Stream[variable].Link;
+                pattern.SymbolId = Declare(w, w.ScopeId, name, GenericValue, 0, flags);
+                w.Names[pattern.SymbolId].Offset = index;
+                while (Kind(w) && Kind(w) != ';') Group(w);
+                Need(w, ';');
+                return;
+            }
+            if (Kind(w) != '(' || (!name && w.Stream[w.Position - 1].Kind != Identifier))
+            {
+                Fail(w, "expected function template declarator");
+                return;
+            }
+            if (!name) name = w.Stream[w.Position - 1].Link;
+            if (owner && name == w.Regions[w.Shapes[owner].Scope].Owner)
+                name = OperatorBase + '{';
+            pattern.Arguments = w.Position;
+            Id primary = Find(w, w.ScopeId, name);
+            if (!owner && w.Names[primary].Kind == GenericRecord
+                && w.Stream[w.Stream[w.Position].Link + 1].Kind == Arrow)
+            {
+                // Deduction guides describe construction. They never hide
+                // the primary class or introduce a callable function.
+                Group(w);
+                Need(w, Arrow);
+                pattern.Body = w.Position;
+                pattern.SymbolId = primary;
+                w.Patterns[w.Names[primary].Offset].Guide = index;
+                while (Kind(w) && Kind(w) != ';') Group(w);
+                Need(w, ';');
+                return;
+            }
+            while (Kind(w) && Kind(w) != '{' && Kind(w) != ';') Group(w);
+        }
+        Id symbol = Declare(w, w.ScopeId, name, record ? GenericRecord : GenericFunction, 0, flags);
+        w.Names[symbol].Offset = index;
+        pattern.SymbolId = symbol;
+        if (Kind(w) == '{') Group(w);
+        else if (!Take(w, ';')) Fail(w, "missing template declaration");
+        if (record) Take(w, ';');
+    }
+
+    auto InstanceFor(Workspace& w, Id index, const Word* keys) noexcept -> Id
+    {
+        auto& pattern = w.Patterns[index];
+        Id length = pattern.Count;
+        if (pattern.Pack) length += static_cast<Id>(keys[pattern.Pack - 1]);
+        if (length > GenericLimit) return Limit(w, "template argument list too long");
+        for (Id id = pattern.First; id; id = w.Instances[id].Next)
+        {
+            const auto& item = w.Instances[id];
+            Id i = 0;
+            while (i < length && keys[i] == item.Keys[i]) ++i;
+            if (i == length) return id;
+        }
+        if (w.InstanceCount + 1 >= InstanceLimit) return Limit(w, "template instance storage exhausted");
+        Id instance = ++w.InstanceCount;
+        auto& item = w.Instances[instance];
+        item.PatternId = index;
+        item.Next = pattern.First;
+        pattern.First = instance;
+        for (Id i = 0; i < length; ++i) item.Keys[i] = keys[i];
+        return instance;
+    }
+
+    // A specialization gets a private lexical parent containing only its
+    // template arguments. Siblings never mutate each other's type bindings.
+    auto Instantiate(Workspace& w, Id index, const Word* keys) noexcept -> Id
+    {
+        Id instance = InstanceFor(w, index, keys);
+        auto& item = w.Instances[instance];
+        if (item.Result) return item.Result;
+        const auto& pattern = w.Patterns[index];
+        const auto& original = w.Names[pattern.SymbolId];
+        Id file = w.File;
+        Id pos = w.Position;
+        Id scope = w.ScopeId;
+        Id active = w.Specializing;
+        Id outerHalf = w.HalfAngle;
+        w.HalfAngle = 0;
+        Id parentInstance = w.ActiveInstance;
+        w.ActiveInstance = instance;
+        if (++w.Recursion > 128) return Limit(w, "template instantiation nesting too deep");
+        w.Position = pattern.Body;
+        w.File = original.ModuleId;
+        w.ScopeId = NewScope(w, original.Scope);
+        for (Id i = 0; i < pattern.Count; ++i)
+        {
+            Id type = pattern.Types[i];
+            if (type >= TypeLimit) type = static_cast<Id>(keys[type - TypeLimit]);
+            if (i + 1 == pattern.Pack)
+            {
+                Id arg = Declare(w, w.ScopeId, pattern.Names[i], PackArgument, 0, Exported);
+                w.Names[arg].Member = instance;
+                w.Names[arg].Value = keys[i];
+            }
+            else if (w.Shapes[type].Kind == ReferenceType)
+            {
+                Id target = static_cast<Id>(keys[i]);
+                Id arg = Declare(w, w.ScopeId, pattern.Names[i], ObjectAlias,
+                    w.Names[target].TypeId, Exported);
+                w.Names[arg].Offset = target;
+            }
+            else if (type)
+            {
+                Id arg = Declare(w, w.ScopeId, pattern.Names[i], Constant, type, Exported);
+                w.Names[arg].Value = keys[i];
+            }
+            else Declare(w, w.ScopeId, pattern.Names[i], Alias, static_cast<Id>(keys[i]), Exported);
+        }
+        bool allowed = true;
+        for (Id i = 0; i < pattern.Count && !w.Status && allowed; ++i)
+        {
+            Id constraint = pattern.Constraints[i];
+            if (!constraint) continue;
+            Word key[GenericLimit]{};
+            key[0] = keys[i];
+            if (pattern.ConstraintArgs[i])
+            {
+                Id saved = w.Position;
+                w.Position = pattern.ConstraintArgs[i];
+                Id n = 1;
+                do
+                {
+                    if (n == GenericLimit) return Limit(w, "too many constraint arguments");
+                    key[n++] = TypeName(w);
+                    if (!key[n - 1]) return Fail(w, "invalid constraint type");
+                }
+                while (Take(w, ','));
+                Need(w, '>');
+                w.Position = saved;
+            }
+            Id test = Instantiate(w, w.Names[constraint].Offset, key);
+            allowed = w.Names[test].Value != 0;
+        }
+        if (allowed && pattern.Requires)
+        {
+            w.Position = pattern.Requires;
+            allowed = Constraints(w);
+            w.Position = pattern.Body;
+        }
+        if (!allowed)
+        {
+            if (original.Kind != GenericFunction || w.Status)
+                Fail(w, "template constraint not satisfied");
+            w.File = file;
+            w.Position = pos;
+            w.ScopeId = scope;
+            w.Specializing = active;
+            w.HalfAngle = outerHalf;
+            w.ActiveInstance = parentInstance;
+            --w.Recursion;
+            return 0;
+        }
+        w.Specializing = pattern.Partial ? pattern.Arguments : 0;
+        bool guide = original.Kind == GenericRecord && original.Offset != index;
+        if (guide)
+        {
+            Id target = TypeName(w);
+            if (w.Shapes[target].Kind != RecordType) Fail(w, "invalid guide result");
+            Declare(w, w.ScopeId, original.Name, Alias, target, original.Flags);
+        }
+        else if (original.Kind == GenericRecord) Record(w, original.Flags, 0);
+        else if (original.Kind == GenericAlias)
+        {
+            Eat(w, "using");
+            Using(w, original.Flags);
+        }
+        else if (original.Kind == Concept)
+        {
+            Word satisfied = ConstExpr(w, 2);
+            Need(w, ';');
+            Id value = Declare(w, w.ScopeId, original.Name, Constant, Boolean, original.Flags);
+            w.Names[value].Value = satisfied;
+        }
+        else Declarators(w, pattern.Owner, original.Flags, 0);
+        Id result = Find(w, w.ScopeId, original.Name);
+        if (!result) Fail(w, "invalid template instance");
+        if (!guide && original.Kind == GenericRecord) w.Shapes[w.Names[result].TypeId].Generic = instance;
+        item.Result = result;
+        if (original.Kind == GenericFunction)
+            w.Routines[w.Names[result].Offset].Origin = pattern.SymbolId;
+        w.File = file;
+        w.Position = pos;
+        w.ScopeId = scope;
+        w.Specializing = active;
+        w.HalfAngle = outerHalf;
+        w.ActiveInstance = parentInstance;
+        --w.Recursion;
+        return result;
+    }
+
+    auto PatternMatch(Workspace& w, Id index, Id primary, Id count, const Word* args, Word* keys,
+        Id& specificity) noexcept -> bool
+    {
+        const auto& pattern = w.Patterns[index];
+        const auto& original = w.Names[pattern.SymbolId];
+        Id file = w.File;
+        Id scope = w.ScopeId;
+        Id pos = w.Position;
+        Id savedHalf = w.HalfAngle;
+        w.HalfAngle = 0;
+        w.Position = pattern.Partial + 1;
+        w.File = original.ModuleId;
+        w.ScopeId = original.Scope;
+        bool valid = true;
+        for (Id i = 0; i < count && valid && !w.Status; ++i)
+        {
+            if (i && !Take(w, ','))
+            {
+                if (w.Patterns[primary].Defaults[i] && Kind(w) == '>') break;
+                valid = false;
+                break;
+            }
+            Id type = static_cast<Id>(args[i]);
+            if (Kind(w) == Literal || At(w, "true") || At(w, "false"))
+            {
+                ++specificity;
+                valid = ConstAtom(w) == args[i];
+                continue;
+            }
+            Id slot = 0;
+            while (slot < pattern.Count && pattern.Names[slot] != w.Stream[w.Position].Link) ++slot;
+            if (slot == pattern.Count)
+            {
+                ++specificity;
+                if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '<' &&
+                    w.Stream[w.Position + 3].Kind == ',')
+                {
+                    Id nested = Lookup(w, w.ScopeId, Name(w));
+                    Id instance = w.Shapes[type].Generic;
+                    if (!instance || w.Names[nested].Kind != GenericRecord ||
+                        w.Names[w.Shapes[type].Declaration].Name != w.Names[nested].Name)
+                    {
+                        valid = false;
+                        break;
+                    }
+                    const auto& actual = w.Instances[instance];
+                    const auto& originalTemplate = w.Patterns[actual.PatternId];
+                    Need(w, '<');
+                    Id part = 0;
+                    do
+                    {
+                        if (part >= originalTemplate.Count)
+                        {
+                            valid = false;
+                            break;
+                        }
+                        Id parameter = 0;
+                        while (parameter < pattern.Count &&
+                            pattern.Names[parameter] != w.Stream[w.Position].Link) ++parameter;
+                        if (parameter < pattern.Count)
+                        {
+                            keys[parameter] = actual.Keys[part];
+                            ++w.Position;
+                        }
+                        else
+                        {
+                            Word concrete = originalTemplate.Types[part] ?
+                                ConstExpr(w, 2, true) : TypeName(w);
+                            if (concrete != actual.Keys[part]) valid = false;
+                            ++specificity;
+                        }
+                        ++part;
+                    }
+                    while (valid && Take(w, ',') && !w.Status);
+                    if (!valid) break;
+                    if (Kind(w) == ShiftRight) w.HalfAngle = w.Position;
+                    else Need(w, '>');
+                    continue;
+                }
+                if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '<' &&
+                    w.Stream[w.Position + 2].Kind == Identifier &&
+                    (w.Stream[w.Position + 3].Kind == ShiftRight || w.Stream[w.Position + 3].Kind == '>'))
+                {
+                    Id nested = Lookup(w, w.ScopeId, w.Stream[w.Position].Link);
+                    Id argument = w.Stream[w.Position + 2].Link;
+                    Id generic = w.Shapes[type].Generic;
+                    if (!generic || !TemplateName(w.Names[nested].Kind))
+                    {
+                        valid = false;
+                        break;
+                    }
+                    const auto& actual = w.Instances[generic];
+                    const auto& model = w.Patterns[w.Names[nested].Offset];
+                    const auto& source = w.Patterns[actual.PatternId];
+                    Id target = 0;
+                    while (target < pattern.Count && pattern.Names[target] != argument) ++target;
+                    if (target == pattern.Count || model.Count != 1)
+                    {
+                        valid = false;
+                        break;
+                    }
+                    Id from = 0;
+                    if (w.Names[nested].Kind == GenericAlias)
+                    {
+                        // Invert a simple alias by locating its argument in
+                        // the underlying specialization, then substitute to
+                        // verify the fixed arguments too.
+                        Id cursor = model.Body;
+                        while (w.Stream[cursor].Kind && w.Stream[cursor].Kind != ';' &&
+                            w.Stream[cursor].Kind != '<') ++cursor;
+                        if (w.Stream[cursor].Kind != '<' ||
+                            w.Stream[cursor - 1].Link != w.Names[source.SymbolId].Name)
+                        {
+                            valid = false;
+                            break;
+                        }
+                        ++cursor;
+                        while (w.Stream[cursor].Kind && w.Stream[cursor].Kind != ';' &&
+                            w.Stream[cursor].Link != model.Names[0])
+                        {
+                            if (w.Stream[cursor].Kind == ',') ++from;
+                            ++cursor;
+                        }
+                    }
+                    else if (w.Names[source.SymbolId].Name != w.Names[nested].Name)
+                    {
+                        valid = false;
+                        break;
+                    }
+                    if (from >= source.Count)
+                    {
+                        valid = false;
+                        break;
+                    }
+                    Word values[GenericLimit]{};
+                    values[0] = actual.Keys[from];
+                    Id check = Instantiate(w, w.Names[nested].Offset, values);
+                    valid = w.Names[check].TypeId == type;
+                    keys[target] = values[0];
+                    w.Position += 3;
+                    if (Kind(w) == ShiftRight) w.HalfAngle = w.Position;
+                    else Need(w, '>');
+                    continue;
+                }
+                Id concrete = TypeName(w);
+                if (Take(w, '['))
+                {
+                    Id extent = Name(w);
+                    Need(w, ']');
+                    if (w.Shapes[type].Kind != ArrayType) valid = false;
+                    for (Id j = 0; j < pattern.Count; ++j)
+                        if (pattern.Names[j] == extent) keys[j] = w.Shapes[type].Count;
+                    type = w.Shapes[type].Base;
+                }
+                valid = valid && concrete && concrete == type;
+                continue;
+            }
+            ++w.Position;
+            if (pattern.Pack == slot + 1 && Take(w, Dots))
+            {
+                if (pattern.Count + count - i > GenericLimit)
+                    return Limit(w, "partial specialization arguments exceed storage");
+                keys[slot] = count - i;
+                for (Id j = i; j < count; ++j)
+                    keys[pattern.Count + j - i] = args[j];
+                break;
+            }
+            if (Take(w, '['))
+            {
+                ++specificity;
+                Id extent = Kind(w) == Identifier ? Name(w) : 0;
+                Need(w, ']');
+                if (!extent && w.Shapes[type].Count) valid = false;
+                if (w.Shapes[type].Kind != ArrayType)
+                {
+                    valid = false;
+                    break;
+                }
+                for (Id j = 0; j < pattern.Count; ++j)
+                {
+                    if (pattern.Names[j] == extent) keys[j] = w.Shapes[type].Count;
+                }
+                type = w.Shapes[type].Base;
+            }
+            else if (Take(w, '*'))
+            {
+                if (w.Shapes[type].Kind != PointerType) valid = false;
+                type = w.Shapes[type].Base;
+            }
+            else if (Take(w, '&') || Take(w, Both))
+            {
+                if (w.Shapes[type].Kind != ReferenceType) valid = false;
+                type = w.Shapes[type].Base;
+            }
+            if (keys[slot] && keys[slot] != type) valid = false;
+            keys[slot] = type;
+        }
+        if (valid && pattern.Pack && Take(w, ','))
+        {
+            valid = Kind(w) == Identifier &&
+                w.Stream[w.Position].Link == pattern.Names[pattern.Pack - 1];
+            if (valid)
+            {
+                ++w.Position;
+                valid = Take(w, Dots);
+            }
+        }
+        valid = valid && Kind(w) == '>';
+        for (Id i = 0; i < pattern.Count && valid && !w.Status; ++i)
+        {
+            if (!pattern.Constraints[i]) continue;
+            Word bound[GenericLimit]{};
+            bound[0] = keys[i];
+            Id conceptId = Instantiate(w, w.Names[pattern.Constraints[i]].Offset, bound);
+            valid = w.Names[conceptId].Value != 0;
+        }
+        w.Position = pos;
+        w.ScopeId = scope;
+        w.File = file;
+        w.HalfAngle = savedHalf;
+        return valid;
+    }
+
+    auto Specialize(Workspace& w, Id symbol, Id supplied) noexcept -> Id
+    {
+        const auto& entry = w.Names[symbol];
+        Id index = 0;
+        for (Id id = symbol; id; id = w.Names[id].Next)
+        {
+            const auto& item = w.Names[id];
+            if (item.Name != entry.Name || item.Scope != entry.Scope || item.Kind != entry.Kind) continue;
+            if (!w.Patterns[item.Offset].Partial)
+            {
+                index = item.Offset;
+                break;
+            }
+        }
+        if (!index) return Fail(w, "missing primary template");
+        const auto& pattern = w.Patterns[index];
+        Word keys[GenericLimit]{};
+        Need(w, '<');
+        for (Id i = 0; i < pattern.Count && !w.Status; ++i)
+        {
+            if (pattern.Pack == i + 1)
+            {
+                Id n = 0;
+                while (Kind(w) && Kind(w) != '>' && Kind(w) != ShiftRight && !w.Status)
+                {
+                    if (i || n) Need(w, ',');
+                    Id marker = Kind(w) == Identifier
+                        ? Lookup(w, w.ScopeId, w.Stream[w.Position].Link) : 0;
+                    if (pattern.Types[i] && (At(w, "sizeof") || At(w, "alignof"))
+                        && w.Stream[w.Position + 1].Kind == '('
+                        && w.Stream[w.Stream[w.Position + 1].Link + 1].Kind == Dots)
+                    {
+                        Id start = w.Position;
+                        Id end = w.Stream[start + 1].Link;
+                        Id pack = PackIn(w, start + 2, end);
+                        Id saved = w.Expansion;
+                        for (Id j = 0; j < w.Names[pack].Value && !w.Status; ++j)
+                        {
+                            if (pattern.Count + n >= GenericLimit)
+                                return Limit(w, "template argument pack too large");
+                            w.Position = start;
+                            w.Expansion = j + 1;
+                            keys[pattern.Count + n++] = ConstExpr(w, 2, true);
+                        }
+                        w.Expansion = saved;
+                        w.Position = end + 2;
+                    }
+                    else if (w.Names[marker].Kind == PackArgument &&
+                        w.Stream[w.Position + 1].Kind == Dots)
+                    {
+                        w.Position += 2;
+                        const auto& parent = w.Instances[w.Names[marker].Member];
+                        Id offset = w.Patterns[parent.PatternId].Count;
+                        for (Id j = 0; j < w.Names[marker].Value; ++j)
+                        {
+                            if (pattern.Count + n >= GenericLimit)
+                                return Limit(w, "template argument pack too large");
+                            keys[pattern.Count + n++] = parent.Keys[offset + j];
+                        }
+                    }
+                    else
+                    {
+                        if (pattern.Count + n >= GenericLimit)
+                            return Limit(w, "template argument pack too large");
+                        Word value = pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w);
+                        if (!pattern.Types[i] && !value) return Fail(w, "expected a pack type");
+                        keys[pattern.Count + n++] = value;
+                    }
+                }
+                if (!n && supplied && pattern.Arguments)
+                {
+                    Id at = pattern.Arguments + 1;
+                    Id end = w.Stream[pattern.Arguments].Link;
+                    while (at < end && w.Stream[at].Link != pattern.Names[i])
+                    {
+                        if (w.Stream[at].Kind == ',') supplied = w.Tree[supplied].Next;
+                        ++at;
+                    }
+                    while (at < end && supplied)
+                    {
+                        if (pattern.Count + n >= GenericLimit)
+                            return Limit(w, "too many inferred template arguments");
+                        Id item = w.Tree[supplied].TypeId;
+                        if (w.Stream[at + 1].Kind == Both && Stable(w, supplied))
+                            item = ReferenceTo(w, item);
+                        keys[pattern.Count + n++] = item;
+                        supplied = w.Tree[supplied].Next;
+                    }
+                }
+                keys[i] = n;
+                break;
+            }
+            bool omitted = Kind(w) == '>' || Kind(w) == ShiftRight;
+            Id pos = w.Position;
+            Id scope = w.ScopeId;
+            Id module = w.File;
+            Id half = w.HalfAngle;
+            if (omitted)
+            {
+                if (!pattern.Defaults[i] && supplied && pattern.Arguments)
+                {
+                    Id arg = supplied;
+                    Id posArg = pattern.Arguments + 1;
+                    Id endArg = w.Stream[pattern.Arguments].Link;
+                    while (arg && posArg < endArg && w.Stream[posArg].Link != pattern.Names[i])
+                    {
+                        if (w.Stream[posArg].Kind == ',') arg = w.Tree[arg].Next;
+                        ++posArg;
+                    }
+                    if (arg && posArg < endArg)
+                    {
+                        keys[i] = w.Tree[arg].TypeId;
+                        if (w.Stream[posArg + 1].Kind == Both && Stable(w, arg))
+                            keys[i] = ReferenceTo(w, w.Tree[arg].TypeId);
+                        if (w.Stream[posArg + 1].Kind == '*')
+                            keys[i] = w.Shapes[Decay(w, static_cast<Id>(keys[i]))].Base;
+                        if (keys[i]) continue;
+                    }
+                }
+                if (!pattern.Defaults[i]) return Fail(w, "missing template argument");
+                // Default arguments are resolved at the declaration and
+                // can depend on arguments which precede them.
+                const auto& generic = w.Names[pattern.SymbolId];
+                w.ScopeId = NewScope(w, generic.Scope);
+                w.File = generic.ModuleId;
+                w.HalfAngle = 0;
+                for (Id j = 0; j < i; ++j)
+                {
+                    Id type = pattern.Types[j];
+                    if (type >= TypeLimit) type = static_cast<Id>(keys[type - TypeLimit]);
+                    if (!type) Declare(w, w.ScopeId, pattern.Names[j], Alias,
+                        static_cast<Id>(keys[j]), 0);
+                    else
+                    {
+                        Id argument = Declare(w, w.ScopeId, pattern.Names[j], Constant, type, 0);
+                        w.Names[argument].Value = keys[j];
+                    }
+                }
+                w.Position = pattern.Defaults[i];
+            }
+            else if (i) Need(w, ',');
+            if (pattern.Types[i] < TypeLimit && w.Shapes[pattern.Types[i]].Kind == ReferenceType)
+            {
+                Id target = Qualified(w);
+                if (w.Names[target].Kind != Global && w.Names[target].Kind != Constant)
+                    return Fail(w, "reference argument must name a static object");
+                keys[i] = target;
+            }
+            else if (pattern.Types[i]) keys[i] = ConstExpr(w, 2, true);
+            else
+            {
+                keys[i] = TypeName(w);
+                if (!keys[i]) return Fail(w, "invalid type argument");
+            }
+            if (omitted)
+            {
+                w.Position = pos;
+                w.ScopeId = scope;
+                w.File = module;
+                w.HalfAngle = half;
+            }
+        }
+        if (Kind(w) == ShiftRight) w.HalfAngle = w.Position;
+        else if (!Need(w, '>')) return 0;
+        Id best = 0;
+        Id rank = 0;
+        Word selected[GenericLimit]{};
+        for (Id id = symbol; id; id = w.Names[id].Next)
+        {
+            const auto& item = w.Names[id];
+            if (item.Name != entry.Name || item.Scope != entry.Scope || item.Kind != entry.Kind
+                || !w.Patterns[item.Offset].Partial) continue;
+            Word deduced[GenericLimit]{};
+            Word flat[GenericLimit]{};
+            Id count = pattern.Count;
+            for (Id j = 0; j < count; ++j) flat[j] = keys[j];
+            if (pattern.Pack)
+            {
+                Id length = static_cast<Id>(keys[pattern.Pack - 1]);
+                for (Id j = 0; j < length; ++j)
+                    flat[pattern.Pack - 1 + j] = keys[pattern.Count + j];
+                count = pattern.Count - 1 + length;
+            }
+            Id specificity = 0;
+            if (PatternMatch(w, item.Offset, index, count, flat, deduced, specificity)
+                && (!best || specificity > rank))
+            {
+                best = item.Offset;
+                rank = specificity;
+                for (Id j = 0; j < GenericLimit; ++j) selected[j] = deduced[j];
+            }
+        }
+        if (best) return Instantiate(w, best, selected);
+        return Instantiate(w, index, keys);
+    }
+
+    auto ObjectMethod(Workspace& w, Id type, Id id) noexcept -> Id
+    {
+        if (w.Names[id].Kind != GenericFunction) return id;
+        const auto& pattern = w.Patterns[w.Names[id].Offset];
+        if (!pattern.Owner || pattern.Count != 1 || !Is(w, pattern.Arguments + 1, "this"))
+            return id;
+        Word keys[GenericLimit]{};
+        keys[0] = type;
+        return Instantiate(w, w.Names[id].Offset, keys);
+    }
+
+    auto RequiredCall(Workspace& w, Id type) noexcept -> Id
+    {
+        Id name = Name(w);
+        Id symbol = Find(w, w.Shapes[type].Scope, name);
+        if (Take(w, '='))
+        {
+            Id source = Decay(w, w.Names[Qualified(w)].TypeId);
+            Id target = Plain(w, w.Names[symbol].TypeId);
+            if (!source || w.Names[symbol].Kind != Field) return 0;
+            if (w.Shapes[source].Kind == PointerType && w.Shapes[source].Base == VoidType &&
+                target != source) return 0;
+            return Constructible(w, target, &source, 1, false, false) ? target : 0;
+        }
+        if (Kind(w) != '(') return w.Names[symbol].TypeId;
+        symbol = ObjectMethod(w, type, symbol);
+        Id types[ArgumentLimit]{};
+        Id count = 0;
+        Need(w, '(');
+        while (Kind(w) && Kind(w) != ')')
+        {
+            if (count == ArgumentLimit) return Limit(w, "too many required arguments");
+            if (Eat(w, "static_cast"))
+            {
+                Need(w, '<');
+                Id result = TypeName(w);
+                Need(w, '>');
+                Need(w, '(');
+                Id source = w.Names[Qualified(w)].TypeId;
+                Need(w, ')');
+                if (Plain(w, result) != Plain(w, source) &&
+                    !Constructible(w, result, &source, 1, false, false)) result = 0;
+                types[count++] = Decay(w, result);
+            }
+            else
+            {
+                Id arg = Qualified(w);
+                if (!arg) return Fail(w, "unknown required argument");
+                types[count++] = Decay(w, w.Names[arg].TypeId);
+            }
+            if (!Take(w, ',')) break;
+        }
+        Need(w, ')');
+        if (w.Names[symbol].Kind == GenericFunction)
+        {
+            const auto& pattern = w.Patterns[w.Names[symbol].Offset];
+            if (Is(w, pattern.Arguments + 1, "this") && pattern.Count == count + 1)
+            {
+                Word keys[GenericLimit]{};
+                keys[0] = type;
+                for (Id i = 0; i < count; ++i) keys[i + 1] = types[i];
+                symbol = Instantiate(w, w.Names[symbol].Offset, keys);
+            }
+        }
+        for (Id id = symbol; id; id = w.Names[id].Next)
+        {
+            const auto& item = w.Names[id];
+            if (item.Name != name || item.Scope != w.Names[symbol].Scope || item.Kind != Routine) continue;
+            const auto& fn = w.Routines[item.Offset];
+            if (count > fn.Count || (count < fn.Count && !w.Arguments[fn.First + count].Init))
+                continue;
+            Id i = 0;
+            while (i < count && types[i] == Decay(w, w.Arguments[fn.First + i].TypeId)) ++i;
+            if (i == count && !(fn.Flags & Deleted)) return item.TypeId;
+        }
+        return 0;
+    }
+
+    auto RequiredSource(Workspace& w) noexcept -> Id
+    {
+        if (Eat(w, "declval")) return DeclvalType(w);
+        return w.Names[Qualified(w)].TypeId;
+    }
+
+    auto RequiredCast(Workspace& w) noexcept -> Id
+    {
+        Need(w, '<');
+        Id result = TypeName(w);
+        Need(w, '>');
+        Need(w, '(');
+        Id source = RequiredSource(w);
+        Need(w, ')');
+        if (result == VoidType || Plain(w, source) == Plain(w, result)) return result;
+        return Constructible(w, result, &source, 1, false, false) ? result : 0;
+    }
+
+    // Resolve requirement parameters without allocating runtime objects.
+    // Check both argument types and the trailing return-type constraint.
+    auto Requirements(Workspace& w) noexcept -> bool
+    {
+        Id outer = w.ScopeId;
+        w.ScopeId = NewScope(w, outer);
+        Function parameters{};
+        if (Kind(w) == '(') Parameters(w, parameters);
+        for (Id i = 0; i < parameters.Count; ++i)
+        {
+            const auto& arg = w.Arguments[parameters.First + i];
+            Declare(w, w.ScopeId, arg.Name, Local, arg.TypeId, 0);
+        }
+        bool satisfied = true;
+        Need(w, '{');
+        while (Kind(w) && Kind(w) != '}')
+        {
+            if (Eat(w, "requires"))
+            {
+                if (!ConstExpr(w, 2)) satisfied = false;
+                Need(w, ';');
+                continue;
+            }
+            if (Eat(w, "typename"))
+            {
+                if (!TypeName(w)) satisfied = false;
+                Need(w, ';');
+                continue;
+            }
+            if (Kind(w) == Qualify && Is(w, w.Position + 1, "new"))
+            {
+                w.Position += 2;
+                if (Kind(w) == '(') Group(w);
+                Id object = TypeName(w);
+                if (!Constructible(w, object, nullptr, 0, false, false)) satisfied = false;
+                Need(w, ';');
+                continue;
+            }
+            bool compound = Take(w, '{');
+            bool negate = Take(w, '!');
+            bool indirect = Take(w, '*');
+            bool prefix = Take(w, PlusPlus) || Take(w, MinusMinus);
+            bool cast = Eat(w, "static_cast");
+            Id operand = cast ? 0 : Qualified(w);
+            Id type = cast ? RequiredCast(w) : Plain(w, w.Names[operand].TypeId);
+            Id target = 0;
+            if (cast)
+            {
+                if (Take(w, '.')) type = RequiredCall(w, Plain(w, type));
+            }
+            else if (Take(w, '='))
+            {
+                target = ReferenceTo(w, type);
+                Id rhs = Eat(w, "static_cast") ? RequiredCast(w) : RequiredSource(w);
+                if (Plain(w, rhs) != type && !Constructible(w, type, &rhs, 1, false, false))
+                    type = 0;
+                else type = target;
+            }
+            else if (indirect)
+            {
+                type = Decay(w, type);
+                if (w.Shapes[type].Kind == PointerType && w.Shapes[type].Base != VoidType)
+                    type = ReferenceTo(w, w.Shapes[type].Base);
+                else
+                {
+                    Id method = Find(w, w.Shapes[type].Scope, OperatorBase + '*');
+                    type = w.Names[method].TypeId;
+                }
+            }
+            else if (prefix || Take(w, PlusPlus) || Take(w, MinusMinus))
+            {
+                if (w.Shapes[type].Kind != PointerType && (type < Char || type > ULong))
+                    type = 0;
+                else if (prefix) type = ReferenceTo(w, type);
+            }
+            else if (Precedence(Kind(w)) == 8 || Precedence(Kind(w)) == 9)
+            {
+                Id op = Kind(w);
+                ++w.Position;
+                Id right = Plain(w, RequiredSource(w));
+                if (w.Shapes[type].Kind == RecordType)
+                {
+                    Id symbol = Find(w, w.Shapes[type].Scope, OperatorBase + op);
+                    type = w.Names[symbol].TypeId;
+                }
+                else type = (type == right && type != VoidType) ? Boolean : 0;
+            }
+            else if (w.Names[operand].Kind == Alias && Kind(w) == '{')
+            {
+                Need(w, '{');
+                Need(w, '}');
+                if (!Constructible(w, type, nullptr, 0, false, false)) type = 0;
+            }
+            else if (w.Names[operand].Kind == Alias && Kind(w) == '(')
+            {
+                Id types[GenericLimit]{};
+                if (parameters.Count > GenericLimit)
+                    return Limit(w, "too many constructor requirement arguments");
+                for (Id i = 0; i < parameters.Count; ++i)
+                    types[i] = Plain(w, w.Arguments[parameters.First + i].TypeId);
+                if (!Constructible(w, type, types, parameters.Count, false, false))
+                    satisfied = false;
+                Group(w);
+            }
+            else if (w.Names[operand].Kind == GenericFunction && Kind(w) == '(')
+            {
+                const auto& pattern = w.Patterns[w.Names[operand].Offset];
+                Id end = w.Stream[w.Position].Link;
+                ++w.Position;
+                Id count = 0;
+                while (w.Position < end && !w.Status)
+                {
+                    if (Kind(w) == '[')
+                    {
+                        Group(w);
+                        if (Kind(w) == '(') Group(w);
+                        if (Take(w, Arrow) && !TypeName(w)) satisfied = false;
+                        if (Kind(w) != '{') return Fail(w, "invalid lambda requirement");
+                        Group(w);
+                    }
+                    else if (!Qualified(w))
+                        return Fail(w, "unknown argument in required call");
+                    ++count;
+                    if (!Take(w, ',')) break;
+                }
+                Need(w, ')');
+                Id expected = 0;
+                Id pos = pattern.Arguments + 1;
+                while (pos < w.Stream[pattern.Arguments].Link)
+                {
+                    if (pos == pattern.Arguments + 1 || w.Stream[pos].Kind == ',') ++expected;
+                    ++pos;
+                }
+                if (!pattern.Pack && count != expected) satisfied = false;
+                type = w.Names[operand].TypeId;
+                if (!type) type = Auto;
+            }
+            else if (Take(w, Arrow))
+            {
+                if (w.Shapes[type].Kind != PointerType) satisfied = false;
+                type = RequiredCall(w, w.Shapes[type].Base);
+            }
+            else if (Take(w, '.')) type = RequiredCall(w, type);
+            else if (Take(w, '%'))
+            {
+                Id second = w.Names[Qualified(w)].TypeId;
+                if (type < Char || type > ULong || type != second) type = 0;
+            }
+            else Fail(w, "unsupported requirement expression");
+            if (negate && type)
+            {
+                if (Constructible(w, Boolean, &type, 1, false, false)) type = Boolean;
+                else type = 0;
+            }
+            if (!type || (target && type != target)) satisfied = false;
+            if (compound) Need(w, '}');
+            if (Take(w, Arrow))
+            {
+                Id conceptId = Lookup(w, w.ScopeId, Name(w));
+                while (Take(w, Qualify)) conceptId = Find(w, Region(w, conceptId), Name(w));
+                if (w.Names[conceptId].Kind != Concept) Fail(w, "unknown result concept");
+                Word keys[GenericLimit]{};
+                keys[0] = type;
+                Id count = 1;
+                if (Take(w, '<'))
+                {
+                    do
+                    {
+                        if (count == GenericLimit) return Limit(w, "too many result constraints");
+                        keys[count++] = TypeName(w);
+                    }
+                    while (Take(w, ','));
+                    if (Kind(w) == ShiftRight) w.HalfAngle = w.Position;
+                    else Need(w, '>');
+                }
+                if (type && count == w.Patterns[w.Names[conceptId].Offset].Count && !w.Status)
+                {
+                    Id test = Instantiate(w, w.Names[conceptId].Offset, keys);
+                    if (!w.Names[test].Value) satisfied = false;
+                }
+                else satisfied = false;
+            }
+            Need(w, ';');
+        }
+        Need(w, '}');
+        w.ScopeId = outer;
+        return satisfied;
+    }
+
+    auto Index(Workspace& w) noexcept -> bool
+    {
+        InitializeTypes(w);
+        for (Id i = 0; i < w.Sorted && !w.Status; ++i)
+        {
+            w.File = w.Order[i];
+            w.Position = w.Files[w.File].Body;
+            Declarations(w, 0, 0);
+            if (!(i & 15u)) Cooperate(w);
+            if (w.Position != w.Files[w.File].Last) Fail(w, "unexpected declaration boundary");
+        }
+        return !w.Status;
+    }
+}
