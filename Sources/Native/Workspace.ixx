@@ -80,6 +80,7 @@ export namespace luna::native
         Id Owner;
         Id SymbolId;
         Id Arguments;
+        Id ClosureStart;
         Id Partial;
         Id Guide;
         Id MemberOf[GenericLimit];

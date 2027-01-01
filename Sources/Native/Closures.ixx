@@ -73,14 +73,14 @@ export namespace luna::native
             Capture(w, type, name, value, reference, first, last);
         }
         Need(w, ']');
-        w.ScopeId = shape.Scope;
-        Signature(w, type, OperatorBase + '(', Auto, ClosureBody);
-        w.ScopeId = outer;
-        Id symbol = Find(w, shape.Scope, OperatorBase + '(');
-        auto& fn = w.Routines[w.Names[symbol].Offset];
+        Id symbol = ClosureMethod(w, type, 0);
+        const auto& method = w.Names[symbol];
+        bool generic = method.Kind == GenericFunction;
+        auto& fn = w.Routines[generic ? 0 : method.Offset];
+        Id body = generic ? w.Patterns[method.Offset].ClosureStart : fn.Body;
         if (all)
         {
-            for (Id i = fn.Body + 1; i < fn.End && !w.Status; ++i)
+            for (Id i = body + 1; i < w.Stream[body].Link && !w.Status; ++i)
             {
                 if (w.Stream[i].Kind != Identifier || w.Stream[i - 1].Kind == '.'
                     || w.Stream[i - 1].Kind == Arrow || w.Stream[i - 1].Kind == Qualify) continue;
@@ -102,7 +102,7 @@ export namespace luna::native
         }
         if (self && w.Self)
             shape.Enclosing = Capture(w, type, 0, Variable(w, w.Self), false, first, last);
-        if (fn.Flags & ReadOnly)
+        if (method.Flags & ReadOnly)
         {
             for (Id i = shape.First; i; i = w.Names[i].Member)
                 if (w.Shapes[w.Names[i].TypeId].Kind != ReferenceType) w.Names[i].ObjectCv |= 1;
@@ -111,7 +111,7 @@ export namespace luna::native
         Id node = Make(w, ListNode, type, first);
         w.Tree[node].Slot = FrameSpace(w, type);
         w.Tree[node].Right = symbol;
-        if (!first && !all && !fn.ObjectName) fn.Owner = 0;
+        if (!generic && !first && !all && !fn.ObjectName) fn.Owner = 0;
         return node;
     }
 }

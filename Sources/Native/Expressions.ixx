@@ -1009,7 +1009,7 @@ export namespace luna::native
         {
             Id lambda = Closure(w, Expression);
             Id symbol = w.Tree[lambda].Right;
-            if (Abbreviated(w, symbol)) return lambda;
+            if (w.Names[symbol].Kind == GenericFunction || Abbreviated(w, symbol)) return lambda;
             InferResult(w, symbol);
             if (!w.Routines[w.Names[symbol].Offset].Owner) return FunctionValue(w, symbol);
             return lambda;
@@ -1507,7 +1507,8 @@ export namespace luna::native
                     type = baseType;
                     Need(w, Qualify);
                 }
-                Id symbol = Splice(w) ? SpliceName(w, type) : Find(w, w.Shapes[type].Scope, Name(w));
+                Id symbol = Splice(w) ? SpliceName(w, type) :
+                    Find(w, w.Shapes[type].Scope, Eat(w, "operator") ? OperatorName(w) : Name(w));
                 Id name = w.Names[symbol].Name;
                 if (w.Names[symbol].Kind == GenericFunction && Kind(w) == '<')
                 {

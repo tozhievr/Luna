@@ -3371,6 +3371,10 @@ export namespace luna::native
         return range;
     }
 
+    auto OperatorName(Workspace& w) noexcept -> Id;
+
+    auto Template(Workspace& w, Id owner, Id flags) noexcept -> void;
+
     auto ConstField(Workspace& w, Id type, Word value, Id* resultType, Id object = 0) noexcept -> Word
     {
         while (w.Shapes[type].Kind == RecordType && !MetaSpan(w, type) && (Kind(w) == '(' || Kind(w) == '['))
@@ -3413,10 +3417,11 @@ export namespace luna::native
             const auto& shape = w.Shapes[type];
             if (shape.Kind != RecordType) return Fail(w, "expected constant object");
             Id member = Take(w, '*') ? ConstIndirectMember(w, type) :
-                Splice(w) ? SpliceName(w, type) : Find(w, shape.Scope, Name(w));
+                Splice(w) ? SpliceName(w, type) :
+                Find(w, shape.Scope, Eat(w, "operator") ? OperatorName(w) : Name(w));
             if (!CheckAccess(w, member)) return 0;
             const auto& field = w.Names[member];
-            if (field.Kind == Routine && Kind(w) == '(')
+            if ((field.Kind == Routine || field.Kind == GenericFunction) && (Kind(w) == '(' || Kind(w) == '<'))
             {
                 value = ConstCall(w, member, value, object);
                 object = 0;
@@ -4003,6 +4008,17 @@ export namespace luna::native
         return symbol;
     }
 
+    auto ClosureMethod(Workspace& w, Id type, Id flags) noexcept -> Id
+    {
+        Id outer = w.ScopeId;
+        w.ScopeId = w.Shapes[type].Scope;
+        if (Kind(w) == '<') Template(w, type, ClosureBody | flags);
+        else Signature(w, type, OperatorBase + '(', Auto, ClosureBody | flags);
+        Id symbol = Find(w, w.ScopeId, OperatorBase + '(');
+        w.ScopeId = outer;
+        return symbol;
+    }
+
     auto ConstClosure(Workspace& w, Id* resultType) noexcept -> Word
     {
         Id outer = w.ScopeId;
@@ -4042,19 +4058,19 @@ export namespace luna::native
         }
         Need(w, ']');
         Id last = w.Symbols;
-        w.ScopeId = scope;
-        Signature(w, type, OperatorBase + '(', Auto, ClosureBody | Immediate);
-        w.ScopeId = outer;
-        Id symbol = Find(w, scope, OperatorBase + '(');
-        auto& fn = w.Routines[w.Names[symbol].Offset];
-        if (!fn.Body) return Fail(w, "missing constant lambda body");
-        if (!all && last < begin && !fn.ObjectName) fn.Owner = 0;
-        Id flags = (fn.Flags & ReadOnly) ? Immediate : 0;
+        Id symbol = ClosureMethod(w, type, Immediate);
+        const auto& method = w.Names[symbol];
+        bool generic = method.Kind == GenericFunction;
+        auto& fn = w.Routines[generic ? 0 : method.Offset];
+        Id body = generic ? w.Patterns[method.Offset].ClosureStart : fn.Body;
+        if (!body) return Fail(w, "missing constant lambda body");
+        if (!generic && !all && last < begin && !fn.ObjectName) fn.Owner = 0;
+        Id flags = (method.Flags & ReadOnly) ? Immediate : 0;
         for (Id i = begin; i <= last; ++i)
             if (w.Names[i].Scope == scope && w.Names[i].Kind == Constant) w.Names[i].Flags |= flags;
         if (all)
         {
-            for (Id i = fn.Body + 1; i < fn.End && !w.Status; ++i)
+            for (Id i = body + 1; i < w.Stream[body].Link && !w.Status; ++i)
             {
                 Id prev = w.Stream[i - 1].Kind;
                 if (w.Stream[i].Kind != Identifier || prev == '.' || prev == Arrow || prev == Qualify) continue;
@@ -5306,8 +5322,6 @@ export namespace luna::native
         return type;
     }
 
-    auto OperatorName(Workspace& w) noexcept -> Id;
-
     auto Typedef(Workspace& w, Id flags) noexcept -> void
     {
         bool record = At(w, "struct") || At(w, "class") || At(w, "union");
@@ -6507,8 +6521,6 @@ export namespace luna::native
         w.ScopeId = parent;
     }
 
-    auto Template(Workspace& w, Id owner, Id flags) noexcept -> void;
-
     auto AssertionMessage(Workspace& w, bool display) noexcept -> void
     {
         if (Kind(w) == String)
@@ -6970,6 +6982,26 @@ export namespace luna::native
         Id alignment = 0;
         Decorators(w, flags, alignment);
         pattern.Body = w.Position;
+        if (flags & ClosureBody)
+        {
+            if (Kind(w) == '(')
+            {
+                pattern.Arguments = w.Position;
+                Group(w);
+            }
+            if (!At(w, "mutable")) flags |= ReadOnly;
+            while (Kind(w) && Kind(w) != '{' && Kind(w) != ';') Group(w);
+            if (Kind(w) != '{')
+            {
+                Fail(w, "expected generic lambda body");
+                return;
+            }
+            pattern.ClosureStart = w.Position;
+            pattern.SymbolId = Declare(w, w.ScopeId, OperatorBase + '(', GenericFunction, Auto, flags);
+            w.Names[pattern.SymbolId].Offset = index;
+            Group(w);
+            return;
+        }
         if (owner && Eat(w, "friend"))
         {
             if (Eat(w, "class") || Eat(w, "struct"))
@@ -7319,6 +7351,8 @@ export namespace luna::native
             Id value = Declare(w, w.ScopeId, original.Name, Constant, Boolean, original.Flags);
             w.Names[value].Value = satisfied;
         }
+        else if (original.Kind == GenericFunction && (original.Flags & ClosureBody))
+            Signature(w, pattern.Owner, original.Name, Auto, original.Flags);
         else Declarators(w, pattern.Owner, original.Flags, 0);
         Id result = item.Rejected ? 0 : Find(w, w.ScopeId, original.Name);
         if (!result && !item.Rejected) Fail(w, "invalid template instance");

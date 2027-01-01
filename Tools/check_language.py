@@ -1731,6 +1731,16 @@ def check(folder, driver):
     program("""constexpr auto fact=[](this auto self,int n)->int{return n?n*self(n-1):1;};
         static_assert(fact(5)==120);int main(){return fact(3)*7;}""")
 
+    program("""constexpr auto add=[k=4]<class t>(t x){return k+x;};
+        static_assert(add(3)==7 && add(4L)==8L);int main(){return add(38);}""")
+    program("""constexpr auto plus=[]<int n>(){return n+2;};
+        static_assert(plus.operator()<4>()==6);int main(){return plus.operator()<40>();}""")
+    program("""int main(){int i=2;auto f=[i]<typename T>(T a){return a+i;};
+        auto g=[&]<int n>(){i+=n;};g.operator()<3>();return f(35)+i;}""")
+
+    rejects("int main(){auto g=[]<int n>(){return n;};return g();}")
+    rejects("int main(){auto g=[]<class t>(t a){return a;};return g(42,2);}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
