@@ -1378,11 +1378,27 @@ export namespace luna::native
             Generate(w, node.Left);
             Emit(w, 0xc0bc0f48, 4); // bsf rax,rax
         }
-        else if (op == Fence)
+        else if (op == Fence || op == SignalFence)
         {
-            if (node.Left >= 4) Emit(w, 0xf0ae0f, 3);
-            else if (node.Left == 3) Emit(w, 0xf8ae0f, 3);
-            else if (node.Left) Emit(w, 0xe8ae0f, 3);
+            // Native emits memory accesses in order. On x86-64 only a
+            // sequentially consistent thread fence needs a hardware barrier.
+            // Always evaluate a dynamic order, even for a signal fence.
+            const auto& order = w.Tree[node.Left];
+            bool dynamic = order.Op != ImmediateNode;
+            if (dynamic) Generate(w, node.Left);
+            if (op == Fence && (dynamic || order.Value == 5))
+            {
+                Id done = 0;
+                if (dynamic)
+                {
+                    done = LabelId(w);
+                    Emit(w, 0x05f883, 3); // cmp eax,5
+                    Emit(w, 0x850f, 2);
+                    Relative(w, done);
+                }
+                Emit(w, 0xf0ae0f, 3);
+                if (done) Here(w, done);
+            }
         }
         else if (op == AtomicLoad)
         {

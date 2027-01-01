@@ -1851,6 +1851,13 @@ def check(folder, driver):
         struct b:a{using a::a;int k=2;};constexpr int f(){b v(15,25);return v.n+v.k;}
         static_assert(f()==42);int main(){return f();}""")
 
+    program("""int n=40;
+        int order(){++n;return n==41?4:5;}
+        int main(){__atomic_signal_fence(order());__atomic_thread_fence(order());return n;}""")
+    rejects("int main(){__atomic_signal_fence(6);}")
+    rejects("int main(){__atomic_thread_fence(-1);}")
+    rejects("int main(){__atomic_thread_fence(0.5);}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

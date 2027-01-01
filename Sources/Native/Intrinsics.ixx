@@ -38,6 +38,7 @@ export namespace luna::native
     constexpr Id LoadPointer = 1119;
     constexpr Id StorePointer = 1120;
     constexpr Id ExchangePointer = 1121;
+    constexpr Id SignalFence = 1122;
 
     auto Builtin(Workspace& w) noexcept -> Id
     {
@@ -51,7 +52,8 @@ export namespace luna::native
         if (Eat(w, "__builtin_bswap32")) return SwapBytes;
         if (Eat(w, "__builtin_bswap64")) return SwapWide;
         if (Eat(w, "__builtin_ctzll") || Eat(w, "__builtin_ctz")) return CountZeros;
-        if (Eat(w, "__atomic_thread_fence") || Eat(w, "__atomic_signal_fence")) return Fence;
+        if (Eat(w, "__atomic_thread_fence")) return Fence;
+        if (Eat(w, "__atomic_signal_fence")) return SignalFence;
         if (Eat(w, "__atomic_compare_exchange")) return ComparePointer;
         if (Eat(w, "__atomic_exchange")) return ExchangePointer;
         if (Eat(w, "__atomic_store")) return StorePointer;
@@ -75,6 +77,44 @@ export namespace luna::native
         return 0;
     }
 
+    auto MakeFence(Workspace& w, Id op, Id order) noexcept -> Id
+    {
+        const auto& arg = w.Tree[order];
+        Id type = Underlying(w, arg.TypeId);
+        if (type < Boolean || type > ULong) return Fail(w, "expected an integer memory order");
+        Word value = 0;
+        if (ConstantNumber(w, order, value))
+        {
+            if (value > 5) return Fail(w, "invalid memory ordering");
+            order = Value(w, Int, value);
+        }
+        return Make(w, op, VoidType, order);
+    }
+
+    // Preserve the known order through a transparent inline wrapper.
+    // A contract, an extra statement or a different argument prevents folding.
+    auto InlineFence(Workspace& w, const Function& fn, Id arg) noexcept -> Id
+    {
+        if (!(fn.Flags & Inline) || fn.Owner || fn.Count != 1 || !arg || w.Tree[arg].Next ||
+            !fn.Body || fn.Contracts || w.Names[fn.SymbolId].TypeId != VoidType) return 0;
+        Id body = fn.Body;
+        Id op = Is(w, body + 1, "__atomic_signal_fence") ? SignalFence :
+            Is(w, body + 1, "__atomic_thread_fence") ? Fence : 0;
+        if (!op || w.Stream[body + 2].Kind != '(') return 0;
+        Id end = w.Stream[body].Link;
+        Id pos = body + 3;
+        if (end == body + 12 && Is(w, pos, "static_cast") && w.Stream[pos + 1].Kind == '<' &&
+            Is(w, pos + 2, "int") && w.Stream[pos + 3].Kind == '>' && w.Stream[pos + 4].Kind == '(' &&
+            w.Stream[pos + 6].Kind == ')') pos += 5;
+        else if (end != body + 6) return 0;
+        if (w.Stream[pos].Kind != Identifier || w.Stream[pos].Link != w.Arguments[fn.First].Name ||
+            w.Stream[end - 2].Kind != ')' || w.Stream[end - 1].Kind != ';') return 0;
+        Word order = 0;
+        if (!ConstantNumber(w, arg, order)) return 0;
+        if (Underlying(w, w.Tree[arg].TypeId) != Underlying(w, w.Arguments[fn.First].TypeId)) return 0;
+        return MakeFence(w, op, arg);
+    }
+
     auto Intrinsic(Workspace& w, Id op, Id first) noexcept -> Id
     {
         Id second = w.Tree[first].Next;
@@ -87,15 +127,15 @@ export namespace luna::native
             ++count;
         }
         Id required = op == CompareExchange || op == ComparePointer ? 6 :
-            op == ExchangePointer ? 4 : op <= Fence ? 1 :
+            op == ExchangePointer ? 4 : op <= Fence || op == SignalFence ? 1 :
             op == AtomicLoad || op == TestSet || op == ClearFlag ? 2 : 3;
         if (count != required) return Fail(w, "incorrect number of builtin arguments");
         if (op == Reverse || op == SwapBytes) return Make(w, op, UInt, first);
         if (op == SwapWide) return Make(w, op, ULong, first);
         if (op <= CountZeros) return Make(w, op, Int, first);
+        if (op == Fence || op == SignalFence) return MakeFence(w, op, first);
         Id order = w.Tree[last].Op == ImmediateNode ? static_cast<Id>(w.Tree[last].Value) : 5;
         if (order > 5) return Fail(w, "invalid memory ordering");
-        if (op == Fence) return Make(w, op, VoidType, order);
         Id pointer = Decay(w, w.Tree[first].TypeId);
         Id type = w.Shapes[pointer].Base;
         Id size = w.Shapes[type].Size;

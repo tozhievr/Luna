@@ -18,6 +18,7 @@ jobs:
         run: |
           python3 -m Tools.check_language
           python3 -m Tools.check_varargs
+          python3 -m Tools.check_atomics
       - name: Compare lexer and parser results with the C++ seed
         run: |
           python3 -m Tools.check_lexer

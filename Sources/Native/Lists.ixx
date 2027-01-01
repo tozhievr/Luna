@@ -8,31 +8,6 @@ export import Native.Intrinsics;
 
 export namespace luna::native
 {
-    auto ConstantNumber(Workspace& w, Id node, Word& value) noexcept -> bool
-    {
-        const auto& item = w.Tree[node];
-        if (item.Op == VariableNode && (w.Names[item.Left].Flags & Immediate) &&
-            w.Names[item.Left].Kind == Local && item.TypeId <= Double)
-        {
-            value = w.Names[item.Left].Value;
-            return true;
-        }
-        if (item.Op == ImmediateNode)
-        {
-            value = item.Value;
-            return true;
-        }
-        if (item.Op != NegateNode && item.Op != InvertNode && item.Op != ConvertNode) return false;
-        if (!ConstantNumber(w, item.Left, value)) return false;
-        Id type = item.TypeId;
-        if (item.Op == ConvertNode)
-            value = ConstantCast(w, value, w.Tree[item.Left].TypeId, type);
-        else if (item.Op == NegateNode && Floating(type))
-            value ^= 1ull << (type == Float ? 31 : 63);
-        else value = Truncate(w, item.Op == NegateNode ? 0 - value : ~value, type);
-        return true;
-    }
-
     auto Narrowing(Workspace& w, Id target, Id node) noexcept -> bool
     {
         Id source = Underlying(w, Decay(w, w.Tree[node].TypeId));

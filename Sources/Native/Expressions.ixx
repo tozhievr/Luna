@@ -262,6 +262,11 @@ export namespace luna::native
         if ((fn.Flags & ImmediateOnly) && !fn.Owner && !(w.Routines[w.Current].Flags & ImmediateOnly))
             return ImmediateCall(w, fn, args);
         if (Plain(w, entry.TypeId) == Auto) InferResult(w, fn.SymbolId);
+        if (!target && !receiver && (fn.Flags & Inline))
+        {
+            Id fence = InlineFence(w, fn, args);
+            if (fence || w.Status) return fence;
+        }
         if (fn.Owner && !receiver)
         {
             if (!w.Self) return Fail(w, "missing method receiver");
