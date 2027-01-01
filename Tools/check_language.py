@@ -1183,6 +1183,8 @@ def check(folder, driver):
     rejects(r'int \uD800=42;')
     rejects(r"static_assert(U'\N{UNKNOWN CODE POINT}');")
 
+    program('using P = const int*; P get(P p){return p;} int main(){const int n=42; P p=get(&n);return *p;}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

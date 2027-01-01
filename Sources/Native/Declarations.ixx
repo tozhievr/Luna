@@ -496,6 +496,8 @@ export namespace luna::native
         }
         if (Take(w, '&')) type = ReferenceTo(w, type);
         else if (Take(w, Both)) type = ReferenceTo(w, type, true);
+        const auto& object = w.Shapes[Plain(w, type)];
+        if (pointedCv && object.Kind == PointerType) *pointedCv |= w.Shapes[object.Base].Cv;
         return type;
     }
 
