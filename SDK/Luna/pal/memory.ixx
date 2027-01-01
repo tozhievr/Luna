@@ -53,10 +53,7 @@ export namespace luna::pal
     {
         if !consteval
         {
-            if constexpr (__luna_platform_type() == 1)
-            {
-                return static_cast<u8*>(winnt::fast_fill_bytes(dst, val, len));
-            }
+            return static_cast<u8*>(__builtin_memset(dst, val, len));
         }
         for (usize i = 0; i < len; ++i)
         {
@@ -73,10 +70,7 @@ export namespace luna::pal
     {
         if !consteval
         {
-            if constexpr (__luna_platform_type() == 1)
-            {
-                return static_cast<u8*>(winnt::fast_copy_bytes(dst, src, len));
-            }
+            return static_cast<u8*>(__builtin_memcpy(dst, src, len));
         }
         for (usize i = 0; i < len; ++i)
         {
@@ -93,10 +87,7 @@ export namespace luna::pal
     {
         if !consteval
         {
-            if constexpr (__luna_platform_type() == 1)
-            {
-                return static_cast<u8*>(winnt::fast_move_bytes(dst, src, len));
-            }
+            return static_cast<u8*>(__builtin_memmove(dst, src, len));
         }
         if (dst == src || len == 0u)
         {
@@ -127,10 +118,7 @@ export namespace luna::pal
     {
         if !consteval
         {
-            if constexpr (__luna_platform_type() == 1)
-            {
-                return winnt::fast_compare_bytes(lhs, rhs, len);
-            }
+            return __builtin_memcmp(lhs, rhs, len);
         }
         for (usize i = 0; i < len; ++i)
         {
@@ -146,10 +134,7 @@ export namespace luna::pal
     {
         if !consteval
         {
-            if constexpr (__luna_platform_type() == 1)
-            {
-                return winnt::fast_fill_bytes(dst, val, len);
-            }
+            return __builtin_memset(dst, val, len);
         }
         auto* p = static_cast<u8*>(dst);
         for (usize i = 0; i < len; ++i)
@@ -167,10 +152,7 @@ export namespace luna::pal
     {
         if !consteval
         {
-            if constexpr (__luna_platform_type() == 1)
-            {
-                return winnt::fast_copy_bytes(dst, src, len);
-            }
+            return __builtin_memcpy(dst, src, len);
         }
         auto* d = static_cast<u8*>(dst);
         auto const* s = static_cast<u8 const*>(src);
@@ -189,10 +171,7 @@ export namespace luna::pal
     {
         if !consteval
         {
-            if constexpr (__luna_platform_type() == 1)
-            {
-                return winnt::fast_move_bytes(dst, src, len);
-            }
+            return __builtin_memmove(dst, src, len);
         }
         auto* d = static_cast<u8*>(dst);
         auto const* s = static_cast<u8 const*>(src);
@@ -207,10 +186,7 @@ export namespace luna::pal
     {
         if !consteval
         {
-            if constexpr (__luna_platform_type() == 1)
-            {
-                return winnt::fast_compare_bytes(lhs, rhs, len);
-            }
+            return __builtin_memcmp(lhs, rhs, len);
         }
         auto const* a = static_cast<u8 const*>(lhs);
         auto const* b = static_cast<u8 const*>(rhs);

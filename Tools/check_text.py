@@ -357,6 +357,30 @@ int main()
 }
 """
 
+MEMORY = r"""import std;
+
+int main()
+{
+    char buf[211];
+    char copy[211];
+    if (std::memset(buf, 'X', 211) != buf) return 1;
+    buf[129] = static_cast<char>(0xff);
+    const char* view = buf;
+    const void* mark = std::memchr(view, -1, 211);
+    if (mark != buf + 129 || std::memchr(view, 'y', 211)) return 2;
+    void* found = std::memchr(buf, 255, 130);
+    if (found != mark || std::memchr(buf, 255, 129)) return 3;
+    if (std::memcpy(copy, view, 211) != copy || std::memcmp(copy, buf, 211)) return 4;
+    if (std::memmove(buf + 5, view, 206) != buf + 5) return 5;
+    if (std::memcmp(buf, copy, 211) >= 0 || std::memcmp(copy, buf, 211) <= 0) return 6;
+    if (std::memmove(buf, view + 5, 206) != buf || std::memcmp(copy, buf, 206)) return 7;
+    if (std::memchr(buf, 'X', 0) || std::memcmp(copy, view + 5, 0)) return 8;
+    std::string s(view, 211);
+    if (s.find(static_cast<char>(255)) != 129) return 9;
+    return 0;
+}
+"""
+
 FORMAT = r"""import std.text;
 
 int main()
@@ -454,6 +478,7 @@ CASES = (
     ('AtExit', ATEXIT, b"", b"0231"),
     ('Mixed', MIXED, b"", b"plain\nABC\n\n\n{42} last"),
     ('FlushFile', FLUSHFILE, b"", b""),
+    ('Memory', MEMORY, b"", b""),
     ('Format', FORMAT, b"", b""),
     ('CharConv', CHARCONV, b"", b""),
     ('Plain', PLAIN, b"19 23 \t\n", b""),

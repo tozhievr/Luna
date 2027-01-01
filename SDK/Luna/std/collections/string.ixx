@@ -77,6 +77,13 @@ namespace luna::str_detail
         char_t ch
     ) noexcept -> const char_t*
     {
+        if constexpr (std::is_same_v<char_t, char> || std::is_same_v<char_t, char8_t>)
+        {
+            if !consteval
+            {
+                return static_cast<const char_t*>(__builtin_memchr(s, ch, count));
+            }
+        }
         for (std::size_t i = 0u; i < count; ++i)
         {
             if (s[i] == ch)

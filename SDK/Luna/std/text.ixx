@@ -4113,8 +4113,8 @@ export namespace std
                 {
                     char const* const begin = bytes + first;
                     char const* const end = bytes + last;
-                    char const* p = begin;
-                    while (p != end && *p != '\n') ++p;
+                    char const* p = static_cast<char const*>(__builtin_memchr(begin, '\n', last - first));
+                    if (!p) p = end;
                     if (p != begin) out.append(begin, p - begin);
                     first += p - begin;
                     if (p != end)

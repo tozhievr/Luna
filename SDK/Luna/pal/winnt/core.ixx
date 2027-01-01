@@ -937,64 +937,17 @@ export namespace luna::pal::winnt
 
     inline auto fast_fill_bytes(void* dst, u8 val, usize len) noexcept -> void*
     {
-        auto* p = static_cast<u8*>(dst);
-        usize i = 0;
-        u64 word = static_cast<u64>(val) * 0x0101010101010101ull;
-        while (i + 8u <= len)
-        {
-            *reinterpret_cast<u64*>(p + i) = word;
-            i += 8u;
-        }
-        while (i < len)
-        {
-            p[i] = val;
-            ++i;
-        }
-        return dst;
+        return __builtin_memset(dst, val, len);
     }
 
     inline auto fast_copy_bytes(void* dst, void const* src, usize len) noexcept -> void*
     {
-        auto* d = static_cast<u8*>(dst);
-        auto const* s = static_cast<u8 const*>(src);
-        usize i = 0;
-        while (i + 8u <= len)
-        {
-            *reinterpret_cast<u64*>(d + i) = *reinterpret_cast<u64 const*>(s + i);
-            i += 8u;
-        }
-        while (i < len)
-        {
-            d[i] = s[i];
-            ++i;
-        }
-        return dst;
+        return __builtin_memcpy(dst, src, len);
     }
 
     inline auto fast_move_bytes(void* dst, void const* src, usize len) noexcept -> void*
     {
-        if (len == 0u || dst == src)
-        {
-            return dst;
-        }
-        auto* d = static_cast<u8*>(dst);
-        auto const* s = static_cast<u8 const*>(src);
-        if (reinterpret_cast<uptr>(d) < reinterpret_cast<uptr>(s))
-        {
-            return fast_copy_bytes(dst, src, len);
-        }
-        usize i = len;
-        while (i >= 8u)
-        {
-            i -= 8u;
-            *reinterpret_cast<u64*>(d + i) = *reinterpret_cast<u64 const*>(s + i);
-        }
-        while (i > 0u)
-        {
-            --i;
-            d[i] = s[i];
-        }
-        return dst;
+        return __builtin_memmove(dst, src, len);
     }
 
     [[nodiscard]] inline auto fast_compare_bytes(
@@ -1003,26 +956,7 @@ export namespace luna::pal::winnt
         usize len
     ) noexcept -> i32
     {
-        auto const* a = static_cast<u8 const*>(lhs);
-        auto const* b = static_cast<u8 const*>(rhs);
-        usize i = 0;
-        while (i + 8u <= len)
-        {
-            if (*reinterpret_cast<u64 const*>(a + i) != *reinterpret_cast<u64 const*>(b + i))
-            {
-                break;
-            }
-            i += 8u;
-        }
-        while (i < len)
-        {
-            if (a[i] != b[i])
-            {
-                return a[i] < b[i] ? -1 : 1;
-            }
-            ++i;
-        }
-        return 0;
+        return __builtin_memcmp(lhs, rhs, len);
     }
 
     [[nodiscard]] inline auto futex_wait(

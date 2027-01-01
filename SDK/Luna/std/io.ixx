@@ -803,6 +803,10 @@ export namespace std
 
     [[nodiscard]] constexpr auto memchr(void const* ptr, int ch, size_t count) noexcept -> void const*
     {
+        if !consteval
+        {
+            return __builtin_memchr(ptr, ch, count);
+        }
         auto const* bytes = static_cast<unsigned char const*>(ptr);
         unsigned char const target = static_cast<unsigned char>(ch);
         for (size_t i = 0u; i < count; ++i)
