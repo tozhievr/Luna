@@ -110,6 +110,11 @@ def check(folder, driver, all_modules):
         run(path, '-o', 'sample')
         execute(folder, folder / 'sample', status=status)
 
+    execute(folder, driver, '--stdlib-dir=' + str(ROOT / 'SDK/Luna'), '--check', '-e',
+            'import std.identity; static_assert(std::is_same_v<int, int>);')
+    execute(folder, driver, '--stdlib=none', '--check', '-e', 'import std.identity;', status=1)
+    execute(folder, driver, '--emit=exe', '-e', 'int main(){return 42;}', '-o', 'small')
+    execute(folder, folder / 'small', status=42)
     for target, code, width in [('linux', 2, 8), ('windows', 1, 4), ('macos', 3, 8)]:
         (folder / 'Types.cpp').write_text(
             TYPES + f'static_assert(Info::current().code == {code});\n'

@@ -13,12 +13,16 @@ export namespace luna::native
     {
         const char* Inputs[ModuleLimit];
         const char* Output;
+        const char* Expression;
+        const char* Library;
         char DefaultName[224];
         Id Count;
         Id Target;
         bool Object;
         bool Check;
         bool Runtime;
+        bool Executable;
+        bool NoLibrary;
     };
 
     auto EqualOption(const char* value, const char* key) noexcept -> bool
@@ -30,7 +34,8 @@ export namespace luna::native
     auto Usage(Workspace& w) noexcept -> int
     {
         Say(w, "usage: luna [--target=linux|windows|macos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp ...]] [-o output]\n");
-        Say(w, "       luna [--std=26|29] --check module.ixx\n");
+        Say(w, "       luna [--std=26|29] [--stdlib-dir=dir|--stdlib=none] --check module.ixx\n");
+        Say(w, "       luna [--check|--emit=exe] -e source [-o output]\n");
         Say(w, "       luna [--std=26|29] --emit=bmi [--bmi-thin] module.ixx [-o module.bmi]\n");
         Say(w, "       luna [--std=26|29] [-fmodule-file=Name=path.bmi]... [--check|--emit=obj] [--npabi] [--runtime=linux] main.cpp [-o output]\n");
         return 64;
@@ -63,6 +68,11 @@ export namespace luna::native
             else if (EqualOption(option, "--std=26") || EqualOption(option, "-std=c++26")) archives.Draft = false;
             else if (EqualOption(option, "--std=29") || EqualOption(option, "-std=c++29")) archives.Draft = true;
             else if (EqualOption(option, "--emit=bmi")) archives.Emit = true;
+            else if (EqualOption(option, "--emit=exe")) job.Executable = true;
+            else if (EqualOption(option, "--stdlib=none")) job.NoLibrary = true;
+            else if (n > 13 && Same(option, "--stdlib-dir=", 13)) job.Library = option + 13;
+            else if (EqualOption(option, "-e") && !job.Expression && i + 1 < argc)
+                job.Expression = argv[++i];
             else if (EqualOption(option, "--runtime=linux")) job.Runtime = true;
             else if (EqualOption(option, "--npabi")) w.Options |= AbiInfo;
             else if (EqualOption(option, "--bmi-thin")) archives.Thin = true;
@@ -106,13 +116,22 @@ export namespace luna::native
             else job.Inputs[job.Count++] = option;
         }
         if (host != 0 && job.Target != host) return Usage(w);
+        if (!job.NoLibrary && job.Library)
+        {
+            if (moduleRootCount == ModuleLimit) return Usage(w);
+            moduleRoots[moduleRootCount++] = job.Library;
+        }
+        if (job.Executable && (job.Check || job.Object || archives.Emit)) return Usage(w);
+        if (job.Expression && (job.Count || !job.Expression[0])) return Usage(w);
         if (archives.Thin && !archives.Emit) return Usage(w);
         if (archives.Emit && (job.Count != 1 || job.Object || job.Check)) return Usage(w);
         if (job.Count > 1 && job.Object) return Usage(w);
         if (job.Target == 1) w.Options |= MsAbiHost | WindowsHost;
         if (job.Target == 2) w.Options |= DarwinHost;
         archives.Platform = job.Target;
-        if (!job.Count) job.Object = true;
+        if (!job.Count && !job.Expression && !job.Executable) job.Object = true;
+        if (!job.Output && !job.Count && !job.Object && !job.Check)
+            job.Output = job.Target == 1 ? "a.exe" : "a.out";
         if (job.Runtime && (!job.Object || job.Target != 0 || job.Check)) return Usage(w);
         if ((w.Options & AbiInfo) && (!job.Object || job.Target == 2 || job.Check)) return Usage(w);
         if (job.Object) w.Options |= ObjectFile;
@@ -163,7 +182,15 @@ export namespace luna::native
         if (result >= 0) return result;
         if (!job.Count)
         {
-            Id source = ModuleId(w, nullptr, 0);
+            Id source = job.Expression ? ModuleId(w, "<command-line>", 14) : ModuleId(w, nullptr, 0);
+            if (job.Expression)
+            {
+                Id length = Length(job.Expression);
+                if (length > SourceLimit - 8) return Usage(w);
+                for (Id i = 0; i < length; ++i) w.Source[i] = job.Expression[i];
+                w.Files[source].End = length;
+                w.SourceBytes = length + 4;
+            }
             w.Files[source].Input = true;
             Visit(w, source, false);
         }
@@ -197,7 +224,7 @@ export namespace luna::native
         BindBitcode(w);
         if (archives.Emit) return PublishInterface(w, job.Output);
         if (job.Check) return CheckUnit(w);
-        if (job.Object && job.Count)
+        if (job.Object && (job.Count || job.Expression))
         {
             Id entry = EntryPoint(w, "main", 0);
             if (!entry) entry = EntryPoint(w, "main", 2);

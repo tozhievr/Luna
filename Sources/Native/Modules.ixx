@@ -65,7 +65,8 @@ export namespace luna::native
         file.State = 1;
         w.File = id;
         w.Position = 0;
-        if (imported ? !ReadImport(w, file) : !Read(w, file, false)) return false;
+        // A command-line source already occupies its range in the input pool.
+        if (!file.End && (imported ? !ReadImport(w, file) : !Read(w, file, false))) return false;
         if (!Scan(w, file)) return false;
         w.Position = file.First;
         file.Exports[id / 64] |= 1ull << (id % 64);
