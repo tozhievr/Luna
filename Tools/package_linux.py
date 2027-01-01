@@ -11,7 +11,8 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ('LICENSE', 'VERSION', 'Tools/version.sh', 'Sources/Native', 'Sources/Driver/Linux', 'SDK/Linux', 'Examples/Linux',
-         'SDK/NextOS/LICENSE', 'SDK/NextOS/ABI/Sources/NextOS/ABI/Types.ixx', 'SDK/NextOS/Contracts/Sources/Vela/Wire.ixx',
+         'Sources/Lexer/Names.ixx', 'Sources/Lexer/UnicodeData.ixx', 'Sources/Lexer/UnicodeCore.ixx',
+         'SDK/Luna/std/scalar.ixx', 'SDK/NextOS/LICENSE', 'SDK/NextOS/ABI/Sources/NextOS/ABI/Types.ixx', 'SDK/NextOS/Contracts/Sources/Vela/Wire.ixx',
          'SDK/NextOS/Contracts/Sources/Vela/Crypto.ixx',
          'Examples/Seal', 'Tests/seal', 'SDK/Luna/pal/config.ixx', 'SDK/Luna/pal/types.ixx',
          'Documentations/Linux.md', 'Documentations/SEAL.md', 'Tools/selfhost.sh',

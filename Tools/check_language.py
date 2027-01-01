@@ -1174,6 +1174,15 @@ def check(folder, driver):
     rejects('char word[2]="ab";')
     program('char word[3]="ab";int main(){return word[2]+42;}')
 
+    program(r'int main(){int \u00E9=19;int счёт=23;return é+счёт;}')
+    accepts(r"static_assert(U'\N{NBSP}' == U'\u00A0');")
+    accepts(r"static_assert(U'\N{GREEK SMALL LETTER PI}' == U'π');")
+    accepts(r"static_assert(U'\N{CJK UNIFIED IDEOGRAPH-4E00}' == U'一');")
+    accepts('constexpr int ∇f=7, ∂x=9; static_assert(∇f+∂x==16);')
+    rejects(r'int e\u0301=42;')
+    rejects(r'int \uD800=42;')
+    rejects(r"static_assert(U'\N{UNKNOWN CODE POINT}');")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

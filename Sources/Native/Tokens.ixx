@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Diagnostics;
+export import Native.Unicode;
 
 export namespace luna::native
 {
@@ -119,10 +119,15 @@ export namespace luna::native
     auto InternName(Workspace& w, Id token) noexcept -> Id
     {
         const auto& item = w.Stream[token];
-        const char* name = w.Source + item.Begin;
         Id hash = 2166136261u;
-        for (Id i = 0; i < item.Length; ++i)
-            hash = (hash ^ static_cast<Byte>(name[i])) * 16777619u;
+        Id cursor = item.Begin;
+        while (cursor < item.Begin + item.Length && !w.Status)
+        {
+            Id byte = static_cast<Byte>(w.Source[cursor]);
+            Id value = byte < 128 && byte != 92 ? static_cast<Id>(w.Source[cursor++])
+                : CodePoint(w, cursor, item.Begin + item.Length);
+            hash = (hash ^ value) * 16777619u;
+        }
         for (Id i = 0; i < InternerSize; ++i)
         {
             auto& slot = w.Intern[(hash + i) & (InternerSize - 1)];
@@ -132,13 +137,12 @@ export namespace luna::native
                 return token;
             }
             const auto& match = w.Stream[slot];
-            if (match.Length == item.Length && Same(name, w.Source + match.Begin, item.Length))
-                return slot;
+            if (SameIdentifier(w, match, item)) return slot;
         }
         return Limit(w, "identifier table exhausted");
     }
 
-    auto Scan(Workspace& w, Module& file) noexcept -> bool
+    auto Scan(Workspace& w, Module& file, bool draft) noexcept -> bool
     {
         file.First = w.Tokens + 1;
         Id i = file.Start;
@@ -205,11 +209,10 @@ export namespace luna::native
                 token.Begin = ++i;
                 c = d;
             }
-            if (Letter(c))
+            if (Letter(c) || static_cast<Byte>(c) >= 128 || c == 92)
             {
                 token.Kind = Identifier;
-                ++i;
-                while (Letter(w.Source[i]) || Digit(w.Source[i])) ++i;
+                if (!ReadIdentifier(w, i, file.End, draft)) return false;
                 token.Length = i - token.Begin;
                 token.Kind = AlternativeToken(w, w.Position);
                 if (token.Kind == Identifier) token.Link = InternName(w, w.Position);

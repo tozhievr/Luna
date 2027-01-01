@@ -109,7 +109,7 @@ export namespace luna::native
         w.Position = 0;
         file.Input = true;
         file.Prefix = w.RootLength;
-        if (!Read(w, file, false) || !Scan(w, file) || !ModuleHeader(w, file)) return false;
+        if (!Read(w, file, false) || !Scan(w, file, archives.Draft) || !ModuleHeader(w, file)) return false;
         if (Eat(w, "export") && Eat(w, "module")) return ImportName(w, &file, true) == id;
         return true;
     }
@@ -135,7 +135,7 @@ export namespace luna::native
         if (!file.First)
         {
             if (!file.End && (imported ? !ReadImport(w, file) : !Read(w, file, false))) return false;
-            if (!Scan(w, file)) return false;
+            if (!Scan(w, file, archives.Draft)) return false;
             file.Prefix = w.RootLength;
         }
         if (!ModuleHeader(w, file)) return false;

@@ -39,14 +39,6 @@ export namespace luna::native
         return w.Options & DarwinHost ? 3 : 2;
     }
 
-    auto Hex(char c) noexcept -> Id
-    {
-        if (Digit(c)) return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return 16;
-    }
-
     // Constant evaluation uses symbolic pointers. Their targets acquire
     // an address in the read-only section only if runtime code needs one.
     constexpr Word StaticPointerTag = 0x5354415400000000ull;
@@ -196,32 +188,10 @@ export namespace luna::native
             type = token.Link == 2 ? UShort : token.Link == 4 ? UInt : Char;
             ++index;
             Id value = 0;
-            if (token.Link && w.Source[index] == 92 &&
-                (w.Source[index + 1] == 'u' || w.Source[index + 1] == 'U'))
-            {
-                Id digits = w.Source[index + 1] == 'u' ? 4 : 8;
-                index += 2;
-                while (digits--)
-                {
-                    if (index + 1 >= end || Hex(w.Source[index]) >= 16)
-                        return Fail(w, "incomplete Unicode escape");
-                    value = value * 16 + Hex(w.Source[index++]);
-                }
-            }
-            else if (token.Link && static_cast<Byte>(w.Source[index]) >= 128)
-            {
-                Id first = static_cast<Byte>(w.Source[index++]);
-                Id count = first < 224 ? 1 : first < 240 ? 2 : 3;
-                value = first & (63u >> count);
-                for (Id n = 0; n < count; ++n)
-                {
-                    if (index + 1 >= end || (w.Source[index] & 192) != 128)
-                        return Fail(w, "invalid UTF-8 character");
-                    value = (value << 6) | (w.Source[index++] & 63);
-                }
-                if (first < 194 || first > 244 || (count == 2 && value < 2048)
-                    || (count == 3 && value < 65536)) return Fail(w, "invalid UTF-8 character");
-            }
+            if (token.Link && (static_cast<Byte>(w.Source[index]) >= 128 ||
+                (w.Source[index] == 92 && (w.Source[index + 1] == 'u' ||
+                    w.Source[index + 1] == 'U' || w.Source[index + 1] == 'N'))))
+                value = CodePoint(w, index, end - 1);
             else value = Escape(w, index, end - 1);
             if (index + 1 != end || (type == UShort && value > 65535)
                 || (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff)

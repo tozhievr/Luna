@@ -42,6 +42,9 @@ def check_image(path):
 def check(root):
     for name in ('Sources/Native', 'Sources/Driver/Linux', 'SDK/Linux', 'Examples/Linux'):
         shutil.copytree(ROOT / name, root / name)
+    (root / 'Sources/Lexer').mkdir()
+    for name in ('Names.ixx', 'UnicodeData.ixx', 'UnicodeCore.ixx'):
+        shutil.copy2(ROOT / 'Sources/Lexer' / name, root / 'Sources/Lexer')
     for name in ('SDK/NextOS/ABI/Sources', 'SDK/NextOS/Contracts/Sources'):
         shutil.copytree(ROOT / name, root / name)
     compiler = root / 'luna'
