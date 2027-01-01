@@ -784,7 +784,7 @@ export namespace luna::native
         if (list && shape.Kind == RecordType && w.Tree[init].Left)
         {
             Id only = w.Tree[init].Left;
-            if (!w.Tree[only].Next && (w.Tree[only].TypeId == type ||
+            if (!w.Tree[only].Next && (SameValueType(w, w.Tree[only].TypeId, type) ||
                 w.Shapes[w.Tree[only].TypeId].Conversion == type))
             {
                 init = only;
@@ -799,7 +799,7 @@ export namespace luna::native
             list = false;
         }
         if (shape.Kind == RecordType && w.Tree[init].Op == '?' &&
-            w.Tree[init].TypeId == type && Nontrivial(w, type))
+            SameValueType(w, w.Tree[init].TypeId, type) && Nontrivial(w, type))
         {
             // A conditional can choose a borrowed lvalue on one side and a
             // prvalue on the other. Initialize in the selected arm so only
@@ -822,7 +822,7 @@ export namespace luna::native
             return;
         }
         if (shape.Kind == RecordType && shape.Constructor && init && !list &&
-            w.Tree[init].TypeId == type && (w.Tree[init].Flags & LValue))
+            SameValueType(w, w.Tree[init].TypeId, type) && (w.Tree[init].Flags & LValue))
         {
             // A named object owns its storage. Copying its bytes into a
             // placement-new destination would leave both destructors with
@@ -833,7 +833,7 @@ export namespace luna::native
             Id ctor = Select(w, method, init, false);
             const auto& fn = w.Routines[ctor];
             if (ctor && fn.Count && !(fn.Flags & Defaulted) &&
-                Plain(w, w.Arguments[fn.First].TypeId) == type)
+                SameValueType(w, Plain(w, w.Arguments[fn.First].TypeId), type))
             {
                 init = Make(w, ListNode, type, init);
                 list = true;
@@ -841,7 +841,7 @@ export namespace luna::native
             else w.Tree[init].Next = next;
         }
         if (shape.Kind == RecordType && (shape.Constructor || shape.Inherited) && init &&
-            w.Tree[init].TypeId && w.Tree[init].TypeId != type &&
+            w.Tree[init].TypeId && !SameValueType(w, w.Tree[init].TypeId, type) &&
             !DerivedFrom(w, w.Tree[init].TypeId, type))
         {
             // A converting constructor initializes the destination in place.
@@ -851,7 +851,7 @@ export namespace luna::native
             init = Make(w, ListNode, type, arg);
             list = true;
         }
-        if (aggregate && init && !list && w.Tree[init].TypeId == type &&
+        if (aggregate && init && !list && SameValueType(w, w.Tree[init].TypeId, type) &&
             (w.Tree[init].Flags & LValue) && !(shape.Flags & UnionType) &&
             !TrivialCopy(w, type))
         {
@@ -1059,7 +1059,7 @@ export namespace luna::native
         }
         if (node.Op == '=') Location(w, node.Left);
         if (node.Op == '=' && (shape.Kind == RecordType || shape.Kind == ArrayType) &&
-            w.Tree[node.Right].Op != ListNode && w.Tree[node.Right].TypeId == type &&
+            w.Tree[node.Right].Op != ListNode && SameValueType(w, w.Tree[node.Right].TypeId, type) &&
             !(shape.Flags & UnionType) && !TrivialCopy(w, type))
         {
             ImplicitTransfer(w, type, node.Right, true);

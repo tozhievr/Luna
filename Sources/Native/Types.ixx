@@ -157,6 +157,11 @@ export namespace luna::native
         return plain ? plain : type;
     }
 
+    auto SameValueType(Workspace& w, Id a, Id b) noexcept -> bool
+    {
+        return Unqualified(w, a) == Unqualified(w, b);
+    }
+
     // Keep top-level cv information during substitution. References and
     // function types ignore additional cv-qualifiers in alias declarations.
     auto WithQualifiers(Workspace& w, Id type, Id cv) noexcept -> Id

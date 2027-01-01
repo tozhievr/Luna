@@ -787,17 +787,6 @@ export namespace luna::native
         return Call(w, instance, receiver, args);
     }
 
-    auto PointedQualifiers(Workspace& w, Id value) noexcept -> Id
-    {
-        const auto& node = w.Tree[value];
-        if (w.Shapes[node.TypeId].Kind != PointerType) return 0;
-        Id cv = w.Shapes[w.Shapes[node.TypeId].Base].Cv;
-        if (node.Op == VariableNode) cv |= w.Names[node.Left].PointedCv;
-        if (node.Op == AddressNode && w.Tree[node.Left].Op == VariableNode)
-            cv |= w.Names[w.Tree[node.Left].Left].ObjectCv;
-        return cv;
-    }
-
     auto DynamicCast(Workspace& w) noexcept -> Id
     {
         Need(w, '<');

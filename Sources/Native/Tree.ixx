@@ -8,54 +8,6 @@ export import Native.Templates;
 
 export namespace luna::native
 {
-    constexpr Id ImmediateNode = 1024;
-    constexpr Id VariableNode = 1025;
-    constexpr Id StringNode = 1026;
-    constexpr Id AddressNode = 1027;
-    constexpr Id IndirectNode = 1028;
-    constexpr Id MemberNode = 1029;
-    constexpr Id ConvertNode = 1030;
-    constexpr Id NegateNode = 1031;
-    constexpr Id NotNode = 1032;
-    constexpr Id InvertNode = 1033;
-    constexpr Id PrefixNode = 1034;
-    constexpr Id PostfixNode = 1035;
-    constexpr Id CallNode = 1036;
-    constexpr Id ListNode = 1037;
-    constexpr Id TemporaryNode = 1038;
-    constexpr Id TrapNode = 1039;
-    constexpr Id SequenceNode = 1040;
-    constexpr Id ReinterpretNode = 1041;
-    constexpr Id FunctionNode = 1042;
-    constexpr Id CopyNode = 1049;
-    constexpr Id FillNode = 1050;
-    constexpr Id PauseNode = 1043;
-    constexpr Id DestroyNode = 1044;
-    constexpr Id AllocationNode = 1051;
-    constexpr Id DeallocationNode = 1052;
-    constexpr Id AdjustNode = 1056;
-    constexpr Id DesignatedNode = 1057;
-    constexpr Id SquareRootNode = 1058;
-    constexpr Id ClockNode = 1059;
-    constexpr Id FrameNode = 1060;
-    constexpr Id CompareArrayNode = 1061;
-    constexpr Id CpuIdEaxNode = 1062;
-    constexpr Id CpuIdEcxNode = 1063;
-    constexpr Id ReadPkruNode = 1064;
-    constexpr Id WritePkruNode = 1065;
-    constexpr Id LoadGsNode = 1066;
-    constexpr Id HostCallNode = 1067;
-    constexpr Id DynamicCastNode = 1068;
-    constexpr Id BoundMethodNode = 1069;
-    constexpr Id StaticObjectNode = 1070;
-    constexpr Id MoveBytesNode = 1055;
-    constexpr Id AwaitNode = 1053;
-    constexpr Id NoopNode = 1054;
-    constexpr Id PlacementNode = 1045;
-    constexpr Id ResumeNode = 1046;
-    constexpr Id DoneNode = 1047;
-    constexpr Id DeleteFrameNode = 1048;
-
     auto FrameSpace(Workspace& w, Id type, Id alignment = 0) noexcept -> Id
     {
         Complete(w, type);
@@ -140,6 +92,8 @@ export namespace luna::native
 
     auto BasePosition(Workspace& w, Id type, Id base) noexcept -> Id
     {
+        type = Unqualified(w, type);
+        base = Unqualified(w, base);
         while (w.Shapes[type].Kind == RecordType)
         {
             if (type == base) return 0;
@@ -362,7 +316,7 @@ export namespace luna::native
                     if (!(fn.Flags & ReadOnly)) continue;
                     ++rank;
                 }
-                if (w.Shapes[object].Cv & 1)
+                if ((w.Shapes[object].Cv | PointedQualifiers(w, receiver)) & 1)
                 {
                     if (!(fn.Flags & ReadOnly)) continue;
                 }
@@ -378,13 +332,26 @@ export namespace luna::native
                     if (!parameter.Init) break;
                     continue;
                 }
-                Id a = Decay(w, parameter.TypeId);
-                Id b = Decay(w, w.Tree[value].TypeId);
+                Id a = Unqualified(w, Decay(w, parameter.TypeId));
+                Id b = Unqualified(w, Decay(w, w.Tree[value].TypeId));
                 if (a == b && w.Shapes[parameter.TypeId].Kind == ReferenceType)
                 {
                     bool moving = RValueReference(w, parameter.TypeId);
                     if (moving && Stable(w, value)) break;
-                    if (!moving && !Stable(w, value)) ++rank;
+                    Id cv = ObjectQualifiers(w, value);
+                    if (cv & ~parameter.ObjectCv) break;
+                    if (parameter.ObjectCv != cv) rank += 2;
+                    if (!moving && !Stable(w, value))
+                    {
+                        if (!(parameter.ObjectCv & 1)) break;
+                        ++rank;
+                    }
+                }
+                if (a == b && w.Shapes[a].Kind == PointerType)
+                {
+                    Id cv = PointedQualifiers(w, value);
+                    if (cv & ~parameter.PointedCv) break;
+                    if (parameter.PointedCv != cv) rank += 2;
                 }
                 if (a != b)
                 {

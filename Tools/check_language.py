@@ -1095,6 +1095,24 @@ def check(folder, driver):
     accepts('int f(const int*){return 1;} int f(int*){return 2;}')
     rejects('int f(const int){return 1;} int f(int){return 2;}')
 
+    program("""int select(int&){return 1;} int select(int const&){return 4;}
+               int select(int*){return 8;} int select(int const*){return 16;}
+               int main(){int x=0; const int y=0;
+                 return select(x)*2+select(y)+select(&x)+select(&y)+3*select(42);}""")
+    rejects('int f(int&); int main(){const int x=42; return f(x);}')
+    rejects('int f(int*); int main(){const int x=42; return f(&x);}')
+    rejects('int f(int&); int main(){return f(42);}')
+
+    program("""import std.slice;
+               int main(){return luna::text("Native").size()*7;}""")
+    program("""template<class T> int read(T& n){return n;}
+               int main(){const int x=42; return read(x);}""")
+
+    program("""import std.utility;
+               int f(int&){return 1;} int f(int const&){return 42;}
+               template<class T> int call(T&& n){return f(std::forward<T>(n));}
+               int main(){int const x=42; return call(x);}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Packs;
+export import Native.Nodes;
 
 export namespace luna::native
 {
@@ -1131,6 +1131,7 @@ export namespace luna::native
         for (Id i = 0; i < count; ++i)
         {
             auto& node = w.Tree[++w.Nodes];
+            node.Op = 0;
             node.TypeId = Plain(w, types[i]);
             node.Flags = node.TypeId != types[i] && !RValueReference(w, types[i]) ? LValue : 0;
             node.Next = i + 1 < count ? w.Nodes + 1 : 0;
@@ -1382,6 +1383,12 @@ export namespace luna::native
     // Constructor constraints can depend on the concrete argument, even
     // when the constructor body is never emitted. Substitute its signature
     // in a private scope before answering a type trait.
+    auto ConstructionArgument(Workspace& w, const Parameter& param, Id arg) noexcept -> bool
+    {
+        if (!SameValueType(w, Decay(w, param.TypeId), Decay(w, arg))) return false;
+        return w.Shapes[param.TypeId].Kind != ReferenceType || !(w.Shapes[Plain(w, arg)].Cv & ~param.ObjectCv);
+    }
+
     auto ConversionCandidate(Workspace& w, Id index, Id source, bool noThrow, bool implicit) noexcept -> bool
     {
         const auto& pattern = w.Patterns[index];
@@ -1430,7 +1437,7 @@ export namespace luna::native
         const auto& fn = w.Routines[w.Names[result].Offset];
         return fn.Count == 1 && (fn.Flags & Constructor) && (!implicit || !(fn.Flags & ExplicitMember)) &&
             !(fn.Flags & Deleted) && (!noThrow || (fn.Flags & NoThrow)) &&
-            Decay(w, w.Arguments[fn.First].TypeId) == Decay(w, source);
+            ConstructionArgument(w, w.Arguments[fn.First], source);
     }
 
     // Query constructor viability from the declarations alone. In particular
@@ -1470,7 +1477,7 @@ export namespace luna::native
         }
         Complete(w, type);
         if (!shape.Size) return false;
-        bool copy = count == 1 && Plain(w, args[0]) == type;
+        bool copy = count == 1 && SameValueType(w, Plain(w, args[0]), type);
         Id key = TokenLimit + 1 + '{';
         bool declared = false;
         for (Id id = Find(w, shape.Scope, key); id; id = w.Names[id].Next)
@@ -1481,10 +1488,7 @@ export namespace luna::native
             if (fn.Count < count) continue;
             Id i = 0;
             for (; i < count; ++i)
-            {
-                Id formal = Decay(w, w.Arguments[fn.First + i].TypeId);
-                if (formal != Decay(w, args[i])) break;
-            }
+                if (!ConstructionArgument(w, w.Arguments[fn.First + i], args[i])) break;
             if (i < count || (i < fn.Count && !w.Arguments[fn.First + i].Init)) continue;
             if (implicit && (fn.Flags & ExplicitMember)) continue;
             declared = true;
@@ -1506,7 +1510,7 @@ export namespace luna::native
                     (fn.Count > count && !w.Arguments[fn.First + count].Init)) return false;
                 if (noThrow && !(fn.Flags & NoThrow)) return false;
                 for (Id i = 0; i < count; ++i)
-                    if (Decay(w, w.Arguments[fn.First + i].TypeId) != Decay(w, args[i])) return false;
+                    if (!ConstructionArgument(w, w.Arguments[fn.First + i], args[i])) return false;
                 return true;
             }
         }
@@ -1738,7 +1742,7 @@ export namespace luna::native
                                     return Limit(w, "parameter pack too large");
                                 Id item = w.Tree[args].TypeId;
                                 if (w.Stream[pos + 1].Kind == Both && Stable(w, args))
-                                    item = ReferenceTo(w, item);
+                                    item = ReferenceTo(w, WithQualifiers(w, item, ObjectQualifiers(w, args)));
                                 keys[pattern.Count + count++] = item;
                                 args = w.Tree[args].Next;
                             }
@@ -1746,8 +1750,15 @@ export namespace luna::native
                             break;
                         }
                         Word actual = type;
-                        if (!depth && !pattern.Types[i] && w.Stream[pos + 1].Kind == Both &&
-                            !Is(w, pos - 1, "const") && Stable(w, args)) actual = ReferenceTo(w, type);
+                        if (!depth && !pattern.Types[i] && !Is(w, pos - 1, "const") &&
+                            !Is(w, pos - 1, "volatile"))
+                        {
+                            Id after = w.Stream[pos + 1].Kind;
+                            if (after == '&' || after == Both)
+                                actual = WithQualifiers(w, type, ObjectQualifiers(w, args));
+                            if (after == Both && Stable(w, args))
+                                actual = ReferenceTo(w, static_cast<Id>(actual));
+                        }
                         if (!depth && !pattern.Types[i] && w.Shapes[type].Kind == ArrayType)
                         {
                             Id after = pos + 1;
@@ -1763,7 +1774,12 @@ export namespace luna::native
                             if (w.Shapes[type].Kind != ArrayType) return Fail(w, "expected an array argument");
                             actual = w.Shapes[type].Count;
                         }
-                        if (w.Stream[pos + 1].Kind == '*') actual = w.Shapes[Decay(w, type)].Base;
+                        if (w.Stream[pos + 1].Kind == '*')
+                        {
+                            actual = w.Shapes[Decay(w, type)].Base;
+                            if (!Is(w, pos - 1, "const") && !Is(w, pos - 1, "volatile"))
+                                actual = WithQualifiers(w, static_cast<Id>(actual), PointedQualifiers(w, args));
+                        }
                         if (depth == 1 && (w.Stream[pos - 1].Kind == '<' ||
                             w.Stream[pos - 1].Kind == ','))
                         {
@@ -3696,6 +3712,17 @@ export namespace luna::native
         return w.Shapes[a.TypeId].Kind != ReferenceType || a.ObjectCv == b.ObjectCv;
     }
 
+    // Deduced T can itself be a cv-qualified reference. Keep those
+    // qualifiers in the same place as in a spelled-out parameter, so that
+    // forwarding never creates a temporary just to add const.
+    auto ParameterType(Workspace& w, Parameter& parameter, Id type) noexcept -> void
+    {
+        Id object = Plain(w, type);
+        parameter.ObjectCv |= w.Shapes[object].Cv;
+        Id plain = Unqualified(w, object);
+        parameter.TypeId = object == type ? plain : ReferenceTo(w, plain, RValueReference(w, type));
+    }
+
     auto Parameters(Workspace& w, Function& fn) noexcept -> void
     {
         // Resolving a parameter type can instantiate a class and append
@@ -3740,7 +3767,7 @@ export namespace luna::native
                 if (pat.Pack && w.Stream[w.Position].Link == pat.Names[pat.Pack - 1])
                 {
                     ++w.Position;
-                    Qualifiers(w);
+                    Id cv = Qualifiers(w);
                     bool moving = Take(w, Both);
                     bool ref = moving || Take(w, '&');
                     Need(w, Dots);
@@ -3755,7 +3782,9 @@ export namespace luna::native
                     for (Id i = 0; i < fn.PackCount; ++i)
                     {
                         Id type = static_cast<Id>(inst.Keys[pat.Count + i]);
-                        parsed[fn.Count++].TypeId = ref ? ReferenceTo(w, type, moving) : Decay(w, type);
+                        auto& part = parsed[fn.Count++];
+                        part.ObjectCv = cv;
+                        ParameterType(w, part, ref ? ReferenceTo(w, type, moving) : Decay(w, type));
                     }
                     break;
                 }
@@ -3792,7 +3821,7 @@ export namespace luna::native
             // before publishing the signature. A reference keeps its bound.
             if (w.Shapes[argument].Kind == ArrayType)
                 argument = Decay(w, argument);
-            parameter.TypeId = argument;
+            ParameterType(w, parameter, argument);
             if (Take(w, '='))
             {
                 parameter.Init = w.Position;

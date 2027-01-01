@@ -165,8 +165,7 @@ export namespace luna::native
             return;
         }
         bool lvalue = Stable(w, value);
-        Id original = w.Shapes[source.TypeId].Cv;
-        if (source.Op == VariableNode) original |= w.Names[source.Left].ObjectCv;
+        Id original = ObjectQualifiers(w, value);
         if (deduced) cv |= original;
         if (original & ~cv) Fail(w, "reference binding discards qualifiers");
         if (RValueReference(w, type))
