@@ -1288,7 +1288,7 @@ export namespace luna::native
     // Constructor constraints can depend on the concrete argument, even
     // when the constructor body is never emitted. Substitute its signature
     // in a private scope before answering a type trait.
-    auto ConversionCandidate(Workspace& w, Id index, Id source, bool noThrow) noexcept -> bool
+    auto ConversionCandidate(Workspace& w, Id index, Id source, bool noThrow, bool implicit) noexcept -> bool
     {
         const auto& pattern = w.Patterns[index];
         Id pos = pattern.Arguments + 1;
@@ -1334,7 +1334,7 @@ export namespace luna::native
         Id result = Instantiate(w, index, keys);
         if (!result) return false;
         const auto& fn = w.Routines[w.Names[result].Offset];
-        return fn.Count == 1 && (fn.Flags & Constructor) &&
+        return fn.Count == 1 && (fn.Flags & Constructor) && (!implicit || !(fn.Flags & ExplicitMember)) &&
             !(fn.Flags & Deleted) && (!noThrow || (fn.Flags & NoThrow)) &&
             Decay(w, w.Arguments[fn.First].TypeId) == Decay(w, source);
     }
@@ -1342,7 +1342,7 @@ export namespace luna::native
     // Query constructor viability from the declarations alone. In particular
     // a deleted default constructor must never satisfy a requires clause.
     auto Constructible(Workspace& w, Id type, Id* args, Id count, bool trivial,
-        bool noThrow, bool templates = true) noexcept -> bool
+        bool noThrow, bool templates = true, bool implicit = false) noexcept -> bool
     {
         if (!type || type == VoidType || type == Auto) return false;
         const auto& shape = w.Shapes[type];
@@ -1392,6 +1392,7 @@ export namespace luna::native
                 if (formal != Decay(w, args[i])) break;
             }
             if (i < count || (i < fn.Count && !w.Arguments[fn.First + i].Init)) continue;
+            if (implicit && (fn.Flags & ExplicitMember)) continue;
             declared = true;
             if (fn.Flags & Deleted) continue;
             if (trivial && !(fn.Flags & Defaulted)) continue;
@@ -1406,7 +1407,7 @@ export namespace luna::native
             {
                 const auto& name = w.Names[id];
                 if (name.Name == key && name.Scope == shape.Scope && name.Kind == GenericFunction
-                    && ConversionCandidate(w, name.Offset, args[0], noThrow)) return true;
+                    && ConversionCandidate(w, name.Offset, args[0], noThrow, implicit)) return true;
             }
         }
         if (count || shape.Constructor) return false;
@@ -2667,7 +2668,7 @@ export namespace luna::native
                 inputs[0] = type;
                 type = to;
             }
-            return Constructible(w, type, inputs, count, trivial, noThrow);
+            return Constructible(w, type, inputs, count, trivial, noThrow, true, convert);
         }
         if (Eat(w, "__is_trivially_copyable"))
         {

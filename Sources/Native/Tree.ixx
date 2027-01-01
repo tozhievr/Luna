@@ -365,7 +365,7 @@ export namespace luna::native
                         {
                             Id arg = w.Tree[value].TypeId;
                             bool nested = !(fn.Flags & Constructor) || fn.Owner != a;
-                            if (!Constructible(w, a, &arg, 1, false, false, nested)) break;
+                            if (!Constructible(w, a, &arg, 1, false, false, nested, true)) break;
                             rank += 8;
                         }
                     }

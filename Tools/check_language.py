@@ -566,6 +566,28 @@ def check(folder, driver):
     int main(){Data d{40};return d.tag + d.number + d.tail;}""")
     rejects('struct S{union{int i;char c;};S():i(1),c(2){}}; int main(){S s;}')
 
+    program("""struct Tag{explicit Tag(int){}};
+    struct S{
+        int n;
+        S(Tag):n(0){}
+        template<class T> S(T v):n(v){}
+    };
+    int main(){S s{42};return s.n;}""")
+    rejects('struct Tag{explicit Tag(int){}};void f(Tag){}int main(){f(1);}')
+
+    program("""import std;
+    struct Tag{explicit Tag(int){}};
+    static_assert(std::is_constructible_v<Tag,int>);
+    static_assert(!std::is_convertible_v<int,Tag>);
+    int main(){
+        std::optional<int> v{40};
+        if(!v || *v!=40) return 1;
+        v.reset();
+        if(v) return 2;
+        v.emplace(42);
+        return *v;
+    }""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
