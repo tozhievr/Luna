@@ -2485,6 +2485,31 @@ export namespace luna::native
         return value;
     }
 
+    auto ConstantRange(Workspace& w, Id type, Id op, Word a, Word b) noexcept -> bool
+    {
+        if (type < Int || type > ULong) return true;
+        Id width = 8 * w.Shapes[type].Size;
+        if ((op == ShiftLeft || op == ShiftRight) && b >= width)
+            return Fail(w, "invalid constant shift count");
+        if (!IsSigned(w, type)) return true;
+        Word high = 1ull << (width - 1);
+        bool negative = (a & high) != 0;
+        bool other = (b & high) != 0;
+        bool overflow = false;
+        if (op == '+' && negative == other) overflow = (((a + b) ^ a) & high) != 0;
+        if (op == '-' && negative != other) overflow = (((a - b) ^ a) & high) != 0;
+        if (op == '*' && a && b)
+        {
+            Word x = negative ? 0 - a : a;
+            Word y = other ? 0 - b : b;
+            Word limit = negative != other ? high : high - 1;
+            overflow = x > limit / y;
+        }
+        if (op == '/' || op == '%') overflow = a == 0 - high && b == ~0ull;
+        if (overflow) return Fail(w, "signed overflow in constant expression");
+        return true;
+    }
+
     auto ConstBinary(Workspace& w, Id op, Word value, Id& left, Word right, Id type) noexcept -> Word
     {
         Id prec = Precedence(op);
@@ -2512,6 +2537,7 @@ export namespace luna::native
             value = Truncate(w, value, common);
             if (op != ShiftLeft && op != ShiftRight) right = Truncate(w, right, common);
         }
+        if (!ConstantRange(w, common, op, value, right)) return 0;
         value = Fold(w, op, value, right, IsSigned(w, common));
         left = prec == 8 || prec == 9 || op == Both || op == Either ? Boolean : common;
         value = Truncate(w, value, left);
@@ -3273,6 +3299,7 @@ export namespace luna::native
                 if (kind == '-') value ^= 1ull << (type == Float ? 31 : 63);
                 return value;
             }
+            if (kind == '-' && !ConstantRange(w, type, '-', 0, value)) return 0;
             if (kind == '-') value = 0ull - value;
             if (kind == '~') value = ~value;
             return Truncate(w, value, type);

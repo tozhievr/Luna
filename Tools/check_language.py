@@ -1312,6 +1312,11 @@ def check(folder, driver):
 
     accepts("enum class Bits:unsigned{r=1,w=2,rw=r|w};")
 
+    accepts('static_assert(0xffffffffu+1u==0);')
+    rejects('constexpr int a=2147483647+1;')
+    rejects('constexpr int a=50000*50000;')
+    rejects('constexpr int a=1<<32;')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
