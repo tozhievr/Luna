@@ -968,7 +968,7 @@ export namespace luna::native
         // Constructor templates produce a routine in their private
         // instantiation scope, so the class can have no ordinary constructor.
         Id declared = shape.Kind == RecordType && next ? Find(w, shape.Scope, OperatorBase + '{') : 0;
-        bool construct = shape.Constructor != 0 || (shape.Inherited && next) ||
+        bool construct = shape.Constructor != 0 ||
                          (w.Names[declared].Kind == GenericFunction && w.Names[declared].Scope == shape.Scope);
         if (shape.DispatchCount)
         {
@@ -1013,7 +1013,15 @@ export namespace luna::native
             {
                 Emit(w, 0x24048b48, 4);
                 Id parent = next;
-                if (w.Tree[next].Op == DesignatedNode)
+                if (next && shape.Inherited)
+                {
+                    // Pass the entire argument list to the base constructor.
+                    // Derived members still receive their own initializers.
+                    parent = Make(w, ListNode, shape.Base, next);
+                    w.Tree[parent].Flags = w.Tree[init].Flags;
+                    next = 0;
+                }
+                else if (w.Tree[next].Op == DesignatedNode)
                 {
                     Id end = archives.Draft ? CheckList(w, shape.Base, next, false) : next;
                     Id first = end == next ? 0 : next;

@@ -1847,6 +1847,10 @@ def check(folder, driver):
         constexpr int f(){b v{{40},2};v.x++;return v.x+v.y-1;}
         static_assert(f()==42);int main(){return f();}""")
 
+    program("""struct a{int n;constexpr a(int a,int b):n(a+b){}};
+        struct b:a{using a::a;int k=2;};constexpr int f(){b v(15,25);return v.n+v.k;}
+        static_assert(f()==42);int main(){return f();}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
