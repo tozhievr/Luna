@@ -491,8 +491,9 @@ export namespace luna::native
         {
             if (w.Shapes[type].Kind == ReferenceType) return Fail(w, "pointer to a reference");
             if (objectCv && pointedCv) *pointedCv = *objectCv;
-            type = PointerTo(w, type);
             Id cv = Qualifiers(w);
+            if (objectCv && Kind(w) == '*') type = WithQualifiers(w, type, *objectCv);
+            type = PointerTo(w, type);
             if (objectCv) *objectCv = cv;
             if (preserve) type = WithQualifiers(w, type, cv);
         }

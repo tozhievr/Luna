@@ -423,7 +423,7 @@ export namespace luna::native
         if (Precedence(op) == 1 && (ObjectQualifiers(w, left) & 1))
             return Fail(w, "assignment to a const object");
         if (op == '=' && w.Shapes[w.Tree[left].TypeId].Kind == PointerType &&
-            (PointedQualifiers(w, right) & ~PointedQualifiers(w, left)))
+            !PointerQualification(w, w.Tree[left].TypeId, PointedQualifiers(w, left), right))
             return Fail(w, "pointer assignment discards qualifiers");
         const auto& shape = w.Shapes[w.Tree[left].TypeId];
         if (shape.Kind == RecordType)

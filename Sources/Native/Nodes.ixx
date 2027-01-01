@@ -86,6 +86,28 @@ export namespace luna::native
         return cv;
     }
 
+    // Adding cv at a deeper level is safe only if every intervening
+    // pointer is const. Otherwise *target could store a const object
+    // through an unqualified pointer in the original object.
+    auto PointerQualification(Workspace& w, Id type, Id cv, Id value) noexcept -> bool
+    {
+        Id source = w.Tree[value].TypeId;
+        Id original = PointedQualifiers(w, value);
+        bool writable = false;
+        while (w.Shapes[type].Kind == PointerType && w.Shapes[source].Kind == PointerType)
+        {
+            type = w.Shapes[type].Base;
+            source = w.Shapes[source].Base;
+            cv |= w.Shapes[type].Cv;
+            original |= w.Shapes[source].Cv;
+            if ((original & ~cv) || (writable && original != cv)) return false;
+            if (!(cv & 1)) writable = true;
+            original = 0;
+            cv = 0;
+        }
+        return true;
+    }
+
     auto ObjectQualifiers(Workspace& w, Id value) noexcept -> Id
     {
         const auto& node = w.Tree[value];

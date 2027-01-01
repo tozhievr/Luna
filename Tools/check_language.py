@@ -1546,6 +1546,13 @@ def check(folder, driver):
         constexpr int f(){B obj;return obj.a.x+obj.b[0]+obj.b[1];} static_assert(f()==42);""")
     rejects("struct A{int a[2];};constexpr int bad(){A x;return x.a[1];}static_assert(bad()==0);")
 
+    rejects("int** p=nullptr; const int** q=p;")
+    rejects("void f(int** p){const int** q; q=p;}")
+    rejects("void f(const int** p){int** q=p;}")
+    rejects("void f(int*** p){const int* const** q=p;}")
+    accepts("int** p=nullptr; const int* const* q=p;")
+    accepts("void f(int*** p){const int* const* const* q=p;}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -279,7 +279,7 @@ export namespace luna::native
             CheckInitializer(w, type, init);
             if (w.Shapes[type].Kind == ReferenceType) ReferenceBinding(w, type, init, cv, base == Auto);
             if (w.Shapes[type].Kind == PointerType && base != Auto &&
-                (PointedQualifiers(w, init) & ~pointedCv))
+                !PointerQualification(w, type, pointedCv, init))
                 Fail(w, "pointer initialization discards qualifiers");
             bool folded = initializer && (flags & Immediate) && ScalarRecord(w, type)
                 && w.Stream[initializer].Kind != '{';

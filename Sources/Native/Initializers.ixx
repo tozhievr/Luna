@@ -101,7 +101,7 @@ export namespace luna::native
             }
             else if (shape.Kind == PointerType && value)
             {
-                if (PointedQualifiers(w, value) & ~item.PointedCv)
+                if (!PointerQualification(w, type, item.PointedCv, value))
                     return Fail(w, "pointer initialization discards qualifiers");
                 if (w.Tree[value].Op == ImmediateNode && w.Tree[value].Value &&
                     w.Shapes[source].Kind != PointerType)
