@@ -406,6 +406,14 @@ export namespace luna::native
         }
         Complete(w, symbol.TypeId);
         if (!type.Size) return Fail(w, "incomplete global object");
+        if (symbol.Kind == Constant && type.Size <= 8 && type.Kind != PointerType)
+        {
+            Id offset = ConstantBytes(w, type.Size, type.Align);
+            if (w.Status) return 0;
+            Little(w.Data + offset, symbol.Value, type.Size);
+            Bind(w, label, ConstSection, offset);
+            return label;
+        }
         Id alignment = symbol.Alignment > type.Align ? symbol.Alignment : type.Align;
         bool empty = EmptyInitializer(w, symbol.Init);
         bool dynamic = !(symbol.Flags & Immediate) && (RuntimeScalar(w, symbol) || NeedsInitialization(w, symbol.TypeId)

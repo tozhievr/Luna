@@ -1345,6 +1345,20 @@ def check(folder, driver):
     program('int main(){int x=42; [[assume(++x>0)]]; return x;}')
     rejects('void f(){[[assume(missing)]];}')
 
+    program("""constexpr int n=42;constexpr auto& r=n;constexpr auto p=&r;
+        static_assert(&n==p && p-&n==0 && *p==42);
+        int main(){return p==&n ? *p : 1;}""")
+    accepts("""constexpr int read(int *p){return *p;}
+        constexpr int f(){int n=42;void* p=&n;return read(static_cast<int*>(p));}
+        static_assert(f()==42);""")
+    rejects('constexpr int x=1,y=2; constexpr auto d=&x-&y;')
+    rejects('constexpr auto f(){int x=7;return &x;} constexpr auto p=f();')
+    rejects('constexpr bool f(){int i=3;void* p=&i;return static_cast<float*>(p)!=nullptr;}static_assert(f());')
+
+    program("""constexpr int n=42; constexpr const int* p=&n;constexpr auto q=p+1;
+        static_assert(*p==42 && q-p==1);
+        int main(){return q-p==1?*p:0;}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

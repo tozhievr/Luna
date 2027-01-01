@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Nodes;
+export import Native.ConstantMemory;
 
 export namespace luna::native
 {
@@ -1104,7 +1104,8 @@ export namespace luna::native
         if (fn.Flags & Deleted) return DeletedCall(w, fn);
         if (!fn.Body || !(fn.Flags & Immediate))
             return Fail(w, "constant evaluation requires a constexpr definition");
-        if (++w.Recursion > 128) return Limit(w, "constant call depth exceeded");
+        if (++w.Recursion > 128 || w.ConstantFrames >= 128) return Limit(w, "constant call depth exceeded");
+        w.CallerScopes[w.ConstantFrames++] = w.ScopeId;
         if (count > fn.Count && !(fn.Flags & Variadic)) return Fail(w, "too many constant arguments");
         Id resume = w.Position;
         Id file = w.File;
@@ -1165,6 +1166,9 @@ export namespace luna::native
         w.ScopeId = scope;
         w.File = file;
         --w.Recursion;
+        --w.ConstantFrames;
+        if (w.Shapes[item.TypeId].Kind == PointerType && PointerObject(w, value))
+            ConstantLifetime(w, PointerObject(w, value));
         return Truncate(w, value, item.TypeId);
     }
 
@@ -2575,6 +2579,22 @@ export namespace luna::native
     auto ConstBinary(Workspace& w, Id op, Word value, Id& left, Word right, Id type) noexcept -> Word
     {
         Id prec = Precedence(op);
+        bool a = w.Shapes[left].Kind == PointerType && PointerObject(w, value);
+        bool b = w.Shapes[type].Kind == PointerType && PointerObject(w, right);
+        if ((op == '+' || op == '-') && (a || b))
+        {
+            if (a && b)
+            {
+                if (op != '-' || PointerObject(w, value) != PointerObject(w, right))
+                    return Fail(w, "invalid arithmetic between constant pointers");
+                left = Long;
+                return static_cast<Word>(PointerIndex(value)) - PointerIndex(right);
+            }
+            if (a) return ShiftPointer(w, value, op == '-' ? 0 - right : right);
+            if (op != '+') return Fail(w, "cannot subtract a constant pointer from an integer");
+            left = type;
+            return ShiftPointer(w, right, value);
+        }
         if (!ArithmeticOperands(w, prec, left, type)) return 0;
         Id common = Common(w, left, type);
         if (op == ShiftLeft || op == ShiftRight) common = Common(w, left, Int);
@@ -3131,8 +3151,15 @@ export namespace luna::native
                 if (resultType) *resultType = MemberPointerTo(w, owner, field.TypeId);
                 return field.Offset + 1;
             }
+            if ((w.Names[id].Kind == Constant || w.Names[id].Kind == Global) &&
+                w.Names[id].TypeId != ReflectionInfo)
+            {
+                Id type = w.Names[id].TypeId;
+                if (resultType) *resultType = PointerTo(w, type);
+                return ObjectPointer(id);
+            }
             if (!archives.Draft || w.Names[id].Kind != Constant || w.Names[id].TypeId != ReflectionInfo)
-                return Fail(w, "expected a C++29 reflection constant");
+                return Fail(w, "expected an addressable constant");
             if (resultType) *resultType = PointerTo(w, ReflectionInfo);
             return id;
         }
@@ -3140,6 +3167,8 @@ export namespace luna::native
         {
             Id pointer = 0;
             Word target = ConstAtom(w, &pointer);
+            if (w.Shapes[pointer].Kind == PointerType && PointerObject(w, target))
+                return ReadConstant(w, target, w.Shapes[pointer].Base, resultType);
             if (w.Shapes[pointer].Kind == PointerType && StaticTarget(w, target))
                 return StaticElement(w, StaticTarget(w, target), 0, resultType);
             if (!archives.Draft || pointer != PointerTo(w, ReflectionInfo) || !target ||
@@ -3469,6 +3498,7 @@ export namespace luna::native
             if (resultType) *resultType = type;
             Id source = Int;
             Word operand = ConstAtom(w, &source);
+            if (!CheckConstantCast(w, type, operand)) return 0;
             return ConstantCast(w, operand, source, type);
         }
         Id id = Splice(w) ? SpliceName(w) : Qualified(w);
@@ -4674,10 +4704,12 @@ export namespace luna::native
             if ((item.Flags & Immediate) && item.Kind == Global && w.Shapes[type].Kind == PointerType)
             {
                 Id start = w.Position;
+                bool address = Take(w, '&');
                 Id source = Qualified(w);
                 w.Position = start;
                 if (Kind(w) == String || MetaFunction(w, source) ||
-                    (w.Names[source].Kind == Constant && StaticTarget(w, w.Names[source].Value)))
+                    (w.Names[source].Kind == Constant && (address || StaticTarget(w, w.Names[source].Value) ||
+                     PointerObject(w, w.Names[source].Value))))
                     item.Kind = Constant;
             }
             if (item.Kind == Constant)
@@ -4701,6 +4733,7 @@ export namespace luna::native
                 if (type == Auto && (Floating(source) || source == ReflectionInfo || MetaSpan(w, source) ||
                     w.Shapes[source].Kind == MemberPointerType ||
                     w.Shapes[source].Kind == PointerType)) item.TypeId = source;
+                if (!CheckConstantCast(w, type, value)) return;
                 item.Value = ConstantCast(w, value, source, type);
                 if (braces) Need(w, '}');
             }

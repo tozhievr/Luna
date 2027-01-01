@@ -136,7 +136,22 @@ export namespace luna::native
                 Id target = Direct(w, VariableNode, ReflectionInfo, static_cast<Id>(item.Value));
                 return Make(w, AddressNode, item.TypeId, target);
             }
-            return Value(w, item.TypeId, item.Value);
+            if (shape.Kind == PointerType && PointerObject(w, item.Value))
+            {
+                Id id = PointerObject(w, item.Value);
+                if (!ConstantLifetime(w, id)) return 0;
+                Id object = Direct(w, VariableNode, w.Names[id].TypeId, id);
+                Id address = Make(w, AddressNode, item.TypeId, object);
+                Id index = PointerIndex(item.Value);
+                if (!index) return address;
+                Id offset = Make(w, '+', item.TypeId, address, Value(w, ULong, index));
+                w.Tree[offset].Third = item.TypeId;
+                return offset;
+            }
+            Id value = Value(w, item.TypeId, item.Value);
+            // Preserve the identity of a named constant when & is applied.
+            if (w.Tree[value].Op == ImmediateNode && item.Init) w.Tree[value].Slot = symbol;
+            return value;
         }
         if (item.Kind == Local)
         {
@@ -182,6 +197,8 @@ export namespace luna::native
             return Fail(w, "cannot take the address of a bit-field");
         Id type = w.Tree[operand].TypeId;
         Id result = PointerTo(w, type);
+        if (w.Tree[operand].Op == ImmediateNode && w.Tree[operand].Slot)
+            operand = Direct(w, VariableNode, type, w.Tree[operand].Slot);
         if (w.Tree[operand].Op == IndirectNode) return w.Tree[operand].Left;
         if (!(w.Tree[operand].Flags & LValue) && w.Shapes[type].Kind != RecordType)
         {

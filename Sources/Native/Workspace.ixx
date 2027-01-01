@@ -501,6 +501,8 @@ export namespace luna::native
         Id Recursion;
         Id ConstantReturn;
         Id ConstantFunction;
+        Id ConstantFrames;
+        Id CallerScopes[128];
         Id StaticCount;
         Id StaticWords;
         StaticObject StaticObjects[TypeLimit];
