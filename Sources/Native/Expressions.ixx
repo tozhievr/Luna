@@ -1173,6 +1173,8 @@ export namespace luna::native
                     Id associated = Plain(w, w.Tree[arg].TypeId);
                     while (w.Shapes[associated].Kind == PointerType)
                         associated = w.Shapes[associated].Base;
+                    Id hidden = HiddenFriend(w, associated, name);
+                    if (hidden) return Call(w, hidden, 0, args);
                     Id scope = w.Regions[w.Shapes[associated].Scope].Parent;
                     while (scope)
                     {

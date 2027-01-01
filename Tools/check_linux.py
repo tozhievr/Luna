@@ -93,6 +93,12 @@ def check(root):
     (root / 'Other.cpp').write_text('import product.detail; int main(){return n()+2;}')
     compile_source('-fmodule-file=product.detail=Details.bmi', 'Other.cpp', '-o', 'private')
     execute(root, './private', status=42)
+    (root / 'Friend.cppm').write_text(
+        'export module model; export struct Item{private: int n=42; '
+        'friend int read(Item x){return x.n;}};')
+    (root / 'Other.cpp').write_text('import model; int main(){return read(Item{});}')
+    compile_source('Friend.cppm', 'Other.cpp', '-o', 'friend')
+    execute(root, './friend', status=42)
     (root / 'Other.cpp').write_text('import product.detail; int main(){return secret();}')
     compile_source('Details.cppm', 'Other.cpp', status=1)
     compile_source('Details.cppm', 'Details.cppm', 'Other.cpp', status=1)

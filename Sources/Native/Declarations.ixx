@@ -1884,6 +1884,23 @@ export namespace luna::native
 
     // Walk an aggregate initializer by its declared shape. The initializer
     // belongs to its own module, while index expressions belong to the user.
+    // Hidden friends have class scope for access checks but no receiver.
+    // Their associated class, including one reached by import, participates
+    // in unqualified call lookup without exporting the name globally.
+    auto HiddenFriend(Workspace& w, Id type, Id name) noexcept -> Id
+    {
+        if (w.Shapes[type].Kind != RecordType) return 0;
+        Id scope = w.Shapes[type].Scope;
+        for (Id id = w.Buckets[Hash(scope, name)]; id; id = w.Names[id].Next)
+        {
+            const auto& item = w.Names[id];
+            if (item.Scope != scope || item.Name != name || (item.Flags & Static)) continue;
+            if (item.Kind == Routine && !w.Routines[item.Offset].Owner) return id;
+            if (item.Kind == GenericFunction && !w.Patterns[item.Offset].Owner) return id;
+        }
+        return 0;
+    }
+
     auto ConstAtom(Workspace& w, Id* resultType = nullptr) noexcept -> Word;
 
     // Data member pointers use a one-based byte displacement in Native.
@@ -2081,7 +2098,11 @@ export namespace luna::native
 
     auto ConstAggregate(Workspace& w, Id type) noexcept -> Word
     {
-        if (!AggregateElements(w, type) || w.Shapes[type].Size > 8)
+        const auto& shape = w.Shapes[type];
+        bool elements = AggregateElements(w, type);
+        bool empty = shape.Kind == RecordType && shape.Size && !shape.First && !shape.Base &&
+            !shape.Constructor && !shape.DispatchCount && !(shape.Flags & UnionType);
+        if ((!elements && !empty) || shape.Size > 8)
             return Fail(w, "expected a small aggregate in constant evaluation");
         Need(w, '{');
         Word object = 0;
@@ -3273,8 +3294,9 @@ export namespace luna::native
             Id first = Qualified(w);
             Id associated = Plain(w, w.Names[first].TypeId);
             Id scope = w.Regions[w.Shapes[associated].Scope].Parent;
-            Id fn = Find(w, scope, name);
-            if (w.Names[fn].Kind == Routine) id = fn;
+            Id fn = HiddenFriend(w, associated, name);
+            if (!fn) fn = Find(w, scope, name);
+            if (w.Names[fn].Kind == Routine || w.Names[fn].Kind == GenericFunction) id = fn;
             w.Position = id ? start + 1 : start;
         }
         if (resultType && w.Names[id].TypeId) *resultType = w.Names[id].TypeId;

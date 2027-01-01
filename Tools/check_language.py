@@ -1085,6 +1085,12 @@ def check(folder, driver):
     rejects('template<class T> T f(T x){return x;} template int f<int>(long);')
     rejects('template<class T> T f(T x){return x;} template int f(int); template int f(int);')
 
+    program('struct X{friend int read(X,int n){return n;}}; int main(){return read(X{},42);}', status=42)
+    accepts('struct X{friend constexpr int read(X){return 42;}}; static_assert(read(X{})==42);')
+    rejects('struct X{int f(X);}; int main(){return f(X{});}')
+    rejects('struct X{static int f(X);}; int main(){return f(X{});}')
+    rejects('struct X{friend int f(int){return 1;}}; int main(){return f(0);}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
