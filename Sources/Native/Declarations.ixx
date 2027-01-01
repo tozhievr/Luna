@@ -22,6 +22,7 @@ export namespace luna::native
     constexpr Id ConversionBase = OperatorBase + 4096;
     constexpr Id Immediate = 512;
     auto Complete(Workspace& w, Id type) noexcept -> void;
+    auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe = false) noexcept -> Id;
     auto Specialize(Workspace& w, Id symbol, Id supplied = 0) noexcept -> Id;
 
     auto TemplateName(Id kind) noexcept -> bool
@@ -912,7 +913,6 @@ export namespace luna::native
         return true;
     }
 
-    auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe = false) noexcept -> Id;
 
     // A later constraint may refer to members that only exist when its
     // predecessor succeeds. Never instantiate it just to find its end.
