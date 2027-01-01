@@ -2227,6 +2227,11 @@ def check(folder, driver):
     rejects('struct X{consteval X(int x){if(x<0)throw x;}};int main(){X x(-1);}', revision=26)
     rejects('struct X{consteval X(int){}};int f(int n){X x(n);return 0;}int main(){return f(4);}', revision=29)
 
+    failure = execute(folder, driver, sdk, '--std=29', '--check', '-e',
+                      'struct Argument { consteval Argument(const char* s){ if(!s[0]) throw "empty text"; } };\n'
+                      'int main(){ Argument input(""); }', status=1)
+    assert b'<command-line>:2:' in failure.stderr and b'empty text' in failure.stderr, failure.stderr
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

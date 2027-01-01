@@ -1247,6 +1247,37 @@ export namespace luna::native
         return ConstCondition(w);
     }
 
+    // A string thrown by a constant function can describe the rejected
+    // argument. Only read storage owned by the evaluator.
+    auto ConstantExceptionText(Workspace& w) noexcept -> void
+    {
+        const auto& exception = w.ConstantException;
+        if (w.Shapes[exception.TypeId].Kind != PointerType ||
+            Unqualified(w, w.Shapes[exception.TypeId].Base) != Char) return;
+        Id text = StaticTarget(w, exception.Value);
+        if (text)
+        {
+            const auto& literal = w.StaticObjects[text];
+            if (literal.TypeId != Char) return;
+            Id count = 0;
+            while (count < literal.Count && w.StaticData[literal.First + count]) ++count;
+            MessageText(w, literal.First, count);
+            return;
+        }
+        Id storage = PointerObject(w, exception.Value);
+        const auto& object = w.Names[storage];
+        const auto& array = w.Shapes[object.TypeId];
+        if (!storage || object.Kind != Constant || array.Kind != ArrayType ||
+            array.Base != Char || !object.Init || w.Stream[object.Init].Kind != String) return;
+        Id index = PointerIndex(exception.Value);
+        while (index < array.Count && w.DetailLength < sizeof(w.Detail))
+        {
+            Id ch = static_cast<Id>(w.Names[object.Offset + index++].Value);
+            if (!ch) break;
+            w.Detail[w.DetailLength++] = ch < 32 || ch == 127 ? ' ' : static_cast<char>(ch);
+        }
+    }
+
     auto ThrowConstant(Workspace& w) noexcept -> void
     {
         if (Kind(w) == ';')
@@ -1885,7 +1916,11 @@ export namespace luna::native
         }
         if (w.ConstantFlow == ConstThrow)
         {
-            if (!w.ConstantHandlers || (fn.Flags & NoThrow)) Fail(w, "uncaught constant exception");
+            if (!w.Status && (!w.ConstantHandlers || (fn.Flags & NoThrow)))
+            {
+                ConstantExceptionText(w);
+                Fail(w, "uncaught constant exception");
+            }
         }
         else if (w.ConstantFlow) Fail(w, "invalid control transfer in constant function");
         if (members && members <= lastMember && w.Names[members].Kind == ObjectAlias)

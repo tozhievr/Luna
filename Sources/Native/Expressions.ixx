@@ -223,7 +223,15 @@ export namespace luna::native
         Word value = ConstInvoke(w, fn.SymbolId, words, count);
         --w.EvaluationDepth;
         if (w.LiveAllocations != before) return Fail(w, "allocation survives immediate invocation");
-        if (w.Status) return 0;
+        if (w.Status)
+        {
+            if (w.DetailLength && w.ConstantFlow == ConstThrow && w.Tree[args].Op == StringNode)
+            {
+                w.LineToken = w.Tree[args].Left;
+                w.ErrorModule = w.File;
+            }
+            return 0;
+        }
         Id result = fn.Flags & Constructor ? fn.Owner : w.Names[fn.SymbolId].TypeId;
         return MaterializeConstant(w, result, value);
     }
