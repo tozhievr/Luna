@@ -700,6 +700,11 @@ def check(folder, driver):
     rejects('struct A final{};struct B:A{};')
     rejects('template<class... T> struct X:T...{};struct A{};X<A,A> v;static_assert(sizeof(v)>0);')
 
+    accepts("""import std;
+    using T=std::tuple<int,long>;
+    static_assert(std::tuple_size<T>::value == 2);
+    static_assert(std::is_same_v<std::tuple_element_t<1,T>,long>);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

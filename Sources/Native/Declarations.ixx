@@ -1490,7 +1490,7 @@ export namespace luna::native
                 if (op == '(' || op == '[' || op == '{') pos = w.Stream[pos].Link;
                 if (!angle && !optional && (op == '&' || op == Both)) binding = op;
                 if (op == '=') optional = true;
-                if (op == Dots) pack = true;
+                if (!angle && op == Dots) pack = true;
                 ++pos;
             }
             if (pack) return score;
@@ -4944,6 +4944,32 @@ export namespace luna::native
                 valid = ConstAtom(w) == args[i];
                 continue;
             }
+            // An unrelated qualified specialization must be discarded
+            // before attempting to substitute its dependent arguments.
+            if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Qualify)
+            {
+                Id at = w.Position;
+                Id scope = w.ScopeId;
+                Id target = 0;
+                while (w.Stream[at].Kind == Identifier)
+                {
+                    target = at == w.Position ? Lookup(w, scope, w.Stream[at].Link) :
+                                                Find(w, scope, w.Stream[at].Link);
+                    if (w.Stream[at + 1].Kind != Qualify) break;
+                    scope = Region(w, target);
+                    if (!scope) break;
+                    at += 2;
+                }
+                if (w.Stream[at + 1].Kind == '<' && w.Names[target].Kind == GenericRecord)
+                {
+                    Id record = type <= w.Types ? w.Shapes[type].Declaration : 0;
+                    if (!record || w.Names[record].Name != w.Names[target].Name)
+                    {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
             Id packed = PackedPattern(w);
             if (packed)
             {
@@ -5419,11 +5445,26 @@ export namespace luna::native
         Id best = 0;
         Id rank = 0;
         Word selected[GenericLimit]{};
-        for (Id id = symbol; id; id = w.Names[id].Next)
+        // A dependent alias may be defined in a lower-level module.
+        // Include partial specializations exported with an argument type.
+        Id bucket = w.Buckets[Hash(entry.Scope, entry.Name)];
+        for (Id id = bucket; id; id = w.Names[id].Next)
         {
             const auto& item = w.Names[id];
             if (item.Name != entry.Name || item.Scope != entry.Scope || item.Kind != entry.Kind
                 || !w.Patterns[item.Offset].Partial) continue;
+            if (id > symbol && !Visible(w, id))
+            {
+                bool associated = false;
+                for (Id j = 0; j < pattern.Count && !associated; ++j)
+                {
+                    if (pattern.Types[j] || pattern.Templates[j] || pattern.Packs[j] || keys[j] > w.Types) continue;
+                    Id declaration = w.Shapes[Unqualified(w, static_cast<Id>(keys[j]))].Declaration;
+                    if (declaration && w.Names[declaration].ModuleId == item.ModuleId &&
+                        (item.Flags & Exported)) associated = true;
+                }
+                if (!associated) continue;
+            }
             Word deduced[GenericLimit]{};
             Word flat[GenericLimit]{};
             Id count = pattern.Count;
