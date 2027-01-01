@@ -800,6 +800,7 @@ export namespace luna::native
                 || w.Shapes[type].Size > 8) return Fail(w, "incompatible bit_cast");
             return Make(w, ReinterpretNode, type, value);
         }
+        if (Kind(w) == '^') return Value(w, ReflectionInfo, ConstAtom(w));
         Id order = AtomicOrder(w);
         if (order < 6) return Value(w, Int, order);
         Id builtin = Builtin(w);

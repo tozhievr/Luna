@@ -166,6 +166,8 @@ export namespace luna::native
             else if ((At(w, "true") || At(w, "false")) && w.Stream[w.Position + 1].Kind == '?')
                 type = ConditionalType(w);
             else if (Eat(w, "auto")) type = Auto;
+            else if (Take(w, '^') && Take(w, '^') && Take(w, Qualify) && w.Position == end)
+                type = ReflectionInfo;
             else if (Take(w, '*'))
             {
                 Id source = Eat(w, "declval") ? DeclvalType(w) : w.Names[Qualified(w)].TypeId;
@@ -1036,6 +1038,13 @@ export namespace luna::native
             return bits;
         }
         if (Eat(w, "true")) return 1;
+        if (Take(w, '^'))
+        {
+            Need(w, '^');
+            Need(w, Qualify);
+            if (resultType) *resultType = ReflectionInfo;
+            return 1; // The global namespace is always the first scope.
+        }
         if (Eat(w, "requires")) return Requirements(w);
         if (Eat(w, "__STDCPP_DEFAULT_NEW_ALIGNMENT__")) return 16;
         Id order = AtomicOrder(w);

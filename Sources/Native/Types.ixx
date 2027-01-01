@@ -28,6 +28,7 @@ export namespace luna::native
     // The NextOS ABI keeps long double distinct for overload resolution,
     // with the same binary64 representation as double.
     constexpr Id LongDouble = 16;
+    constexpr Id ReflectionInfo = 17;
     constexpr Id PointerType = 16;
     constexpr Id ReferenceType = 17;
     constexpr Id ArrayType = 18;
@@ -35,6 +36,7 @@ export namespace luna::native
     constexpr Id EnumType = 20;
     constexpr Id FunctionType = 21;
     constexpr Id MemberPointerType = 22;
+    constexpr Id ReflectionType = 23;
     constexpr Id Packed = 1;
     constexpr Id UnionType = 2;
     constexpr Id NonPublic = 4;
@@ -129,6 +131,7 @@ export namespace luna::native
         NewType(w, Double, 8, 8);
         NewType(w, Auto, 0, 1);
         NewType(w, Double, 8, 8);
+        NewType(w, ReflectionType, 8, 8);
         w.ScopeId = NewScope(w, 0);
     }
 
