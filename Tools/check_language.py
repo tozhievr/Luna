@@ -374,6 +374,16 @@ def check(folder, driver):
     int main(){return choose(42)+choose('a',2);}""")
     rejects('int f(int n){return n;} int main(){return f(42,1);}')
 
+    program("""template<int N> requires(N>4) constexpr int f(int m){return m+N;}
+    template<int N> constexpr int f(...){return 8;}
+    static_assert(f<4>(3)==8 && f<7>(3)==10);
+    constexpr int pick(double){return 1;}
+    constexpr int pick(int){return 2;}
+    constexpr int pick(bool){return 3;}
+    static_assert(pick(0.0)==1 && pick(1)==2 && pick(true)==3);
+    int main(){return f<5>(29)+f<4>(0);}""")
+    rejects('template<int N> requires(N>0) constexpr int f(int x){return x;} static_assert(f<0>(1));')
+
     print('Native language checks passed')
 
 

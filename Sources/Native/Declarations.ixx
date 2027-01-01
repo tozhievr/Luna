@@ -931,28 +931,99 @@ export namespace luna::native
         return Truncate(w, value, item.TypeId);
     }
 
-    auto ConstCall(Workspace& w, Id id) noexcept -> Word
+    // Parse arguments once, including side effects in constexpr calls.
+    // Keep the type next to the value for conversion ranking. A named
+    // constant array is represented by its symbol until reference binding.
+    auto ConstCall(Workspace& w, Id& id) noexcept -> Word
     {
-        const auto& fn = w.Routines[w.Names[id].Offset];
+        const auto& entry = w.Names[id];
+        Id choices[ArgumentLimit]{};
+        Id size = 0;
+        Id begin = w.Position;
+        Id half = w.HalfAngle;
+        for (Id i = id; i && !w.Status; i = w.Names[i].Next)
+        {
+            const auto& item = w.Names[i];
+            if (item.Name != entry.Name || item.Kind != entry.Kind || item.Scope != entry.Scope ||
+                (entry.ModuleId != item.ModuleId && !Visible(w, i))) continue;
+            Id choice = i;
+            if (entry.Kind == GenericFunction)
+            {
+                const auto& first = w.Patterns[entry.Offset];
+                const auto& other = w.Patterns[item.Offset];
+                if (first.Count != other.Count || first.Pack != other.Pack) continue;
+                Id j = 0;
+                while (j < first.Count && first.Types[j] == other.Types[j] &&
+                    first.Templates[j] == other.Templates[j]) ++j;
+                if (j != first.Count) continue;
+                w.Position = begin;
+                w.HalfAngle = half;
+                choice = Specialize(w, i);
+            }
+            if (!choice || w.Names[choice].Kind != Routine) continue;
+            if (size == ArgumentLimit) return Limit(w, "too many constant overloads");
+            choices[size++] = choice;
+        }
         Word args[ArgumentLimit]{};
+        Id types[ArgumentLimit]{};
         Id count = 0;
         Need(w, '(');
         while (Kind(w) && Kind(w) != ')')
         {
-            if (count == ArgumentLimit || (count >= fn.Count && !(fn.Flags & Variadic)))
-                return Fail(w, "too many constant arguments");
-            Id param = count < fn.Count ? w.Arguments[fn.First + count].TypeId : 0;
-            if (w.Shapes[Plain(w, param)].Kind == ArrayType)
+            if (count == ArgumentLimit) return Limit(w, "too many constant arguments");
+            Id saved = w.Position;
+            Id source = Kind(w) == Identifier ? Lookup(w, w.ScopeId, w.Stream[w.Position].Link) : 0;
+            Id type = w.Names[source].TypeId;
+            if (w.Names[source].Kind == Global && w.Shapes[type].Kind == ArrayType &&
+                (w.Stream[saved + 1].Kind == ',' || w.Stream[saved + 1].Kind == ')'))
             {
-                Id source = Qualified(w);
-                if (w.Names[source].Kind != Global)
-                    return Fail(w, "constant array reference requires a global");
-                args[count++] = source;
+                ++w.Position;
+                types[count] = type;
+                args[count] = source;
             }
-            else args[count++] = ConstExpr(w, 2);
+            else args[count] = ConstExpr(w, 2, false, &types[count]);
+            ++count;
             if (!Take(w, ',')) break;
         }
         Need(w, ')');
+        Id score = 0xffffffffu;
+        Id best = 0;
+        for (Id i = 0; i < size && !w.Status; ++i)
+        {
+            const auto& fn = w.Routines[w.Names[choices[i]].Offset];
+            if ((fn.Flags & Deleted) || (count > fn.Count && !(fn.Flags & Variadic)) ||
+                (count < fn.Count && !w.Arguments[fn.First + count].Init)) continue;
+            Id rank = count > fn.Count ? 1024 : 0;
+            if (!fn.Body) ++rank;
+            if (fn.Origin && !w.Patterns[w.Names[fn.Origin].Offset].Requires) ++rank;
+            for (Id j = 0; j < fn.Count && j < count; ++j)
+            {
+                Id expected = Unqualified(w, Plain(w, w.Arguments[fn.First + j].TypeId));
+                Id actual = Unqualified(w, types[j]);
+                if (expected == actual) continue;
+                if (w.Shapes[expected].Kind == ArrayType || w.Shapes[actual].Kind == ArrayType ||
+                    w.Shapes[expected].Kind == RecordType || w.Shapes[actual].Kind == RecordType)
+                {
+                    rank = 0xffffffffu;
+                    break;
+                }
+                rank += (actual < Int && expected == Int) || (actual == Float && expected == Double) ? 2 : 4;
+            }
+            if (rank < score)
+            {
+                score = rank;
+                best = choices[i];
+            }
+        }
+        if (!best) return Fail(w, "no viable constant overload");
+        id = best;
+        const auto& fn = w.Routines[w.Names[id].Offset];
+        for (Id i = 0; i < count && i < fn.Count; ++i)
+        {
+            Id type = Plain(w, w.Arguments[fn.First + i].TypeId);
+            if (w.Shapes[type].Kind != ArrayType)
+                args[i] = ConstantCast(w, args[i], types[i], type);
+        }
         return ConstInvoke(w, id, args, count);
     }
 
@@ -1786,7 +1857,11 @@ export namespace luna::native
             if (resultType) *resultType = type;
             return bits;
         }
-        if (Eat(w, "true")) return 1;
+        if (Eat(w, "true") || Eat(w, "false"))
+        {
+            if (resultType) *resultType = Boolean;
+            return Is(w, w.Position - 1, "true");
+        }
         if (Take(w, '^'))
         {
             Need(w, '^');
@@ -1980,7 +2055,7 @@ export namespace luna::native
             Need(w, ')');
             return !Nontrivial(w, type);
         }
-        if (Eat(w, "false") || Eat(w, "nullptr")) return 0;
+        if (Eat(w, "nullptr")) return 0;
         if (Eat(w, "__BYTE_ORDER__") || Eat(w, "__ORDER_LITTLE_ENDIAN__")) return 1234;
         if (Eat(w, "__ORDER_BIG_ENDIAN__")) return 4321;
         if (Take(w, PlusPlus) || Take(w, MinusMinus))
@@ -2140,7 +2215,6 @@ export namespace luna::native
         }
         if (w.Names[id].Kind == Global && (w.Names[id].Flags & Immediate))
             return ConstMember(w, id);
-        if (w.Names[id].Kind == GenericFunction && Kind(w) == '<') id = Specialize(w, id);
         if (w.Names[id].Kind == GenericFunction && Kind(w) == '(')
         {
             Id saved = w.Position++;
@@ -2158,7 +2232,8 @@ export namespace luna::native
                 id = Instantiate(w, w.Names[id].Offset, keys);
             }
         }
-        if (w.Names[id].Kind == Routine && Kind(w) == '(')
+        if ((w.Names[id].Kind == Routine && Kind(w) == '(') ||
+            (w.Names[id].Kind == GenericFunction && Kind(w) == '<'))
         {
             Word result = ConstCall(w, id);
             return ConstField(w, w.Names[id].TypeId, result, resultType);
