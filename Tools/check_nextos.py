@@ -24,6 +24,21 @@ def check_host(directory, compiler):
     data = (directory / 'a.vela').read_bytes()
     if run_program(data) != 42 or data[64:96] != derive_module_id(bytes(32), 'dev.local.app', 'main'):
         raise AssertionError('invalid default package or exit status')
+    addresses = """struct Base { virtual int value() { return 1; } };
+struct Answer : Base { int value() override { return 42; } };
+int call(Base& x) { return x.value(); }
+int initial() { Answer x; return call(x); }
+int result = initial();
+const char* const labels[] = {"bad", "*"};
+int main() { return result == *labels[1] ? result : 1; }
+"""
+    for level in range(4):
+        build(f'-O{level}', '-e', addresses)
+        image = (directory / 'a.vela').read_bytes()
+        info = parse_vela(image, expect_isa=1, expect_page_shift=12)
+        assert {m['class'] for m in info['maps']} >= {1, 2, 3}
+        assert run_program(image) == 42
+
     named = 'int enter(void* page){return page ? 42 : 1;} int main(){return 2;}'
     publisher = bytes(range(32))
     for size, shift in ((4096, 12), (16384, 14)):

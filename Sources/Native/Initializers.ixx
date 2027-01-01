@@ -155,9 +155,43 @@ export namespace luna::native
         Little(w.Image + patch, Align(w.Frame, 16), 4);
     }
 
+    // Vela maps the segments at a common, unknown base. Prepare each
+    // pointer in writable data with a pair of RIP-relative instructions
+    // before any user initializer reads it. Code and constants stay read-only.
+    auto InitializeAddresses(Workspace& w) noexcept -> void
+    {
+        Id data = 0;
+        Id first = DataLimit - w.DataSize;
+        Id count = w.Fixups;
+        for (Id i = 0; i < count && !w.Status; ++i)
+        {
+            auto& fixup = w.References[i];
+            if (!fixup.Section) continue;
+            if (fixup.Section != DataSection || fixup.Site < first || fixup.Site > DataLimit - 8)
+            {
+                Fail(w, "Vela address initializer requires a writable pointer slot");
+                return;
+            }
+            if (!data)
+            {
+                data = LabelId(w);
+                Bind(w, data, DataSection, first);
+            }
+            Id offset = fixup.Site - first;
+            Emit(w, 0x058d48, 3); // lea rax,[rip+target]
+            fixup.Section = 0;
+            fixup.Site = w.CodeSize;
+            Emit(w, 0, 4);
+            Emit(w, 0x058948, 3); // mov [rip+slot],rax
+            Relative(w, data, offset);
+        }
+    }
+
     auto Startup(Workspace& w) noexcept -> void
     {
         Here(w, w.InitLabel);
+        if ((w.Options & (PieFile | NextOSHost | ObjectFile)) == (PieFile | NextOSHost))
+            InitializeAddresses(w);
         if (!w.InitCount && (w.Options & ObjectFile) && !(w.Options & FirmwareFile)) return;
         if (w.InitCount)
         {

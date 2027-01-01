@@ -94,6 +94,7 @@ export namespace luna::native
         }
         auto& fixup = w.References[w.Fixups++];
         fixup.Site = w.CodeSize;
+        fixup.Section = 0;
         fixup.Target = target;
         fixup.Addend = addend;
         Emit(w, 0, 4);

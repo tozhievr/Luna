@@ -594,6 +594,9 @@ export namespace luna::native
             if (!w.Pending && !defined) return Fail(w, "no exported definitions in object");
             return FinishProgram(w);
         }
+        // Vela processes have no fixed load address. Keep pointer tables
+        // writable until the initializer has installed their addresses.
+        w.Options |= PieFile;
         // A named Vela entry receives exactly the same startup page as
         // start(). Never fall back to main() after an explicit selection.
         Id entry = EntryPoint(w, w.EntryName[0] ? w.EntryName : "start", 1);

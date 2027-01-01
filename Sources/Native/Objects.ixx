@@ -177,6 +177,7 @@ export namespace luna::native
         }
         auto& fixup = w.References[w.Fixups++];
         fixup.Site = static_cast<Id>(data - w.Data);
+        fixup.Addend = 0;
         fixup.Target = target;
         fixup.Section = fixup.Site < w.ReadOnlySize ? ConstSection : DataSection;
     }
