@@ -23,6 +23,12 @@ export namespace luna::native
     // Luna ABI v1 ordinals describe the target, including during a cross-build.
     auto TargetQuery(Workspace& w) noexcept -> Id
     {
+        if (Eat(w, "__luna_vector_bits"))
+        {
+            Need(w, '(');
+            Need(w, ')');
+            return w.VectorBits ? w.VectorBits : 128;
+        }
         bool platform = Eat(w, "__luna_platform_type");
         if (!platform && !Eat(w, "__luna_architecture_type")) return 0;
         Need(w, '(');

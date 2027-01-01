@@ -272,7 +272,8 @@ namespace luna::algo::detail
         {
             return true;
         }
-        if constexpr (luna::pal::config::has_avx2 && std::is_same_v<t, std::int32_t>)
+        if constexpr (luna::pal::config::has_inline_asm && luna::pal::config::has_avx2
+                      && std::is_same_v<t, std::int32_t>)
         {
             if (count == 32u)
             {

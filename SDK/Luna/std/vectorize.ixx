@@ -28,6 +28,7 @@ export namespace luna::vectorize
     };
 
     inline constexpr backend build_backend =
+        !luna::pal::config::has_inline_asm ? backend::scalar :
         (luna::pal::config::has_avx512f && luna::pal::config::has_avx512bw)
         ? backend::avx512
         : (luna::pal::config::has_avx2 ? backend::avx2 : backend::scalar);
@@ -35,7 +36,8 @@ export namespace luna::vectorize
     inline constexpr bool build_vnni = luna::pal::config::has_avx512vnni;
 
     static_assert(
-        luna::pal::config::has_avx2 && luna::pal::config::has_fma,
+        build_backend == backend::scalar
+            || (luna::pal::config::has_avx2 && luna::pal::config::has_fma),
         "AVX2 + FMA is the minimum build target"
     );
 

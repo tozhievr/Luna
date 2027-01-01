@@ -206,9 +206,12 @@ export namespace luna::pal::config
         popcnt = 1u << 8u
     };
 
-    inline constexpr target_os current_os = target_os::windows;
+    inline constexpr target_os current_os =
+        __luna_platform_type() == 1 ? target_os::windows :
+        __luna_platform_type() == 3 ? target_os::macos : target_os::linux;
     inline constexpr target_arch current_arch = target_arch::x86_64;
-    inline constexpr target_abi current_abi = target_abi::win64;
+    inline constexpr target_abi current_abi =
+        current_os == target_os::windows ? target_abi::win64 : target_abi::sysv64;
 
     inline constexpr bool is_windows = (current_os == target_os::windows);
     inline constexpr bool is_linux = (current_os == target_os::linux);
@@ -218,11 +221,13 @@ export namespace luna::pal::config
     inline constexpr bool is_x86_64 = (current_arch == target_arch::x86_64);
     inline constexpr bool is_little_endian = (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
 
+    // Native emits instructions directly and cannot expand GNU asm templates.
+    inline constexpr bool has_inline_asm = false;
     inline constexpr bool has_sse2 = true;
-    inline constexpr bool has_avx2 = true;
-    inline constexpr bool has_fma = true;
-    inline constexpr bool has_avx512f = false;
-    inline constexpr bool has_avx512bw = false;
+    inline constexpr bool has_avx2 = __luna_vector_bits() >= 256;
+    inline constexpr bool has_fma = __luna_vector_bits() >= 256;
+    inline constexpr bool has_avx512f = __luna_vector_bits() >= 512;
+    inline constexpr bool has_avx512bw = __luna_vector_bits() >= 512;
     inline constexpr bool has_avx512vnni = false;
 
     inline constexpr isa_level active_isa =
