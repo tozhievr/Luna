@@ -2342,10 +2342,17 @@ export namespace luna::native
             if (Eat(w, "constexpr") || Eat(w, "consteval")) flags |= Immediate;
         }
         if (Eat(w, "const")) flags |= ReadOnly;
-        if (!Take(w, '&')) Take(w, Both);
+        bool rvalueOnly = !Take(w, '&') && Take(w, Both);
         if (Eat(w, "noexcept"))
         {
             if (Kind(w) != '(') flags |= NoThrow;
+            else if (archives.Draft && (name == OperatorBase + 2101 || name == OperatorBase + 2103))
+            {
+                ++w.Position;
+                if (!ConstExpr(w, 2)) Fail(w, "deallocation must be non-throwing in C++29");
+                Need(w, ')');
+                flags |= NoThrow;
+            }
             else Group(w);
         }
         if (Take(w, Arrow))
@@ -2403,7 +2410,13 @@ export namespace luna::native
         if (Take(w, ';')) return;
         if (Take(w, '='))
         {
-            if (Eat(w, "default")) fn.Flags |= Defaulted;
+            if (Eat(w, "default"))
+            {
+                if (archives.Draft && owner && rvalueOnly && name == OperatorBase + '=' && fn.Count == 1 &&
+                    Unqualified(w, Plain(w, w.Arguments[fn.First].TypeId)) == owner)
+                    Fail(w, "defaulted assignment cannot be rvalue-qualified in C++29");
+                fn.Flags |= Defaulted;
+            }
             else if (Eat(w, "delete")) fn.Flags |= Deleted;
             else if ((fn.Flags & Virtual) && Take(w, Literal)) fn.Flags |= Pure;
             else Fail(w, "unsupported function specifier");

@@ -118,6 +118,14 @@ def check(folder, driver):
     rejects('using Bad = [: 123 :];')
     rejects('using Bad = [: ^^:: :];')
 
+    for source in ('struct X {X& operator=(const X&) && =default;};',
+                   'struct X {static void operator delete(void*) noexcept(false);};',
+                   'void operator delete[](void*) noexcept(1 == 0);'):
+        accepts(source, 26)
+        rejects(source, 29)
+    accepts('struct X {X& operator=(const X&) & = default;};')
+    accepts('void operator delete(void*) noexcept(true);')
+
     print('Native language checks passed')
 
 
