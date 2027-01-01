@@ -56,7 +56,8 @@ export namespace luna::native
         One(w, store ? 0x11 : 0x10);
         One(w, static_cast<Byte>(0x44 | (reg << 3)));
         One(w, static_cast<Byte>((type == Double ? 0xc8 : 0x88) | (base & 7)));
-        One(w, static_cast<Byte>(width == 512 ? group : group * (width / 8)));
+        Id displacement = width ? width / 8 : type == Double ? 8 : 4;
+        One(w, static_cast<Byte>(width == 512 ? group : group * displacement));
     }
 
     auto RealInvariant(Workspace& w, const RealInput& input, Id type, Id width, Id reg) noexcept -> void
@@ -170,6 +171,101 @@ export namespace luna::native
             RealBinary(w, plan.TypeId, width, plan.Op, 0, a, 1);
         }
         RealMemory(w, plan.TypeId, width, 0, 0, group, true);
+    }
+
+    auto AccumulateGroup(Workspace& w, const RealLoop& plan, Id width, Id group, Id sum) noexcept -> void
+    {
+        for (Id i = 1; i < plan.Count; ++i)
+            if (plan.Inputs[i].Array)
+                RealMemory(w, plan.TypeId, width, i, InputRegister(i), group, false);
+        Id a = plan.Inputs[1].Array ? 1 : 4;
+        Id b = plan.Inputs[2].Array ? 2 : 5;
+        if (plan.Count == 2) RealBinary(w, plan.TypeId, width, plan.Op, sum, sum, a);
+        else if (plan.Fused) RealMultiplyAdd(w, plan, width, sum, a, b);
+        else
+        {
+            RealBinary(w, plan.TypeId, width, '*', 1, a, b);
+            RealBinary(w, plan.TypeId, width, plan.Op, sum, sum, 1);
+        }
+    }
+
+    auto HorizontalReal(Workspace& w, Id type, Id width) noexcept -> void
+    {
+        RealBinary(w, type, width, '+', 0, 0, 3);
+        if (width == 512)
+        {
+            Emit(w, 0x01c11b48fdf362ull, 7); // vextractf64x4 ymm1,zmm0,1
+            RealBinary(w, type, 256, '+', 0, 0, 1);
+        }
+        if (width >= 256)
+        {
+            Emit(w, 0x01c1197de3c4ull, 6); // vextractf128 xmm1,ymm0,1
+            Emit(w, 0x77f8c5, 3);
+            RealBinary(w, type, 128, '+', 0, 0, 1);
+        }
+        if (w.Features & CpuSse3)
+        {
+            Emit(w, type == Float ? 0xc07c0ff2 : 0xc07c0f66, 4); // haddps or haddpd
+            if (type == Float) Emit(w, 0xc07c0ff2, 4);
+        }
+        else
+        {
+            Emit(w, 0x4ec8700f66ull, 5);
+            RealBinary(w, type, 128, '+', 0, 0, 1);
+            if (type == Float)
+            {
+                Emit(w, 0x55c8700f66ull, 5);
+                Emit(w, 0xc1580ff3, 4);
+            }
+        }
+    }
+
+    auto EmitRealSum(Workspace& w, const RealLoop& plan) noexcept -> void
+    {
+        // A fused multiply-add preserves the loop-carried dependency. Only
+        // explicit reassociation permits independent partial sums.
+        Id width = w.Reassociate && !w.NoVectorize ? w.RealBits : 0;
+        if (width > 128) Emit(w, 0xc057f8c5, 4);
+        RealInvariant(w, plan.Inputs[0], plan.TypeId, 0, 0);
+        for (Id i = 1; i < plan.Count; ++i)
+        {
+            const auto& input = plan.Inputs[i];
+            if (input.Array) FoldSlot(w, InputRegister(i), input.Slot);
+            else RealInvariant(w, input, plan.TypeId, width, i + 3);
+        }
+        Emit(w, 0xc931, 2);
+        Id tail = LabelId(w);
+        Id store = LabelId(w);
+        Id groups = w.Optimization >= 3 ? 4 : 2;
+        Id lanes = width ? groups * width / (plan.TypeId == Float ? 32 : 64) : groups;
+        Emit(w, 0xd28949, 3);
+        Emit(w, 0xe28349, 3);
+        One(w, static_cast<Byte>(0u - lanes));
+        Emit(w, 0x840f, 2);
+        Relative(w, tail);
+        if (width >= 256) Emit(w, 0xdb57e0c5, 4);
+        else if (width) Emit(w, 0xdb570f, 3);
+        Id loop = LabelId(w);
+        Here(w, loop);
+        for (Id group = 0; group < groups; ++group)
+            AccumulateGroup(w, plan, width, group, width && (group & 1) ? 3 : 0);
+        NextPackedGroup(w, lanes, loop);
+        if (width) HorizontalReal(w, plan.TypeId, width);
+        Emit(w, 0xd13948, 3);
+        Emit(w, 0x840f, 2);
+        Relative(w, store);
+        Here(w, tail);
+        if (width > 128) Emit(w, 0x77f8c5, 3);
+        Id rest = LabelId(w);
+        Here(w, rest);
+        AccumulateGroup(w, plan, 0, 0, 0);
+        Emit(w, 0xc1ff48, 3);
+        Emit(w, 0xd13948, 3);
+        Emit(w, 0x820f, 2);
+        Relative(w, rest);
+        Here(w, store);
+        RealResult(w, plan.TypeId);
+        FrameStore(w, plan.TypeId, plan.Inputs[0].Slot);
     }
 
     // A forward traversal can reuse the input buffer or overwrite elements

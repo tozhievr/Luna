@@ -167,7 +167,9 @@ export namespace luna::native
         Say(w, " fp-vector=");
         Decimal(w, w.NoVectorize || w.Optimization < 2 ? 0 : w.RealBits);
         Say(w, " contract=");
-        Say(w, (w.Features & CpuFma) && w.Optimization >= 2 && w.Contract ? "on" : "off");
+        bool fuse = (w.Features & CpuFma) && w.Optimization >= 2 && w.Contract;
+        Say(w, !fuse ? "off" : w.FastContract ? "fast" : "on");
+        Say(w, w.Reassociate && !w.NoVectorize && w.Optimization >= 2 ? " reassociate=on" : " reassociate=off");
         Say(w, " features=");
         bool first = true;
         for (Id mask = 1; mask <= CpuAvx512Vl; mask <<= 1)

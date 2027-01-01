@@ -165,11 +165,92 @@ def map_tests(folder, driver):
     print(f'Array arithmetic passed {count} buffer comparisons, including partial overlap')
 
 
+REDUCTIONS = {
+    'sum': 's+=x[i];',
+    'dot': 's+=x[i]*y[i];',
+    'minus': 's-=x[i]*k;',
+    'copy': 'T p=x[i]*y[i];s=s+p;',
+}
+
+
+def sum_source():
+    source = ''
+    for name, suffix, _, _ in TYPES:
+        for key, body in REDUCTIONS.items():
+            source += (f'extern "C" T {key}{suffix}(const T* x,const T* y,T s,T k,long n)'
+                       + '{for(long i=0;i<n;++i){' + body + '}return s;}\n').replace('T', name)
+    return source
+
+
+def sum_tests(folder, driver):
+    available = inspect(folder, driver)[2]
+    count = 0
+    for index, (flags, vector, fused, needed) in enumerate(cases()):
+        for reorder in (False, True):
+            extra = ['-fassociative-math'] if reorder else []
+            if index == 6 and reorder:
+                extra = ['-ffast-math']
+            if index == 6 and not reorder:
+                extra = ['-ffast-math', '-fno-associative-math', '-ffp-contract=on']
+            width = vector if reorder else 0
+            run = set(needed.split()).issubset(available)
+            assembly, library = compile_unit(folder, f'sum{index}-{int(reorder)}', driver, flags + extra,
+                                             sum_source(), run)
+            for _, suffix, scalar, k in TYPES:
+                rng = Random(4564)
+                fma = reference(suffix, scalar)
+                pointer = c.POINTER(scalar)
+
+                def cast(x):
+                    return scalar(x).value
+
+                x = (scalar * 520)(*[rng.uniform(-2., 2.) for _ in range(520)])
+                y = (scalar * 520)(*[rng.uniform(-2., 2.) for _ in range(520)])
+                x[0], y[0] = 1 + 2.**-k, 1 - 2.**-k
+                scale = -(1 - 2.**-k)
+                for key in REDUCTIONS:
+                    name = key + suffix
+                    code = section(assembly, name)
+                    packed = bool(re.search(r'\b(?:v?(?:add|sub|mul)|vf\w+)p[ds]\b', code))
+                    assert packed == bool(width), (flags, extra, name, code)
+                    assert ('%zmm' in code) == (width == 512)
+                    assert ('vzeroupper' in code) == (width > 128)
+                    contract = fused and key != 'sum' and (key != 'copy' or '-ffast-math' in extra
+                                                           and '-ffp-contract=on' not in extra)
+                    assert bool(re.search(r'\bvf[nm]', code)) == contract, (flags, extra, name)
+                    if not library:
+                        continue
+                    fn = getattr(library, name)
+                    fn.argtypes = [pointer, pointer, scalar, scalar, c.c_long]
+                    fn.restype = scalar
+                    assert fn(None, None, -1., scale, -3) == -1.
+                    assert fn(None, None, -1., scale, 0) == -1.
+                    for n in (1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 129, 513):
+                        expected = -1.
+                        for i in range(n):
+                            factor = -scale if key == 'minus' else y[i]
+                            if key == 'sum':
+                                expected = cast(expected + x[i])
+                            elif contract:
+                                expected = fma(x[i], factor, expected)
+                            else:
+                                expected = cast(expected + cast(x[i] * factor))
+                        actual = fn(x, y, -1., scale, n)
+                        if not width:
+                            assert same(suffix, actual, expected), (flags, extra, key, suffix, n, actual, expected)
+                        else:
+                            assert abs(actual - expected) <= (0.0001 if suffix == 'f' else 1e-12), (
+                                flags, extra, key, suffix, n, actual, expected)
+                        count += 1
+    print(f'Ordered and reassociated sums passed {count} comparisons')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--driver', type=Path, default=ROOT / 'build/luna')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='luna-maps-') as tmp:
+        sum_tests(Path(tmp), args.driver.resolve())
         map_tests(Path(tmp), args.driver.resolve())
 
 

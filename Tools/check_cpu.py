@@ -13,7 +13,7 @@ def inspect(folder, *options):
     line = (result.stderr + result.stdout).decode().split('target=')[-1]
     fields = dict(item.split('=', 1) for item in line.split() if '=' in item)
     features = set(filter(None, fields['features'].split(',')))
-    return int(fields['vector']), fields['contract'] == 'on', features
+    return int(fields['vector']), fields['contract'] != 'off', features
 
 
 def check(folder, driver, sdk):

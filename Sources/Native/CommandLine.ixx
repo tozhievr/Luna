@@ -34,7 +34,7 @@ export namespace luna::native
     {
         Say(w, "usage: luna [--target=linux|windows|macos|nextos] [-O0..-O3] [-march=auto|native|x86-64|x86-64-v2|x86-64-v3|x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp|module.cppm ...]] [-o output]\n");
         Say(w, "       luna [--print-target-features] [-m[no-]sse2|-msse3|-mssse3|-msse4.1|-msse4.2|-mavx|-mavx2|-mavx512f|-mfma]\n");
-        Say(w, "            [-mprefer-vector-width=128|256|512|none] [-f[no-]vectorize] [-ffp-contract=off|on]\n");
+        Say(w, "            [-mprefer-vector-width=128|256|512|none] [-f[no-]vectorize] [-ffp-contract=off|on|fast] [-f[no-]associative-math] [-f[no-]fast-math]\n");
         Say(w, "       luna [--std=26|29] [--stdlib-dir=dir|--stdlib=none] [--color=never] --check module.ixx\n");
         Say(w, "       luna --target=nextos [--entry=name] [--vela-package=id] [--vela-page=4096|16384] [--vela-publisher=hex] main.cpp [-o app.vela]\n");
         Say(w, "       luna [--check|--emit=exe] -e source [-o output]\n");
@@ -96,8 +96,20 @@ export namespace luna::native
                 && option[2] >= '0' && option[2] <= '3') w.Optimization = option[2] - '0';
             else if (EqualOption(option, "-fno-vectorize")) w.NoVectorize = true;
             else if (EqualOption(option, "-fvectorize")) w.NoVectorize = false;
-            else if (EqualOption(option, "-ffp-contract=off")) w.Contract = false;
-            else if (EqualOption(option, "-ffp-contract=on")) w.Contract = true;
+            else if (EqualOption(option, "-ffp-contract=off") || EqualOption(option, "-ffp-contract=on")
+                || EqualOption(option, "-ffp-contract=fast"))
+            {
+                w.Contract = !EqualOption(option, "-ffp-contract=off");
+                w.FastContract = EqualOption(option, "-ffp-contract=fast");
+            }
+            else if (EqualOption(option, "-ffast-math") || EqualOption(option, "-fno-fast-math"))
+            {
+                w.FastContract = EqualOption(option, "-ffast-math");
+                w.Reassociate = w.FastContract;
+                w.Contract = true;
+            }
+            else if (EqualOption(option, "-fassociative-math")) w.Reassociate = true;
+            else if (EqualOption(option, "-fno-associative-math")) w.Reassociate = false;
             else if (EqualOption(option, "--print-target-features")) cpu.Print = true;
             else if (n > 2 && option[0] == '-' && option[1] == 'm')
             {

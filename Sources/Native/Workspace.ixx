@@ -561,6 +561,8 @@ export namespace luna::native
         Id RealBits;
         bool NoVectorize;
         bool Contract;
+        bool FastContract;
+        bool Reassociate;
         LeafPlan Leaf;
         LoopTrace* Iteration;
         Id SavedRegisters;

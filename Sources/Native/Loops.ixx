@@ -178,14 +178,16 @@ export namespace luna::native
         return input.Slot != 0;
     }
 
-    auto MatchRealMap(Workspace& w, const LoopTrace& trace, const ArrayFold& bounds, RealLoop& plan) noexcept -> bool
+    auto MatchRealLoop(Workspace& w, const LoopTrace& trace, const ArrayFold& bounds, RealLoop& plan) noexcept -> bool
     {
         if (trace.Guard || trace.Count < 2 || trace.Locals[trace.Count - 1]) return false;
         const auto& update = w.Tree[trace.Values[trace.Count - 1]];
         plan.TypeId = Unqualified(w, update.TypeId);
         if (plan.TypeId != Float && plan.TypeId != Double) return false;
         plan.Output = FoldArray(w, trace, update.Left, true, plan.TypeId);
-        if (!plan.Output) return false;
+        Id sum = plan.Output ? 0 : ScalarSlot(w, update.Left);
+        if (!plan.Output && (!sum || sum == bounds.Bound || w.Tree[update.Left].Left >= trace.Locals[0]
+            || (ObjectQualifiers(w, update.Left) & 3))) return false;
         Id left = update.Left;
         Id right = update.Right;
         if (update.Op == '=')
@@ -213,7 +215,7 @@ export namespace luna::native
                 Id id = first ? a : b;
                 const auto& product = w.Tree[id];
                 plan.ProductFirst = first;
-                plan.Fused = CanContract(w, plan.TypeId) && id == (first ? left : right);
+                plan.Fused = CanContract(w, plan.TypeId) && (w.FastContract || id == (first ? left : right));
                 c = first ? b : product.Right;
                 b = first ? product.Right : product.Left;
                 if (first) a = product.Left;
@@ -223,6 +225,12 @@ export namespace luna::native
         if (!RealInputAt(w, trace, plan, 0, a) || !RealInputAt(w, trace, plan, 1, b) ||
             (c && !RealInputAt(w, trace, plan, 2, c))) return false;
         if (plan.Used != (1u << (trace.Count - 1)) - 2u) return false;
+        if (sum)
+        {
+            if ((plan.Op != '+' && plan.Op != '-') || plan.ProductFirst || plan.Inputs[0].Array ||
+                plan.Inputs[0].Slot != sum || plan.Inputs[1].Slot == sum || plan.Inputs[2].Slot == sum ||
+                (!plan.Inputs[1].Array && !plan.Inputs[2].Array)) return false;
+        }
         // Do not hoist coefficients or pointers that an output store
         // could modify through an earlier address-taking expression.
         for (Id i = 1; i < trace.Values[0]; ++i)
@@ -329,7 +337,7 @@ export namespace luna::native
         if (w.Status || !trace.Step || !trace.Test || w.SiteCount || w.CodeSize > ImageLimit - 4096
             || !MatchCounted(w, trace, fold)) return;
         RealLoop plan{};
-        bool real = MatchRealMap(w, trace, fold, plan);
+        bool real = MatchRealLoop(w, trace, fold, plan);
         if (!real && !MatchFold(w, trace, fold)) return;
         for (Id i = trace.Fixups; i < w.Fixups; ++i)
             if (w.References[i].Target <= trace.Labels || w.References[i].Section) return;
@@ -355,7 +363,8 @@ export namespace luna::native
         Relative(w, done);
         if (real)
         {
-            EmitRealMap(w, plan, done);
+            if (plan.Output) EmitRealMap(w, plan, done);
+            else EmitRealSum(w, plan);
             Here(w, done);
             return;
         }
