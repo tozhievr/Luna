@@ -251,7 +251,9 @@ export namespace luna::native
         return Common(w, a, b);
     }
 
-    auto RequiredBinary(Workspace& w, Id op, Id left, Id right) noexcept -> Id;
+    auto RequiredBinary(Workspace& w, Id op, Id left, Id right, bool* safe = nullptr) noexcept -> Id;
+    auto RequiredCall(Workspace& w, Id type, Id symbol = 0, bool* safe = nullptr) noexcept -> Id;
+    auto RequiredSource(Workspace& w) noexcept -> Id;
     auto Unevaluated(Workspace& w, Id minimum) noexcept -> Id;
 
     auto Splice(Workspace& w) noexcept -> bool
@@ -7791,7 +7793,7 @@ export namespace luna::native
         return Instantiate(w, w.Names[id].Offset, keys);
     }
 
-    auto RequiredCall(Workspace& w, Id type, Id symbol = 0) noexcept -> Id
+    auto RequiredCall(Workspace& w, Id type, Id symbol, bool* safe) noexcept -> Id
     {
         Id name = w.Names[symbol].Name;
         if (!symbol)
@@ -7838,9 +7840,9 @@ export namespace luna::native
             }
             else
             {
-                Id arg = Qualified(w);
-                if (!arg) return Fail(w, "unknown required argument");
-                types[count++] = Decay(w, w.Names[arg].TypeId);
+                Id argument = RequiredSource(w);
+                if (!argument) return Fail(w, "unknown required argument");
+                types[count++] = Decay(w, argument);
             }
             if (!Take(w, ',')) break;
         }
@@ -7865,7 +7867,11 @@ export namespace luna::native
                 continue;
             Id i = 0;
             while (i < count && types[i] == Decay(w, w.Arguments[fn.First + i].TypeId)) ++i;
-            if (i == count && !(fn.Flags & Deleted)) return item.TypeId;
+            if (i == count && !(fn.Flags & Deleted))
+            {
+                if (safe && !(fn.Flags & NoThrow)) *safe = false;
+                return item.TypeId;
+            }
         }
         return 0;
     }
@@ -7884,7 +7890,7 @@ export namespace luna::native
         return w.Names[Qualified(w)].TypeId;
     }
 
-    auto RequiredBinary(Workspace& w, Id op, Id left, Id right) noexcept -> Id
+    auto RequiredBinary(Workspace& w, Id op, Id left, Id right, bool* safe) noexcept -> Id
     {
         Id a = Underlying(w, Decay(w, left));
         Id b = Underlying(w, Decay(w, right));
@@ -7909,7 +7915,10 @@ export namespace luna::native
                     if (fn.Count != count || (fn.Flags & Deleted)) continue;
                     if (count == 2 && Unqualified(w, Decay(w, w.Arguments[fn.First].TypeId)) != a) continue;
                     if (Unqualified(w, Decay(w, w.Arguments[fn.First + count - 1].TypeId)) == b)
+                    {
+                        if (safe && !(fn.Flags & NoThrow)) *safe = false;
                         return item.TypeId;
+                    }
                 }
             }
             return 0;
@@ -7991,6 +8000,7 @@ export namespace luna::native
                 continue;
             }
             bool compound = Take(w, '{');
+            bool safe = true;
             bool negate = Take(w, '!');
             bool indirect = Take(w, '*');
             bool prefix = Take(w, PlusPlus) || Take(w, MinusMinus);
@@ -8002,7 +8012,7 @@ export namespace luna::native
             Id target = 0;
             if (cast)
             {
-                if (Take(w, '.')) type = RequiredCall(w, Plain(w, type));
+                if (Take(w, '.')) type = RequiredCall(w, Plain(w, type), 0, &safe);
             }
             else if (Take(w, '='))
             {
@@ -8037,7 +8047,7 @@ export namespace luna::native
             {
                 Id op = Kind(w);
                 ++w.Position;
-                type = RequiredBinary(w, op, type, RequiredSource(w));
+                type = RequiredBinary(w, op, type, RequiredSource(w), &safe);
             }
             else if (w.Names[operand].Kind == Alias && Kind(w) == '{')
             {
@@ -8057,7 +8067,18 @@ export namespace luna::native
                 Group(w);
             }
             else if (w.Names[operand].Kind == Routine && Kind(w) == '(')
-                type = RequiredCall(w, 0, operand);
+                type = RequiredCall(w, 0, operand, &safe);
+            else if (w.Names[operand].Kind == Local && Kind(w) == '(')
+            {
+                Complete(w, type);
+                Id call = Find(w, w.Shapes[type].Scope, OperatorBase + '(');
+                if (call) type = RequiredCall(w, type, call, &safe);
+                else
+                {
+                    Group(w);
+                    type = 0;
+                }
+            }
             else if (w.Names[operand].Kind == GenericFunction && Kind(w) == '(')
             {
                 const auto& pattern = w.Patterns[w.Names[operand].Offset];
@@ -8094,9 +8115,9 @@ export namespace luna::native
             else if (Take(w, Arrow))
             {
                 if (w.Shapes[type].Kind != PointerType) satisfied = false;
-                type = RequiredCall(w, w.Shapes[type].Base);
+                type = RequiredCall(w, w.Shapes[type].Base, 0, &safe);
             }
-            else if (Take(w, '.')) type = RequiredCall(w, type);
+            else if (Take(w, '.')) type = RequiredCall(w, type, 0, &safe);
             else Fail(w, "unsupported requirement expression");
             if (negate && type)
             {
@@ -8105,6 +8126,29 @@ export namespace luna::native
             }
             if (!type || (target && type != target)) satisfied = false;
             if (compound) Need(w, '}');
+            if (compound && Eat(w, "noexcept"))
+            {
+                bool required = true;
+                if (Kind(w) == '(')
+                {
+                    if (!archives.Draft) return Fail(w, "conditional noexcept requirement needs C++29");
+                    Id end = w.Stream[w.Position].Link;
+                    Id start = ++w.Position;
+                    bool qualified = Kind(w) == Identifier && w.Stream[start + 1].Kind == Qualify;
+                    if (qualified && !Qualified(w))
+                    {
+                        satisfied = false;
+                        w.Position = end;
+                    }
+                    else
+                    {
+                        w.Position = start;
+                        required = ConstCondition(w);
+                    }
+                    Need(w, ')');
+                }
+                if (required && !safe) satisfied = false;
+            }
             if (Take(w, Arrow))
             {
                 Id conceptId = Lookup(w, w.ScopeId, Name(w));

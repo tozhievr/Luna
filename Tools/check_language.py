@@ -1650,6 +1650,15 @@ def check(folder, driver):
         static_assert(factorial(5)==120 && test()==2);
         static_assert((true ? 2 : 3.5)==2.0 && (false ? true ? 7 : 1/0 : 42)==42);""")
 
+    accepts("""template<class T>concept Add=requires(T x){{x+x} noexcept;};
+        struct A{A operator+(A);}; struct B{B operator+(B) noexcept;};
+        static_assert(Add<int> && !Add<A> && Add<B>);""",26)
+    accepts("""struct F{void operator()();};struct G{void operator()()noexcept;};
+        template<class T,bool flag> concept Call=requires(T t){{t()} noexcept(flag);};
+        template<class T> concept Flag=requires(T t){{t+1} noexcept(T::safe);};
+        static_assert(Call<F,false> && !Call<F,true> && Call<G,true> && !Flag<int>);""")
+    rejects("template<class T> concept C=requires(T t){{t+t} noexcept(false);};static_assert(C<int>);",26)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
