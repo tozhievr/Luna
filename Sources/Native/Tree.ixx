@@ -162,7 +162,18 @@ export namespace luna::native
     auto Variable(Workspace& w, Id symbol) noexcept -> Id
     {
         const auto& item = w.Names[symbol];
-        if (item.Kind == Constant) return Value(w, item.TypeId, item.Value);
+        if (item.Kind == Constant)
+        {
+            const auto& shape = w.Shapes[item.TypeId];
+            if (shape.Kind == PointerType && shape.Base == ReflectionInfo && item.Value)
+            {
+                if (item.Value > w.Symbols || w.Names[item.Value].TypeId != ReflectionInfo)
+                    return Fail(w, "invalid reflection constant pointer");
+                Id target = Direct(w, VariableNode, ReflectionInfo, static_cast<Id>(item.Value));
+                return Make(w, AddressNode, item.TypeId, target);
+            }
+            return Value(w, item.TypeId, item.Value);
+        }
         if (item.Kind == Global || item.Kind == Local)
             return Direct(w, VariableNode, item.TypeId, symbol);
         if (item.Kind == Field && w.Self)

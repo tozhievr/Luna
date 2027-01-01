@@ -104,6 +104,20 @@ def check(folder, driver):
     }""")
     rejects('int main(){int n=1;template for(auto i : {n...}) {} return 42;}')
 
+    program("""template<bool wide> using Select = [: wide ? ^^int : ^^char :];
+    static_assert(sizeof(Select<false>) == 1);
+    static_assert(sizeof(Select<true>) == 4);
+    static_assert(^^int != ^^char);
+    using Word = int;
+    static_assert(^^int == ^^Word);
+    int main(){Select<true> i=42;return i;}""", revision=26)
+    program("""constexpr auto t=^^int; constexpr auto p=&t;
+    static_assert(*p==^^int);
+    int main(){return *p==^^int ? 42 : 1;}""")
+    rejects('constexpr auto t=^^int; constexpr auto p=&t;', 26)
+    rejects('using Bad = [: 123 :];')
+    rejects('using Bad = [: ^^:: :];')
+
     print('Native language checks passed')
 
 

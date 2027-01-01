@@ -167,7 +167,18 @@ export namespace luna::native
         Id start = w.Position;
         Id cv = Qualifiers(w);
         Id type = 0;
-        if (Eat(w, "decltype"))
+        if (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == ':')
+        {
+            w.Position += 2;
+            Id kind = 0;
+            Word identity = ConstExpr(w, 2, false, &kind);
+            Need(w, ':');
+            Need(w, ']');
+            if (kind != ReflectionInfo || identity <= 1 || identity - 1 > w.Types)
+                return Fail(w, "type splice requires a reflected type");
+            type = static_cast<Id>(identity - 1);
+        }
+        else if (Eat(w, "decltype"))
         {
             if (Kind(w) != '(') return Fail(w, "invalid decltype expression");
             Id end = w.Stream[w.Position].Link;
@@ -184,8 +195,12 @@ export namespace luna::native
             else if ((At(w, "true") || At(w, "false")) && w.Stream[w.Position + 1].Kind == '?')
                 type = ConditionalType(w);
             else if (Eat(w, "auto")) type = Auto;
-            else if (Take(w, '^') && Take(w, '^') && Take(w, Qualify) && w.Position == end)
+            else if (Take(w, '^') && Take(w, '^'))
+            {
+                if (!Take(w, Qualify) && !TypeName(w, true)) return Fail(w, "expected reflected type");
+                if (w.Position != end) return Fail(w, "invalid reflection operand");
                 type = ReflectionInfo;
+            }
             else if (Take(w, '*'))
             {
                 Id source = Eat(w, "declval") ? DeclvalType(w) : w.Names[Qualified(w)].TypeId;
@@ -1380,9 +1395,30 @@ export namespace luna::native
         if (Take(w, '^'))
         {
             Need(w, '^');
-            Need(w, Qualify);
             if (resultType) *resultType = ReflectionInfo;
-            return 1; // The global namespace is always the first scope.
+            if (Take(w, Qualify)) return 1;
+            Id reflected = TypeName(w, true);
+            if (!reflected) return Fail(w, "expected a type or the global namespace");
+            return reflected + 1;
+        }
+        if (Take(w, '&'))
+        {
+            Id id = Qualified(w);
+            if (!archives.Draft || w.Names[id].Kind != Constant || w.Names[id].TypeId != ReflectionInfo)
+                return Fail(w, "expected a C++29 reflection constant");
+            if (resultType) *resultType = PointerTo(w, ReflectionInfo);
+            return id;
+        }
+        if (Take(w, '*'))
+        {
+            Id pointer = 0;
+            Word target = ConstAtom(w, &pointer);
+            if (!archives.Draft || pointer != PointerTo(w, ReflectionInfo) || !target ||
+                target > w.Symbols || w.Names[target].Kind != Constant ||
+                w.Names[target].TypeId != ReflectionInfo)
+                return Fail(w, "invalid reflection constant pointer");
+            if (resultType) *resultType = ReflectionInfo;
+            return w.Names[target].Value;
         }
         if (Eat(w, "requires")) return Requirements(w);
         if (Eat(w, "__STDCPP_DEFAULT_NEW_ALIGNMENT__")) return 16;
@@ -2484,7 +2520,8 @@ export namespace luna::native
                 bool braces = Take(w, '{');
                 Id source = Int;
                 Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
-                if (type == Auto && Floating(source)) item.TypeId = source;
+                if (type == Auto && (Floating(source) || source == ReflectionInfo ||
+                    w.Shapes[source].Kind == PointerType)) item.TypeId = source;
                 item.Value = ConstantCast(w, value, source, type);
                 if (braces) Need(w, '}');
             }
