@@ -1634,9 +1634,15 @@ def check(folder, driver):
         constexpr int test(){F f{40};int n=f();return f();}
         static_assert(test()==42 && F{40}()==42);int main(){return test();}""")
 
+    program("""struct X{int i;X& operator++(){++i;return *this;}auto operator++(int)=default;};
+        int main(){X x{20};int n=(x++).i;return n+x.i+1;}""")
     program("""struct X{int i;constexpr int operator++(int){return i++;}};
         constexpr int f(){X x{20};int n=x++;return n+x.i+1;}
         static_assert(X{42}++==42 && f()==42);int main(){return f();}""")
+    program("""struct X{int i;auto& operator=(const X&)=default;};
+        constexpr int f(){X a{},b{42};return &(a=b)==&a?a.i:0;}
+        static_assert(f()==42);int main(){return f();}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

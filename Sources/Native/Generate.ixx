@@ -556,6 +556,7 @@ export namespace luna::native
             Here(w, end);
         }
         else if (node.Op == CallNode) Invoke(w, id);
+        else if (node.Op == '=' && w.Shapes[node.TypeId].Kind == RecordType) Generate(w, id);
         else if (node.Op == StringNode) StaticAddress(w, StringData(w, node.Left, node.Right));
         else if (node.Op == TemporaryNode || node.Op == ListNode)
         {
