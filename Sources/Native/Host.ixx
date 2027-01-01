@@ -132,24 +132,6 @@ export namespace luna::native
         Emit(w, 0x00737365636f7250, 8);
     }
 
-    auto WindowsRuntime(Workspace& w) noexcept -> void
-    {
-        for (Id i = 1; i <= w.Functions; ++i)
-        {
-            auto& fn = w.Routines[i];
-            if (fn.Body || !(fn.Flags & External)) continue;
-            const auto& symbol = w.Names[fn.SymbolId];
-            if (symbol.TypeId != CLong && symbol.TypeId != Long) continue;
-            Id name = symbol.Name;
-            if (!((fn.Count == 3 && (Is(w, name, "luna_read") || Is(w, name, "luna_write") || Is(w, name, "luna_open")))
-                || (fn.Count == 1 && (Is(w, name, "luna_close") || Is(w, name, "luna_unlink") || Is(w, name, "luna_exit")))
-                || (fn.Count == 2 && (Is(w, name, "luna_stat") || Is(w, name, "luna_rename")))))
-                continue;
-            // User programs that import SDK/Windows provide these bodies.
-            // A missing body is reported later as an unresolved definition.
-        }
-    }
-
     auto WindowsProgram(Workspace& w) noexcept -> bool
     {
         Id mainId = EntryPoint(w, "main", 0);
@@ -161,7 +143,6 @@ export namespace luna::native
         w.CodeSize = WindowsHeader;
         w.InitLabel = LabelId(w);
         Id halt = LabelId(w);
-        WindowsRuntime(w);
         Here(w, halt);
         WindowsExit(w);
         for (Id i = 1; i <= w.Symbols && !w.Status; ++i)
