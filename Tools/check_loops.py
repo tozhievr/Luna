@@ -175,10 +175,12 @@ def check_values(lib):
 def check(folder, driver, architecture):
     source = folder / 'loops.cpp'
     source.write_text(SOURCE)
-    for level in range(4):
-        path = folder / f'loops{level}'
+    for level, scalar in [(0, False), (1, False), (2, False), (3, False), (3, True)]:
+        path = folder / f'loops{level}-{int(scalar)}'
         obj = path.with_suffix('.o')
         options = [f'-march={architecture}'] if architecture else []
+        if scalar:
+            options.append('-fno-vectorize')
         execute(folder, driver, '-c', f'-O{level}', *options, source, '-o', obj)
         binary = path.with_suffix('.so')
         subprocess.run(['cc', '-shared', '-nostdlib', '-Wl,-z,noexecstack', obj, '-o', binary], check=True)
@@ -189,14 +191,14 @@ def check(folder, driver, architecture):
             code = disassembly.split(f'<{symbol}>:', 1)[1].split('\n\n', 1)[0]
             eligible = level >= 2 and symbol in ('sum', 'scaled', 'selected', 'guarded', 'partial')
             assert ('(%r8,%rcx,4)' in code) == eligible, (symbol, level)
-            packed = eligible and symbol != 'partial'
+            packed = eligible and symbol != 'partial' and not scalar
             assert ('paddd' in code) == packed, (symbol, level)
             product = 'vpmulld' if architecture else 'pmuludq'
             assert (product in code) == (packed and symbol != 'sum'), (symbol, level)
             assert ('vzeroupper' in code) == bool(packed and architecture)
             assert ('%zmm' in code) == (packed and architecture == 'x86-64-v4')
             assert not re.search(r'\bmfence\b', code)
-        print(f'O{level} ordered folds, masks, empty inputs and aliasing passed')
+        print(f'O{level} scalar={scalar} ordered folds, masks, empty inputs and aliasing passed')
 
 
 if __name__ == '__main__':

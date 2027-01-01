@@ -37,7 +37,7 @@ export namespace luna::native
 
     auto Usage(Workspace& w) noexcept -> int
     {
-        Say(w, "usage: luna [--target=linux|windows|macos|nextos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp|module.cppm ...]] [-o output]\n");
+        Say(w, "usage: luna [--target=linux|windows|macos|nextos] [-O0..-O3] [-march=x86-64|-march=x86-64-v3|-march=x86-64-v4] [-fno-vectorize] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp|module.cppm ...]] [-o output]\n");
         Say(w, "       luna [--std=26|29] [--stdlib-dir=dir|--stdlib=none] [--color=never] --check module.ixx\n");
         Say(w, "       luna --target=nextos [--entry=name] [--vela-package=id] [--vela-page=4096|16384] [--vela-publisher=hex] main.cpp [-o app.vela]\n");
         Say(w, "       luna [--check|--emit=exe] -e source [-o output]\n");
@@ -95,6 +95,9 @@ export namespace luna::native
             Id n = Length(option);
             if (n == 3 && option[0] == '-' && option[1] == 'O'
                 && option[2] >= '0' && option[2] <= '3') w.Optimization = option[2] - '0';
+            else if (EqualOption(option, "-fno-vectorize")) w.NoVectorize = true;
+            else if (EqualOption(option, "-fvectorize")) w.NoVectorize = false;
+            else if (EqualOption(option, "-march=x86-64")) w.VectorBits = 0;
             else if (EqualOption(option, "-march=x86-64-v3")) w.VectorBits = 256;
             else if (EqualOption(option, "-march=x86-64-v4")) w.VectorBits = 512;
             else if (EqualOption(option, "--target=linux")) job.Target = 0;

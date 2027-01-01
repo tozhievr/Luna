@@ -237,7 +237,7 @@ export namespace luna::native
 
     auto EmitFold(Workspace& w, const ArrayFold& fold) noexcept -> void
     {
-        if (fold.Output && (fold.Mask || fold.Second))
+        if ((!fold.Output && w.NoVectorize) || (fold.Output && (fold.Mask || fold.Second)))
         {
             ScalarFold(w, fold);
             return;

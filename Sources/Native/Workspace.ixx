@@ -555,6 +555,7 @@ export namespace luna::native
         bool DirectLeaves;
         Id Optimization;
         Id VectorBits;
+        bool NoVectorize;
         LeafPlan Leaf;
         LoopTrace* Iteration;
         Id SavedRegisters;

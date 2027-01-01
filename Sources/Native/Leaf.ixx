@@ -370,10 +370,10 @@ export namespace luna::native
         Emit(w, 0, 4);
         bool odd = add && load && guard.Op == '&' && ArrayRead(w, guard.Left, 0)
             && w.Tree[guard.Right].Op == ImmediateNode && w.Tree[guard.Right].Value == 1;
-        bool packed = add && load && (!p.Guard || odd) && w.Optimization >= 2;
+        bool packed = add && load && (!p.Guard || odd) && w.Optimization >= 2 && !w.NoVectorize;
         bool products = add && !p.Guard && rhs.Op == '*' && ArrayRead(w, rhs.Left, 0)
             && ArrayRead(w, rhs.Right, 1);
-        bool integer = add && load && !p.Guard && w.Optimization == 1;
+        bool integer = add && load && !p.Guard && (w.Optimization == 1 || (w.Optimization && w.NoVectorize));
         if (packed || integer || (products && w.Optimization >= 1))
         {
             if (packed && w.VectorBits) WideSum(w, odd);
