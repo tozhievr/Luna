@@ -1818,6 +1818,22 @@ def check(folder, driver):
     rejects("struct s{int x;s(int k):x(k){}s():s(2),x(3){}};")
     rejects("struct s{s(int n):s(){}s():s(2){}};int main(){s a;}")
 
+    program("""struct s{int i;constexpr s(int k):i(k){} constexpr s():s(2){}};
+        static_assert(s{}.i==2);int main(){return s{}.i+40;}""")
+    program("""struct s{int a;int b=2;constexpr s(int a):a(a){this->a+=b;}
+        constexpr s():s{40}{}};constexpr int test(){s x(39);return x.a+1;}
+        static_assert(test()==42 && s{}.a==42);int main(){return s{}.a;}""")
+    program("""struct v{int a,b,c;constexpr v(int k):a(k),b(a+1),c(a+b){}
+        constexpr v():v(20){++c;}};static_assert(v{}.c==42);int main(){return v{}.c;}""")
+    rejects("struct x{int a; x(int n):a(n){}};static_assert(x{42}.a==42);")
+
+    program("""struct x{int n=42;constexpr x()=default;};
+        static_assert(x{}.n==42);int main(){return x{}.n;}""")
+    program("""struct x{int n;constexpr x(int n){this->n=n;}};
+        static_assert(x{42}.n==42);int main(){return x{42}.n;}""")
+    rejects("struct x{int n;private:constexpr x(int k):n(k){}};static_assert(x{42}.n==42);")
+    rejects("struct x{int n;constexpr x(){}};static_assert(x{}.n==0);")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

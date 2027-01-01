@@ -525,6 +525,7 @@ export namespace luna::native
         Id Recursion;
         Id ConstantReturn;
         Id ConstantReferent;
+        Id ConstantMemberScope;
         Id ConstantFlow;
         Id ConstantLabel;
         Id ConstantHandlers;

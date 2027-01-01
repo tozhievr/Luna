@@ -678,8 +678,11 @@ export namespace luna::native
     auto ConstTruth(Workspace& w, Word value, Id type) noexcept -> bool;
     auto ConstDecision(Workspace& w) noexcept -> bool;
     auto ConstStep(Workspace& w, Id id, Id op, bool postfix, Id* result = nullptr) noexcept -> Word;
-    auto ConstAggregate(Workspace& w, Id type, bool omitted = false, bool defaults = false) noexcept -> Word;
-    auto ConstObject(Workspace& w, Id type) noexcept -> Word;
+    auto ConstAggregate(Workspace& w, Id type, bool omitted = false, bool defaults = false,
+        bool defaulted = false) noexcept -> Word;
+    auto ConstObject(Workspace& w, Id type, bool empty = true) noexcept -> Word;
+    auto InitConstants(Workspace& w, const Function& fn, Word receiver) noexcept -> void;
+    auto SkipInitializer(Workspace& w) noexcept -> Id;
 
     auto InferBound(Workspace& w, Id type) noexcept -> void;
 
@@ -724,6 +727,15 @@ export namespace luna::native
         return ObjectPointer(id);
     }
 
+    auto ExplicitField(Workspace& w) noexcept -> Id
+    {
+        if (!w.ConstantMemberScope) return Fail(w, "this requires a constant member function");
+        Need(w, Arrow);
+        Id id = Find(w, w.ConstantMemberScope, Name(w));
+        if (!id) return Fail(w, "unknown constant member");
+        return id;
+    }
+
     auto ConstUpdate(Workspace& w) noexcept -> void
     {
         Id op = Kind(w);
@@ -754,7 +766,7 @@ export namespace luna::native
             }
             Need(w, ')');
         }
-        else id = Qualified(w);
+        else id = Eat(w, "this") ? ExplicitField(w) : Qualified(w);
         while (Take(w, '.'))
         {
             const auto& object = w.Names[id];
@@ -868,9 +880,10 @@ export namespace luna::native
             return ConstReference(w, key, type);
         Word initial = 0;
         Id source = Int;
-        if (Kind(w) == '{' && w.Shapes[type].Kind == RecordType)
+        if (w.Shapes[type].Kind == RecordType && (Kind(w) == '{' ||
+            (Kind(w) == '(' && w.Shapes[type].Constructor)))
         {
-            initial = ConstAggregate(w, type);
+            initial = Kind(w) == '(' ? ConstObject(w, type, false) : ConstAggregate(w, type);
             source = type;
         }
         else
@@ -1742,6 +1755,9 @@ export namespace luna::native
         Id file = w.File;
         Id scope = w.ScopeId;
         w.File = item.ModuleId;
+        bool constructing = (fn.Flags & Constructor) != 0;
+        if (constructing && !receiver && StoredRecord(w, fn.Owner))
+            receiver = ObjectPointer(ReserveFields(w, fn.Owner));
         w.ScopeId = NewScope(w, item.Scope);
         Id members = 0;
         if (fn.Owner && !(fn.Flags & Static))
@@ -1775,6 +1791,7 @@ export namespace luna::native
                     w.Names[local].Value = NarrowField(w, member, bits);
                 }
             }
+            w.ScopeId = NewScope(w, w.ScopeId);
         }
         for (Id i = 0; i < fn.Count && !w.Status; ++i)
         {
@@ -1804,7 +1821,10 @@ export namespace luna::native
             w.Names[pack].Offset = start;
             w.Names[pack].Value = fn.PackCount;
         }
+        Id enclosingMembers = w.ConstantMemberScope;
+        w.ConstantMemberScope = members ? w.Regions[w.ScopeId].Parent : 0;
         ConstContracts(w, fn, false, 0);
+        if (constructing) InitConstants(w, fn, receiver);
         w.Position = fn.Body;
         Id fuel = 1000000;
         Word value = 0;
@@ -1814,7 +1834,7 @@ export namespace luna::native
         w.ConstantReferent = 0;
         w.ConstantFunction = item.Offset;
         w.ConstantReturn = 0;
-        if (!ConstBlock(w, value, fuel) && item.TypeId != VoidType)
+        if (!w.Status && !ConstBlock(w, value, fuel) && item.TypeId != VoidType)
         {
             if ((fn.Flags & ClosureBody) && item.TypeId == Auto) w.ConstantReturn = VoidType;
             else Fail(w, "constant function is missing a return");
@@ -1830,19 +1850,22 @@ export namespace luna::native
             {
                 if (!w.Names[field].Name) continue;
                 const auto& local = w.Names[members++];
+                if (constructing && w.Names[local.Offset].Uninitialized)
+                    Fail(w, "uninitialized member of a constant object");
                 w.Names[local.Offset].Flags = local.Flags;
             }
         }
-        else if (object && members && !(fn.Flags & ReadOnly))
+        else if ((object || constructing) && members && !(fn.Flags & ReadOnly))
         {
             if (w.Names[object].Flags & Immediate) Fail(w, "non-const call on a constant object");
             for (Id field = w.Shapes[fn.Owner].First; field && !w.Status; field = w.Names[field].Member)
             {
                 const auto& member = w.Names[field];
                 if (!member.Name || member.Offset >= 8) continue;
+                if (w.Names[members].Uninitialized) Fail(w, "uninitialized member of a constant object");
                 receiver = PutConstantField(w, field, receiver, w.Names[members++].Value);
             }
-            w.Names[object].Value = receiver;
+            if (object) w.Names[object].Value = receiver;
         }
         if (item.TypeId == Auto && w.ConstantReturn) w.Names[id].TypeId = w.ConstantReturn;
         w.ConstantReturn = previous;
@@ -1850,11 +1873,17 @@ export namespace luna::native
         w.ConstantReferent = previousTarget;
         w.ConstantFunction = caller;
         if (!w.ConstantFlow) ConstContracts(w, fn, true, value);
+        w.ConstantMemberScope = enclosingMembers;
         w.Position = resume;
         w.ScopeId = scope;
         w.File = file;
         --w.Recursion;
         --w.ConstantFrames;
+        if (constructing)
+        {
+            if (StoredRecord(w, fn.Owner)) TransferScope(w, PointerObject(w, receiver), scope);
+            return receiver;
+        }
         if (w.Shapes[item.TypeId].Kind == PointerType && PointerObject(w, value))
             ConstantLifetime(w, PointerObject(w, value));
         if (StoredRecord(w, item.TypeId) && PointerObject(w, value))
@@ -1951,6 +1980,11 @@ export namespace luna::native
         Word receiver, Id object) noexcept -> Word
     {
         const auto& fn = w.Routines[w.Names[id].Offset];
+        if (fn.Flags & Constructor)
+        {
+            if (!CheckAccess(w, id)) return 0;
+            if (!count && (fn.Flags & Defaulted)) return ConstAggregate(w, fn.Owner, true, false, true);
+        }
         for (Id i = 0; i < count && i < fn.Count; ++i)
         {
             Id type = Plain(w, w.Arguments[fn.First + i].TypeId);
@@ -1960,7 +1994,8 @@ export namespace luna::native
         return ConstInvoke(w, id, args, count, receiver, object);
     }
 
-    auto ConstCall(Workspace& w, Id& id, Word receiver = 0, Id object = 0) noexcept -> Word
+    auto ConstCall(Workspace& w, Id& id, Word receiver = 0, Id object = 0,
+        bool empty = false) noexcept -> Word
     {
         const auto& entry = w.Names[id];
         Id choices[ArgumentLimit]{};
@@ -1994,10 +2029,10 @@ export namespace luna::native
         Word args[ArgumentLimit]{};
         Id types[ArgumentLimit]{};
         Id count = 0;
-        Id open = Kind(w) == '[' ? '[' : '(';
-        Id close = open == '[' ? ']' : ')';
-        Need(w, open);
-        while (Kind(w) && Kind(w) != close)
+        Id open = Kind(w) == '[' || Kind(w) == '{' ? Kind(w) : '(';
+        Id close = open == '[' ? ']' : open == '{' ? '}' : ')';
+        if (!empty) Need(w, open);
+        while (!empty && Kind(w) && Kind(w) != close)
         {
             if (count == ArgumentLimit) return Limit(w, "too many constant arguments");
             Id saved = w.Position;
@@ -2030,7 +2065,7 @@ export namespace luna::native
             ++count;
             if (!Take(w, ',')) break;
         }
-        Need(w, close);
+        if (!empty) Need(w, close);
         if (infer && !w.Status)
         {
             Id match = ConstDeduce(w, id, types, count);
@@ -3033,28 +3068,24 @@ export namespace luna::native
         return ConstantCast(w, value, source, type);
     }
 
-    auto ConstAggregate(Workspace& w, Id type, bool omitted, bool defaults) noexcept -> Word
+    auto ConstAggregate(Workspace& w, Id type, bool omitted, bool defaults, bool defaulted) noexcept -> Word
     {
         const auto& shape = w.Shapes[type];
         Complete(w, type);
-        bool record = shape.Kind == RecordType && shape.Size && !shape.Base && !shape.Constructor &&
+        if (shape.Kind == RecordType && shape.Constructor && !defaulted) return ConstObject(w, type, omitted);
+        bool record = shape.Kind == RecordType && shape.Size && !shape.Base &&
             !shape.DispatchCount && !(shape.Flags & UnionType);
         if (!record && shape.Kind != ArrayType)
             return Fail(w, "expected an aggregate in constant evaluation");
         if (!omitted) Need(w, '{');
         if (StoredRecord(w, type))
         {
-            Id object = Declare(w, w.ScopeId, 0, Constant, type, 0);
-            Id last = 0;
-            for (Id field = shape.First; field && !w.Status; field = w.Names[field].Member)
+            Id object = ReserveFields(w, type);
+            for (Id part = w.Names[object].Offset; part && !w.Status; part = w.Names[part].Member)
             {
-                Id member = w.Names[field].TypeId;
-                Id part = Declare(w, w.ScopeId, 0, Constant, member, 0);
-                if (last) w.Names[last].Member = part;
-                else w.Names[object].Offset = part;
-                last = part;
                 auto& item = w.Names[part];
-                item.Previous = field;
+                Id field = item.Previous;
+                Id member = item.TypeId;
                 const auto& element = w.Shapes[member];
                 if (element.Kind == ArrayType || element.Kind == RecordType)
                 {
@@ -3389,52 +3420,81 @@ export namespace luna::native
         FinishBindings(w, bindings, first);
     }
 
-    auto ConstObject(Workspace& w, Id type) noexcept -> Word
+    auto ConstObject(Workspace& w, Id type, bool empty) noexcept -> Word
     {
         Complete(w, type);
         const auto& shape = w.Shapes[type];
-        if (shape.Size > 8 || shape.Inherited || (shape.Flags & UnionType))
-            return Fail(w, "unsupported constant object layout");
-        const auto& fn = w.Routines[shape.Constructor];
-        if (shape.Constructor && (!fn.Body || !(fn.Flags & Immediate) || fn.Count || fn.Initializers))
-            return Fail(w, "expected a constexpr default constructor");
-        if (++w.Recursion > 128) return Limit(w, "constant call depth exceeded");
-        Id resume = w.Position;
-        Id scope = w.ScopeId;
-        Id file = w.File;
-        w.ScopeId = shape.Scope;
-        w.File = w.Names[shape.Declaration].ModuleId;
-        Word value = 0;
-        for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
+        if (!shape.Constructor) return ConstAggregate(w, type, empty);
+        if (shape.Flags & UnionType) return Fail(w, "unsupported constant union constructor");
+        Id ctor = Find(w, shape.Scope, OperatorBase + '{');
+        if (!ctor) return Fail(w, "missing constant constructor");
+        return ConstCall(w, ctor, 0, 0, empty);
+    }
+
+    auto InitConstants(Workspace& w, const Function& fn, Word receiver) noexcept -> void
+    {
+        const auto& shape = w.Shapes[fn.Owner];
+        Id first = fn.Initializers;
+        bool delegate = first && w.Stream[first].Link == w.Regions[shape.Scope].Owner &&
+            (w.Stream[first + 1].Kind == '(' || w.Stream[first + 1].Kind == '{');
+        if (delegate)
         {
-            if (!w.Names[id].Init) continue;
-            w.Position = w.Names[id].Init;
-            bool braces = Take(w, '{');
-            Word initial = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
-            if (braces) Need(w, '}');
-            value = PutConstantField(w, id, value, initial);
+            w.Position = first + 1;
+            Id target = Find(w, shape.Scope, OperatorBase + '{');
+            receiver = ConstCall(w, target, receiver);
+            if (StoredRecord(w, fn.Owner)) return;
         }
-        if (shape.Constructor)
+        // The member scope precedes parameters. In x(x) the initializer
+        // reads the parameter, while this->x always selects the member.
+        for (Id field = shape.First; field && !w.Status; field = w.Names[field].Member)
         {
-            w.File = w.Names[fn.SymbolId].ModuleId;
-            w.Position = fn.Body;
-            Need(w, '{');
-            while (!w.Status && Kind(w) && Kind(w) != '}')
+            const auto& item = w.Names[field];
+            if (!item.Name) continue;
+            Id id = Find(w, w.ConstantMemberScope, item.Name);
+            auto& part = w.Names[id];
+            if (delegate)
             {
-                if (Eat(w, "this")) Need(w, Arrow);
-                Id field = Find(w, shape.Scope, Name(w));
-                Need(w, '=');
-                Word initial = ConstExpr(w, 2);
-                Need(w, ';');
-                value = PutConstantField(w, field, value, initial);
+                part.Value = NarrowField(w, item, receiver >> (8 * item.Offset + item.BitShift));
+                continue;
             }
-            Need(w, '}');
+            Id init = 0;
+            if (first)
+            {
+                w.Position = first;
+                do
+                {
+                    Id start = w.Position;
+                    Id arguments = SkipInitializer(w);
+                    if (arguments != start + 1 || w.Stream[start].Link != item.Name) continue;
+                    if (init) Fail(w, "duplicate constant member initializer");
+                    init = arguments;
+                }
+                while (Take(w, ','));
+            }
+            Id scope = w.ScopeId;
+            if (!init)
+            {
+                init = item.Init;
+                w.ScopeId = w.ConstantMemberScope;
+            }
+            Id type = item.TypeId;
+            w.Position = init;
+            if (w.Shapes[type].Kind == RecordType)
+            {
+                if (!init || Kind(w) == '{') part.Value = ConstAggregate(w, type, !init);
+                else part.Value = ConstObject(w, type, false);
+            }
+            else if (init)
+            {
+                Id end = Take(w, '(') ? ')' : Take(w, '{') ? '}' : 0;
+                Id source = Int;
+                Word value = Kind(w) == end ? 0 : ConstExpr(w, 2, false, &source);
+                if (end) Need(w, end);
+                part.Value = ConstantCast(w, value, source, type);
+            }
+            else part.Uninitialized = true;
+            w.ScopeId = scope;
         }
-        w.Position = resume;
-        w.ScopeId = scope;
-        w.File = file;
-        --w.Recursion;
-        return value;
     }
 
     auto MetaSubscript(Workspace& w, Id type, Word range, Id* resultType) noexcept -> Word
@@ -4797,7 +4857,7 @@ export namespace luna::native
             if (!CheckConstantCast(w, type, operand)) return 0;
             return ConstantCast(w, operand, source, type);
         }
-        Id id = Splice(w) ? SpliceName(w) : Qualified(w);
+        Id id = Eat(w, "this") ? ExplicitField(w) : Splice(w) ? SpliceName(w) : Qualified(w);
         if (MetaFunction(w, id) && (Kind(w) == '(' || Kind(w) == '<')) return MetaCall(w, id, resultType);
         if (!id && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '(')
         {
@@ -4889,6 +4949,9 @@ export namespace luna::native
         }
         if (w.Names[id].Kind == Alias && Kind(w) == '(')
         {
+            type = w.Names[id].TypeId;
+            if (w.Shapes[type].Kind == RecordType && w.Shapes[type].Constructor)
+                return ConstField(w, type, ConstObject(w, type, false), resultType);
             if (w.Stream[w.Position + 1].Kind == ')')
             {
                 w.Position += 2;

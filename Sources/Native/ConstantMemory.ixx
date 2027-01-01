@@ -168,6 +168,21 @@ export namespace luna::native
         return false;
     }
 
+    auto ReserveFields(Workspace& w, Id type) noexcept -> Id
+    {
+        Id object = Declare(w, w.ScopeId, 0, Constant, type, 0);
+        Id last = 0;
+        for (Id field = w.Shapes[type].First; field && !w.Status; field = w.Names[field].Member)
+        {
+            Id part = Declare(w, w.ScopeId, 0, Constant, w.Names[field].TypeId, 0);
+            w.Names[part].Previous = field;
+            if (last) w.Names[last].Member = part;
+            else w.Names[object].Offset = part;
+            last = part;
+        }
+        return object;
+    }
+
     auto StoredField(Workspace& w, Word object, Id field) noexcept -> Id
     {
         Id storage = PointerObject(w, object);
