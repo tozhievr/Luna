@@ -14,6 +14,8 @@ jobs:
           python3 Tools/host.py
           build/luna --version
           sh Tools/selfhost.sh
+      - name: Native modules and object files
+        run: python3 -m Tools.check_lbmi
       - name: Linux example
         run: |
           build/luna -I SDK/Linux Examples/Linux/Main.cpp -o build/example
