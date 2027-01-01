@@ -460,8 +460,14 @@ export namespace luna::native
                     return Make(w, NotNode, Boolean, Truth(w, match));
                 }
             }
-            if (op == '=' && method && w.Tree[left].TypeId == w.Tree[right].TypeId &&
-                !Select(w, method, right, false)) method = 0;
+            if (op == '=' && method && SameValueType(w, w.Tree[left].TypeId, w.Tree[right].TypeId))
+            {
+                // The first declaration can be an unrelated overload.
+                // Only the chosen copy/move assignment can be defaulted.
+                Id selected = Select(w, method, right, false);
+                if (!selected) method = 0;
+                else method = w.Routines[selected].SymbolId;
+            }
             if (method && !(w.Routines[w.Names[method].Offset].Flags & (Deleted | Defaulted)))
                 return OperatorCall(w, method, left, right);
             Id type = w.Tree[left].TypeId;

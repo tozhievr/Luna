@@ -2082,6 +2082,15 @@ def check(folder, driver):
         int main() { return echo(Item{42}); }
     """)
 
+    program("""
+        struct Cursor {
+            int n;
+            Cursor& operator=(Cursor const&) = default;
+            Cursor& operator=(char ch) { n = ch; return *this; }
+        };
+        int main() { Cursor first{1}; Cursor second{42}; first = second; return first.n; }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
