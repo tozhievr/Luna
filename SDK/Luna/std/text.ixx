@@ -230,6 +230,33 @@ export namespace std
 
     namespace detail
     {
+        constexpr auto decimal_digits(char* end, unsigned long long value) noexcept -> char*
+        {
+            char const* const pairs =
+                "00010203040506070809101112131415161718192021222324"
+                "25262728293031323334353637383940414243444546474849"
+                "50515253545556575859606162636465666768697071727374"
+                "75767778798081828384858687888990919293949596979899";
+            while (value >= 100u)
+            {
+                auto const high = value / 100u;
+                unsigned const pair = static_cast<unsigned>(value - high * 100u) * 2u;
+                *--end = pairs[pair + 1u];
+                *--end = pairs[pair];
+                value = high;
+            }
+            if (value < 10u)
+            {
+                *--end = static_cast<char>('0' + value);
+            }
+            else
+            {
+                *--end = pairs[value * 2u + 1u];
+                *--end = pairs[value * 2u];
+            }
+            return end;
+        }
+
         template <integral t>
         constexpr auto to_chars_int_impl(
             char* first,
@@ -237,70 +264,61 @@ export namespace std
             t value,
             int base
         ) noexcept -> to_chars_result
-    {
-        if (base < 2 || base > 36)
         {
-            return to_chars_result(first, errc::invalid_argument);
-        }
-        if (first >= last)
-        {
-            return to_chars_result(last, errc::value_too_large);
-        }
-        using u_t = make_unsigned_t<t>;
-        u_t mag = u_t(0);
-        bool neg = false;
-        if constexpr (is_signed_v<t>)
-        {
-            if (value < 0)
+            if (base < 2 || base > 36)
             {
-                neg = true;
-                mag = static_cast<u_t>(0) - static_cast<u_t>(value);
+                return to_chars_result(first, errc::invalid_argument);
+            }
+            if (first >= last)
+            {
+                return to_chars_result(last, errc::value_too_large);
+            }
+            using u_t = make_unsigned_t<t>;
+            u_t mag = u_t(0);
+            bool neg = false;
+            if constexpr (is_signed_v<t>)
+            {
+                if (value < 0)
+                {
+                    neg = true;
+                    mag = static_cast<u_t>(0) - static_cast<u_t>(value);
+                }
+                else
+                {
+                    mag = static_cast<u_t>(value);
+                }
             }
             else
             {
                 mag = static_cast<u_t>(value);
             }
-        }
-        else
-        {
-            mag = static_cast<u_t>(value);
-        }
 
-        char buf[72] =
-        {
-            0
-        };
-        size_t len = 0u;
-        constexpr char const digits[37] = "0123456789abcdefghijklmnopqrstuvwxyz";
-        if (mag == 0u)
-        {
-            buf[len++] = '0';
-        }
-        else
-        {
-            u_t const ub = static_cast<u_t>(base);
-            while (mag > 0u)
+            char buf[72];
+            char* const end = buf + sizeof(buf);
+            char* begin = end;
+            if (base == 10)
             {
-                buf[len++] = digits[mag % ub];
-                mag /= ub;
+                begin = decimal_digits(end, mag);
             }
+            else
+            {
+                char const* const digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+                u_t const ub = static_cast<u_t>(base);
+                do
+                {
+                    *--begin = digits[mag % ub];
+                    mag /= ub;
+                }
+                while (mag);
+            }
+            if (neg) *--begin = '-';
+            if (last - first < end - begin)
+            {
+                return to_chars_result(last, errc::value_too_large);
+            }
+            while (begin != end) *first++ = *begin++;
+            return to_chars_result(first, errc());
         }
-        size_t const needed = len + (neg ? 1u : 0u);
-        if (static_cast<size_t>(last - first) < needed)
-        {
-            return to_chars_result(last, errc::value_too_large);
-        }
-        char* p = first;
-        if (neg)
-        {
-            *p++ = '-';
-        }
-        for (size_t i = 0u; i < len; ++i)
-        {
-            *p++ = buf[len - 1u - i];
-        }
-        return to_chars_result(p, errc());
-    }
 
         // For up to 32 bits the first out-of-range product still fits in
         // 64 bits. For a wider integer test the cutoff before multiplying.

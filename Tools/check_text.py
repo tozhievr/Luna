@@ -328,7 +328,36 @@ int main()
 }
 """
 
+CHARCONV = r"""import std.text;
+
+int main()
+{
+    char buf[68];
+    auto top = std::to_chars(buf, buf + 20, 18446744073709551615ull);
+    if (!top || top.ptr != buf + 20 || std::string_view(buf, 20) != "18446744073709551615") return 1;
+    auto bottom = std::to_chars(buf, buf + 20, -9223372036854775807ll - 1);
+    if (!bottom || bottom.ptr != buf + 20 || std::string_view(buf, 20) != "-9223372036854775808") return 2;
+    for (int base = 2; base <= 36; ++base)
+    {
+        for (int v = -10000; v <= 10000; v += 13)
+        {
+            auto pos = std::to_chars(buf, buf + sizeof(buf), v, base);
+            if (!pos || pos.ptr <= buf || pos.ptr > buf + 15) return 3;
+            int actual = 0;
+            auto parsed = std::from_chars(buf, pos.ptr, actual, base);
+            if (!parsed || parsed.ptr != pos.ptr || actual != v) return 4;
+            auto tiny = std::to_chars(buf, pos.ptr - 1, v, base);
+            if (tiny.ec != std::errc::value_too_large || tiny.ptr != pos.ptr - 1) return 5;
+        }
+    }
+    auto zero = std::to_chars(buf, buf + 1, 0u);
+    if (!zero || buf[0] != '0' || zero.ptr != buf + 1) return 6;
+    return 0;
+}
+"""
+
 CASES = (
+    ('CharConv', CHARCONV, b"", b""),
     ('Plain', PLAIN, b"19 23 \t\n", b""),
     ('Decimal', DECIMAL, b"", b""),
     ('Boundary', BOUNDARY,
