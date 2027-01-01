@@ -2630,7 +2630,20 @@ export namespace luna::native
                 Need(w, ';');
                 return;
             }
-            while (Kind(w) && Kind(w) != '{' && Kind(w) != ';') Group(w);
+            // A trailing constraint may itself contain a requires-expression.
+            // Consume its requirement body without treating it as the function.
+            bool constrained = false;
+            while (Kind(w) && Kind(w) != '{' && Kind(w) != ';')
+            {
+                if (!Eat(w, "requires")) Group(w);
+                else if (!constrained) constrained = true;
+                else
+                {
+                    if (Kind(w) == '(') Group(w);
+                    if (Kind(w) == '{') Group(w);
+                    else Fail(w, "expected requirements body");
+                }
+            }
         }
         Id symbol = Declare(w, w.ScopeId, name, record ? GenericRecord : GenericFunction, 0, flags);
         w.Names[symbol].Offset = index;
