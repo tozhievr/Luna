@@ -205,7 +205,7 @@ export namespace luna::native
                 type = Callback(w, type, name);
                 if (!name) Fail(w, "missing local callback name");
             }
-            else if (!binding) name = Name(w);
+            else if (!binding) name = DeclaredName(w);
             type = Dimensions(w, type);
             if ((flags & Immediate) && type != Auto && type <= ULong && Take(w, '='))
             {
@@ -966,7 +966,7 @@ export namespace luna::native
         Id declared = TypeName(w);
         Id binding = Kind(w) == '[' && Plain(w, declared) == Auto ? w.Position : 0;
         if (binding) Group(w);
-        Id name = binding ? 0 : Name(w);
+        Id name = binding ? 0 : DeclaredName(w);
         Need(w, ':');
         Id range = Expression(w, 1);
         Need(w, ')');

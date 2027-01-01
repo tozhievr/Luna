@@ -346,6 +346,57 @@ export namespace luna::native
         return w.Stream[w.Position - 1].Link;
     }
 
+    // The parser uses identifier tokens to recognize keywords in grammar
+    // productions. Only a declaration requires a non-keyword identifier.
+    auto ReservedWord(Workspace& w, Id name) noexcept -> bool
+    {
+        switch (w.Source[w.Stream[name].Begin])
+        {
+            case 'a': return Is(w, name, "alignas") || Is(w, name, "alignof") || Is(w, name, "asm") ||
+                    Is(w, name, "auto");
+            case 'b': return Is(w, name, "bool") || Is(w, name, "break");
+            case 'c': return Is(w, name, "case") || Is(w, name, "catch") || Is(w, name, "char") ||
+                    Is(w, name, "char16_t") || Is(w, name, "char32_t") || Is(w, name, "char8_t") ||
+                    Is(w, name, "class") || Is(w, name, "co_await") || Is(w, name, "co_return") ||
+                    Is(w, name, "co_yield") || Is(w, name, "concept") || Is(w, name, "const") ||
+                    Is(w, name, "const_cast") || Is(w, name, "consteval") || Is(w, name, "constexpr") ||
+                    Is(w, name, "constinit") || Is(w, name, "continue") || Is(w, name, "contract_assert");
+            case 'd': return Is(w, name, "decltype") || Is(w, name, "default") || Is(w, name, "delete") ||
+                    Is(w, name, "do") || Is(w, name, "double") || Is(w, name, "dynamic_cast");
+            case 'e': return Is(w, name, "else") || Is(w, name, "enum") || Is(w, name, "explicit") ||
+                    Is(w, name, "export") || Is(w, name, "extern");
+            case 'f': return Is(w, name, "false") || Is(w, name, "float") || Is(w, name, "for") ||
+                    Is(w, name, "friend");
+            case 'g': return Is(w, name, "goto");
+            case 'i': return Is(w, name, "if") || Is(w, name, "inline") || Is(w, name, "int");
+            case 'l': return Is(w, name, "long");
+            case 'm': return Is(w, name, "mutable");
+            case 'n': return Is(w, name, "namespace") || Is(w, name, "new") || Is(w, name, "noexcept") ||
+                    Is(w, name, "nullptr");
+            case 'o': return Is(w, name, "operator");
+            case 'p': return Is(w, name, "private") || Is(w, name, "protected") || Is(w, name, "public");
+            case 'r': return Is(w, name, "register") || Is(w, name, "reinterpret_cast") || Is(w, name, "requires") ||
+                    Is(w, name, "return");
+            case 's': return Is(w, name, "short") || Is(w, name, "signed") || Is(w, name, "sizeof") ||
+                    Is(w, name, "static") || Is(w, name, "static_assert") || Is(w, name, "static_cast") ||
+                    Is(w, name, "struct") || Is(w, name, "switch");
+            case 't': return Is(w, name, "template") || Is(w, name, "this") || Is(w, name, "thread_local") ||
+                    Is(w, name, "throw") || Is(w, name, "true") || Is(w, name, "try") ||
+                    Is(w, name, "typedef") || Is(w, name, "typeid") || Is(w, name, "typename");
+            case 'u': return Is(w, name, "union") || Is(w, name, "unsigned") || Is(w, name, "using");
+            case 'v': return Is(w, name, "virtual") || Is(w, name, "void") || Is(w, name, "volatile");
+            case 'w': return Is(w, name, "wchar_t") || Is(w, name, "while");
+        }
+        return false;
+    }
+
+    auto DeclaredName(Workspace& w) noexcept -> Id
+    {
+        Id name = Name(w);
+        if (name && ReservedWord(w, name)) return Fail(w, "keyword in place of a declared name");
+        return name;
+    }
+
     auto Group(Workspace& w) noexcept -> void
     {
         Id kind = Kind(w);

@@ -1560,6 +1560,12 @@ def check(folder, driver):
     program("""struct A{int n;};struct B:A{};struct C:A{};struct D:B,C{};
         int main(){D d;d.B::n=40;d.C::n=2;return d.B::n+d.C::n;}""")
 
+    rejects("int concept=0;")
+    rejects("int f(int class){return 0;}")
+    rejects("struct int{};")
+    rejects("int f(){int for=0; return 1;}")
+    accepts("int concept1=0; int final=0; int override=1;")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

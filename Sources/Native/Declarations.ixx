@@ -694,7 +694,7 @@ export namespace luna::native
 
     auto ConstVariable(Workspace& w, Id type, bool immediate) noexcept -> Id
     {
-        Id key = Name(w);
+        Id key = DeclaredName(w);
         if (Kind(w) == '[')
         {
             Id array = Dimensions(w, type);
@@ -919,7 +919,7 @@ export namespace luna::native
     {
         Id elementType = TypeName(w);
         if (!elementType) return Fail(w, "expected a range variable");
-        Id key = Name(w);
+        Id key = DeclaredName(w);
         Need(w, ':');
         Id id = Qualified(w);
         const auto& array = w.Names[id];
@@ -1029,7 +1029,7 @@ export namespace luna::native
             Need(w, '(');
             all = Take(w, Dots);
             Id type = all ? 0 : Unqualified(w, Plain(w, TypeName(w)));
-            Id name = Kind(w) == Identifier ? Name(w) : 0;
+            Id name = Kind(w) == Identifier ? DeclaredName(w) : 0;
             Need(w, ')');
             if (Kind(w) != '{') return Fail(w, "expected a catch block");
             if (handled || w.ConstantFlow != ConstThrow || (!all && type != w.ConstantException.TypeId))
@@ -4587,7 +4587,7 @@ export namespace luna::native
     auto Enumeration(Workspace& w, Id flags) noexcept -> void
     {
         bool scoped = Eat(w, "class") || Eat(w, "struct");
-        Id name = Kind(w) == Identifier ? Name(w) : 0;
+        Id name = Kind(w) == Identifier ? DeclaredName(w) : 0;
         bool fixed = Take(w, ':');
         Id base = fixed ? TypeName(w) : Int;
         if (base < Boolean || base > ULong)
@@ -4625,7 +4625,7 @@ export namespace luna::native
         Word value = 0;
         while (Kind(w) && Kind(w) != '}')
         {
-            Id key = Name(w);
+            Id key = DeclaredName(w);
             Id source = base;
             if (Take(w, '=')) value = ConstExpr(w, 2, false, &source);
             if (Floating(source) || ((fixed || scoped) && (Truncate(w, value, base) != value ||
@@ -4706,7 +4706,7 @@ export namespace luna::native
                 Fail(w, "explicit object parameter must reference the method owner");
                 return;
             }
-            if (Kind(w) == Identifier) fn.ObjectName = Name(w);
+            if (Kind(w) == Identifier) fn.ObjectName = DeclaredName(w);
             if (Kind(w) != ')') Need(w, ',');
         }
         if (At(w, "void") && w.Stream[w.Position + 1].Kind == ')') ++w.Position;
@@ -4739,7 +4739,7 @@ export namespace luna::native
                     bool moving = Take(w, Both);
                     bool ref = moving || Take(w, '&');
                     Need(w, Dots);
-                    if (Kind(w) == Identifier) fn.PackName = Name(w);
+                    if (Kind(w) == Identifier) fn.PackName = DeclaredName(w);
                     fn.PackCount = static_cast<Id>(inst.Keys[pat.Pack - 1]);
                     fn.PackStart = fn.Count;
                     if (fn.PackCount + fn.Count + 2 >= ArgumentLimit)
@@ -4775,13 +4775,13 @@ export namespace luna::native
             else if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '&')
             {
                 w.Position += 2;
-                if (Kind(w) == Identifier) parameter.Name = Name(w);
+                if (Kind(w) == Identifier) parameter.Name = DeclaredName(w);
                 Need(w, ')');
                 argument = ReferenceTo(w, Dimensions(w, argument));
             }
             else
             {
-                if (Kind(w) == Identifier) parameter.Name = Name(w);
+                if (Kind(w) == Identifier) parameter.Name = DeclaredName(w);
                 if (Kind(w) == '[') argument = Dimensions(w, argument);
             }
             // An alias or template substitution can name an array without
@@ -4895,7 +4895,7 @@ export namespace luna::native
             Id type = Declarator(w, base);
             Id name = 0;
             if (CallbackDeclarator(w)) type = Callback(w, type, name);
-            else name = Name(w);
+            else name = DeclaredName(w);
             if (!name || w.Status)
             {
                 Fail(w, "missing typedef name");
@@ -4920,7 +4920,7 @@ export namespace luna::native
         }
         else if (w.Stream[w.Position + 1].Kind == '=')
         {
-            Id name = Name(w);
+            Id name = DeclaredName(w);
             Need(w, '=');
             Id type = TypeName(w, true);
             if (!type) Fail(w, "unknown alias target");
@@ -5495,7 +5495,7 @@ export namespace luna::native
             flags |= Constructor;
             result = VoidType;
         }
-        else name = Eat(w, "operator") ? OperatorName(w) : Name(w);
+        else name = Eat(w, "operator") ? OperatorName(w) : DeclaredName(w);
         Id prototype = Find(w, w.ScopeId, name);
         if (!prototype) Fail(w, "member has no declaration");
         auto& previous = w.Names[prototype];
@@ -5623,7 +5623,7 @@ export namespace luna::native
             Id type = Declarator(w, base, false, &cv, &pointed);
             Id name = 0;
             if (CallbackDeclarator(w)) type = Callback(w, type, name);
-            else if (!owner || Kind(w) != ':') name = Eat(w, "operator") ? OperatorName(w) : Name(w);
+            else if (!owner || Kind(w) != ':') name = Eat(w, "operator") ? OperatorName(w) : DeclaredName(w);
             if (w.Specializing && Kind(w) == '<') w.Position = w.Specializing;
             if (!owner && Kind(w) == '<')
             {
@@ -5835,7 +5835,7 @@ export namespace luna::native
         ++w.Position;
         Word annotations = 0;
         Decorators(w, flags, alignment, &annotations);
-        Id name = Kind(w) == '{' ? 0 : Name(w);
+        Id name = Kind(w) == '{' ? 0 : DeclaredName(w);
         Id symbol = name ? Find(w, w.ScopeId, name) : 0;
         Id type = 0;
         if (symbol && w.Names[symbol].Kind == Alias)
@@ -5915,7 +5915,7 @@ export namespace luna::native
         if (alias || (w.Current && !owner && !w.Specializing)) return type;
         do
         {
-            Id key = Name(w);
+            Id key = DeclaredName(w);
             Id declared = Dimensions(w, type);
             Id id = Declare(w, parent, key, owner ? Field : Global, declared, flags);
             if (owner) Member(w, owner, id, 0);
@@ -5936,7 +5936,7 @@ export namespace luna::native
         Id parent = w.ScopeId;
         if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '=')
         {
-            Id key = Name(w);
+            Id key = DeclaredName(w);
             Need(w, '=');
             Id target = Qualified(w);
             if (w.Names[target].Kind != Namespace) Fail(w, "namespace alias requires a namespace");
@@ -6388,7 +6388,7 @@ export namespace luna::native
         }
         if (Eat(w, "using"))
         {
-            Id key = Name(w);
+            Id key = DeclaredName(w);
             Need(w, '=');
             pattern.SymbolId = Declare(w, w.ScopeId, key, GenericAlias, 0, flags);
             w.Names[pattern.SymbolId].Offset = index;
@@ -6398,7 +6398,7 @@ export namespace luna::native
         }
         if (Eat(w, "concept"))
         {
-            Id key = Name(w);
+            Id key = DeclaredName(w);
             Need(w, '=');
             pattern.Body = w.Position;
             pattern.SymbolId = Declare(w, w.ScopeId, key, Concept, Boolean, flags);
