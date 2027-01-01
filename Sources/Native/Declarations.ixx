@@ -1338,11 +1338,25 @@ export namespace luna::native
             return Truncate(w, value, w.Names[id].TypeId);
         }
         if (w.Names[id].Kind == Alias && Kind(w) == '(')
+        {
+            if (w.Stream[w.Position + 1].Kind == ')')
+            {
+                w.Position += 2;
+                if (w.Shapes[w.Names[id].TypeId].Kind == RecordType)
+                    return Fail(w, "expected scalar value initialization");
+                return 0;
+            }
             return Truncate(w, ConstAtom(w), w.Names[id].TypeId);
+        }
         if (!id && Kind(w) == Identifier)
         {
             type = BaseType(w);
             if (resultType && type) *resultType = type;
+            if (type && Kind(w) == '(' && w.Stream[w.Position + 1].Kind == ')')
+            {
+                w.Position += 2;
+                return 0;
+            }
             if (type && Kind(w) == '(') return Truncate(w, ConstAtom(w), type);
             if (type && Take(w, '{'))
             {
