@@ -1359,6 +1359,18 @@ def check(folder, driver):
         static_assert(*p==42 && q-p==1);
         int main(){return q-p==1?*p:0;}""")
 
+    accepts("""constexpr int sum(){auto a=new int[2]{5,7};a[0]+=30;
+        int n=a[0]+a[1];delete[] a;return n;} static_assert(sum()==42);""")
+    accepts("""constexpr int f(){int x[3]{20};x[2]=22;return x[0]+x[2];}
+        constexpr int g(){auto p=new int; *p=42; int n=*p; delete p; return n;}
+        static_assert(f()==g() && f()==42);""")
+    for body in ('auto p=new int;return 1;', 'auto p=new int[2];delete p;return 1;',
+                 'auto p=new int;delete p;delete p;return 1;',
+                 'auto p=new int(2);delete p;return *p;',
+                 'auto p=new int;int x=*p;delete p;return x;',
+                 'int x[2]{1,2};return x[2];'):
+        rejects('constexpr int f(){' + body + '} constexpr int x=f();')
+
     program("""int test(int n){int* a=new int[n]{40,2};int r=a[0]+a[1];
         if(n>2)r+=a[2]; delete[] a;return r;}
         int main(){return test(2)==42?test(3):1;}""")
@@ -1369,6 +1381,9 @@ def check(folder, driver):
         int r=p[0].a+p[0].b+p[1].a+p[1].b+p[2].b;delete[] p;return r;
     }""")
     program('int main(){int n=2;auto p=new int[n]{40,2,3};delete[] p;return 1;}', status=-SIGILL)
+    program("""constexpr int f(){auto p=new int[2]{40,2};int r=p[0]+p[1];
+        delete[] p;return r;}static_assert(f()==42); int main(){return f();}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -577,11 +577,67 @@ export namespace luna::native
     auto ConstStep(Workspace& w, Id id, Id op, bool postfix) noexcept -> Word;
     auto ConstAggregate(Workspace& w, Id type) noexcept -> Word;
 
+    auto InferBound(Workspace& w, Id type) noexcept -> void;
+
+    auto InitializeStorage(Workspace& w, Id id, Id count, Id type) noexcept -> void
+    {
+        Id close = Take(w, '{') ? '}' : Take(w, '(') ? ')' : 0;
+        if (!ConstantStorage(w, id, count, type, close != 0) || !close) return;
+        Id index = 0;
+        while (Kind(w) && Kind(w) != close)
+        {
+            if (index >= count)
+            {
+                Fail(w, "too many constant initializers");
+                return;
+            }
+            Id source = Int;
+            Word value = ConstExpr(w, 2, false, &source);
+            w.Names[w.Names[id].Offset + index++].Value = ConstantCast(w, value, source, type);
+            if (!Take(w, ',')) break;
+        }
+        Need(w, close);
+    }
+
+    auto AllocateConstant(Workspace& w, Id* resultType) noexcept -> Word
+    {
+        Id type = TypeName(w);
+        if (!type) return Fail(w, "missing constant allocation type");
+        bool array = Take(w, '[');
+        Word count = 1;
+        if (array)
+        {
+            count = ConstExpr(w, 2);
+            Need(w, ']');
+            if (count >= SymbolLimit) return Limit(w, "constant allocation too large");
+        }
+        Id id = Declare(w, w.ScopeId, 0, Allocation, type, 0);
+        w.Names[id].Member = static_cast<Id>(count);
+        w.Names[id].Init = array;
+        ++w.LiveAllocations;
+        InitializeStorage(w, id, static_cast<Id>(count), type);
+        if (resultType) *resultType = PointerTo(w, type);
+        return ObjectPointer(id);
+    }
+
     auto ConstUpdate(Workspace& w) noexcept -> void
     {
         Id op = Kind(w);
         bool prefix = Take(w, PlusPlus) || Take(w, MinusMinus);
+        bool indirect = Take(w, '*');
         Id id = Qualified(w);
+        if (indirect || Kind(w) == '[')
+        {
+            Word pointer = w.Names[id].Value;
+            Id type = w.Names[id].TypeId;
+            if (Take(w, '['))
+            {
+                Word index = ConstExpr(w, 2);
+                Need(w, ']');
+                pointer = ShiftPointer(w, pointer, index);
+            }
+            id = ConstantLvalue(w, pointer, w.Shapes[type].Base);
+        }
         auto& target = w.Names[id];
         if (target.Kind != Constant || (target.Flags & Immediate))
         {
@@ -598,6 +654,7 @@ export namespace luna::native
             ConstStep(w, id, op, !prefix);
             return;
         }
+        if (target.Uninitialized && op != '=') Fail(w, "read of uninitialized constant");
         Word result = target.Value;
         if (op == PlusPlus) ++result;
         else if (op == MinusMinus) --result;
@@ -606,12 +663,21 @@ export namespace luna::native
             result = Fold(w, op - Compound, result, ConstExpr(w, 2), IsSigned(w, target.TypeId));
         else Fail(w, "expected assignment in constant evaluation");
         target.Value = Truncate(w, result, target.TypeId);
+        target.Uninitialized = false;
     }
 
     auto ConstBindings(Workspace& w, Id flags) noexcept -> void;
 
     auto ConstLocal(Workspace& w) noexcept -> void
     {
+        if (Eat(w, "delete"))
+        {
+            bool array = Take(w, '[');
+            if (array) Need(w, ']');
+            Word pointer = ConstExpr(w, 2);
+            ReleaseConstant(w, pointer, array);
+            return;
+        }
         bool immediate = Eat(w, "constexpr");
         Id type = TypeName(w);
         if (!type)
@@ -631,6 +697,16 @@ export namespace luna::native
             return;
         }
         Id key = Name(w);
+        if (Kind(w) == '[')
+        {
+            Id array = Dimensions(w, type);
+            Take(w, '=');
+            InferBound(w, array);
+            Id object = Declare(w, w.ScopeId, key, Constant, array, immediate ? Immediate : 0);
+            w.Names[object].Value = ObjectPointer(object);
+            InitializeStorage(w, object, w.Shapes[array].Count, type);
+            return;
+        }
         if (Kind(w) != '{') Need(w, '=');
         Word initial = 0;
         Id source = Int;
@@ -2505,6 +2581,13 @@ export namespace luna::native
     auto ConstField(Workspace& w, Id type, Word value, Id* resultType) noexcept -> Word
     {
         if (MetaSpan(w, type)) return MetaSubscript(w, type, value, resultType);
+        if ((w.Shapes[type].Kind == ArrayType || w.Shapes[type].Kind == PointerType) &&
+            PointerObject(w, value) && Take(w, '['))
+        {
+            Word index = ConstExpr(w, 2);
+            Need(w, ']');
+            return ReadConstant(w, ShiftPointer(w, value, index), w.Shapes[type].Base, resultType);
+        }
         if (w.Shapes[type].Kind == PointerType && StaticTarget(w, value) && Take(w, '['))
         {
             Word index = ConstExpr(w, 2);
@@ -3178,6 +3261,7 @@ export namespace luna::native
             if (resultType) *resultType = ReflectionInfo;
             return w.Names[target].Value;
         }
+        if (Eat(w, "new")) return AllocateConstant(w, resultType);
         if (Eat(w, "requires")) return Requirements(w);
         if (Eat(w, "__STDCPP_DEFAULT_NEW_ALIGNMENT__")) return 16;
         Id target = TargetQuery(w);
@@ -3656,7 +3740,7 @@ export namespace luna::native
         if (w.Position == start) Fail(w, "missing operand of logical operator");
     }
 
-    auto ConstExpr(Workspace& w, Id minimum, bool angle, Id* resultType) noexcept -> Word
+    auto EvaluateConstant(Workspace& w, Id minimum, bool angle, Id* resultType) noexcept -> Word
     {
         Id left = Int;
         Word value = ConstAtom(w, &left);
@@ -3696,6 +3780,17 @@ export namespace luna::native
             else value = ConstBinary(w, op, value, left, right, type);
         }
         if (resultType) *resultType = left;
+        return value;
+    }
+
+    auto ConstExpr(Workspace& w, Id minimum, bool angle, Id* resultType) noexcept -> Word
+    {
+        Id before = w.LiveAllocations;
+        ++w.EvaluationDepth;
+        Word value = EvaluateConstant(w, minimum, angle, resultType);
+        --w.EvaluationDepth;
+        if (!w.EvaluationDepth && before != w.LiveAllocations)
+            return Fail(w, "allocation survives constant evaluation");
         return value;
     }
 

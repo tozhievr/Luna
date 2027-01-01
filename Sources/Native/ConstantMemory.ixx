@@ -92,7 +92,7 @@ export namespace luna::native
     {
         Id id = ConstantLvalue(w, value, type);
         const auto& item = w.Names[id];
-        if (item.Kind != Constant || (item.Flags & ConstInit))
+        if (item.Kind != Constant || item.Uninitialized)
             return Fail(w, "read of an uninitialized or non-constant object");
         if (result) *result = type;
         return item.Value;
@@ -107,5 +107,36 @@ export namespace luna::native
         if (to != VoidType && to != Unqualified(w, ElementType(w, object)))
             return Fail(w, "incompatible pointer cast in constant expression");
         return true;
+    }
+
+    auto ConstantStorage(Workspace& w, Id owner, Id count, Id type, bool zero) noexcept -> bool
+    {
+        if (count >= SymbolLimit - w.Symbols) return Limit(w, "constant storage exhausted");
+        if (!type || type == VoidType || !w.Shapes[type].Size || w.Shapes[type].Size > 8 ||
+            w.Shapes[type].Kind == RecordType || w.Shapes[type].Kind == ArrayType)
+            return Fail(w, "constant array requires scalar elements");
+        auto& object = w.Names[owner];
+        object.Offset = w.Symbols + 1;
+        for (Id i = 0; i < count && !w.Status; ++i)
+        {
+            Id element = Declare(w, w.ScopeId, 0, Constant, type, object.Flags & Immediate);
+            w.Names[element].Uninitialized = !zero;
+        }
+        return !w.Status;
+    }
+
+    auto ReleaseConstant(Workspace& w, Word pointer, bool array) noexcept -> void
+    {
+        if (!pointer) return;
+        Id id = PointerObject(w, pointer);
+        auto& object = w.Names[id];
+        if (!id || object.Kind != Allocation || PointerIndex(pointer))
+            Fail(w, "constant delete requires a live allocation");
+        else if (array != (object.Init != 0)) Fail(w, "mismatched constant delete");
+        else
+        {
+            object.Kind = Released;
+            --w.LiveAllocations;
+        }
     }
 }

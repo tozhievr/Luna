@@ -168,6 +168,7 @@ export namespace luna::native
         Id Linked;
         Id Member;
         Id AnonymousUnion;
+        bool Uninitialized;
         Id BitShift;
         Id BitWidth;
         Word Annotations;
@@ -501,6 +502,8 @@ export namespace luna::native
         Id Recursion;
         Id ConstantReturn;
         Id ConstantFunction;
+        Id LiveAllocations;
+        Id EvaluationDepth;
         Id ConstantFrames;
         Id CallerScopes[128];
         Id StaticCount;
