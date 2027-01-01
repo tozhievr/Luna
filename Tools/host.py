@@ -13,6 +13,7 @@ IMPORT = re.compile(r'^(?:export )?import ([\w.]+);$', re.M)
 
 def assemble():
     subprocess.run(['sh', 'Tools/version.sh'], cwd=ROOT, check=True)
+    roots = (LINUX, SOURCES, ROOT / 'SDK/NextOS/ABI/Sources', ROOT / 'SDK/NextOS/Contracts/Sources')
     seen = set()
     parts = []
 
@@ -23,7 +24,12 @@ def assemble():
         source = path.read_text()
         for name in IMPORT.findall(source):
             relative = Path(*name.split('.')).with_suffix('.ixx')
-            visit(LINUX / relative if (LINUX / relative).is_file() else SOURCES / relative)
+            for root in roots:
+                if (root / relative).is_file():
+                    visit(root / relative)
+                    break
+            else:
+                raise FileNotFoundError(f'{path}: unresolved module {name}')
         parts.append(f'#line 1 "{path.relative_to(ROOT)}"')
         parts.append(IMPORT.sub('', source).replace('export namespace', 'namespace'))
 

@@ -23,6 +23,7 @@ export namespace luna::native
         bool Runtime;
         bool Executable;
         bool NoLibrary;
+        bool Publisher;
     };
 
     auto EqualOption(const char* value, const char* key) noexcept -> bool
@@ -33,8 +34,9 @@ export namespace luna::native
 
     auto Usage(Workspace& w) noexcept -> int
     {
-        Say(w, "usage: luna [--target=linux|windows|macos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp ...]] [-o output]\n");
+        Say(w, "usage: luna [--target=linux|windows|macos|nextos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp ...]] [-o output]\n");
         Say(w, "       luna [--std=26|29] [--stdlib-dir=dir|--stdlib=none] --check module.ixx\n");
+        Say(w, "       luna --target=nextos [--entry=name] [--vela-package=id] [--vela-page=4096|16384] [--vela-publisher=hex] main.cpp [-o app.vela]\n");
         Say(w, "       luna [--check|--emit=exe] -e source [-o output]\n");
         Say(w, "       luna [--std=26|29] --emit=bmi [--bmi-thin] module.ixx [-o module.bmi]\n");
         Say(w, "       luna [--std=26|29] [-fmodule-file=Name=path.bmi]... [--check|--emit=obj] [--npabi] [--runtime=linux] main.cpp [-o output]\n");
@@ -65,6 +67,34 @@ export namespace luna::native
             else if (EqualOption(option, "--target=linux")) job.Target = 0;
             else if (EqualOption(option, "--target=windows") || EqualOption(option, "--target=win64")) job.Target = 1;
             else if (EqualOption(option, "--target=macos") || EqualOption(option, "--target=darwin")) job.Target = 2;
+            else if (EqualOption(option, "--target=nextos")) job.Target = 3;
+            else if (n >= 8 && Same(option, "--entry=", 8))
+            {
+                if (!SetEntryName(w, option + 8, n - 8)) return MissingOption(w, option);
+            }
+            else if (n >= 15 && Same(option, "--vela-package=", 15))
+            {
+                if (!SetPackage(w, option + 15, n - 15)) return MissingOption(w, option);
+            }
+            else if (n >= 12 && Same(option, "--vela-page=", 12))
+            {
+                if (w.PageSize) return MissingOption(w, option);
+                if (EqualOption(option + 12, "4096")) w.PageSize = 4096;
+                else if (EqualOption(option + 12, "16384")) w.PageSize = 16384;
+                else return MissingOption(w, option);
+            }
+            else if (n >= 17 && Same(option, "--vela-publisher=", 17))
+            {
+                if (job.Publisher || n != 17 + 2 * sizeof(w.Publisher)) return MissingOption(w, option);
+                for (Id j = 0; j < sizeof(w.Publisher); ++j)
+                {
+                    Id high = Hex(option[17 + j * 2]);
+                    Id low = Hex(option[18 + j * 2]);
+                    if (high > 15 || low > 15) return MissingOption(w, option);
+                    w.Publisher[j] = static_cast<Byte>((high << 4) | low);
+                }
+                job.Publisher = true;
+            }
             else if (EqualOption(option, "--std=26") || EqualOption(option, "-std=c++26")) archives.Draft = false;
             else if (EqualOption(option, "--std=29") || EqualOption(option, "-std=c++29")) archives.Draft = true;
             else if (EqualOption(option, "--emit=bmi")) archives.Emit = true;
@@ -128,12 +158,21 @@ export namespace luna::native
         if (job.Count > 1 && job.Object) return Usage(w);
         if (job.Target == 1) w.Options |= MsAbiHost | WindowsHost;
         if (job.Target == 2) w.Options |= DarwinHost;
-        archives.Platform = job.Target;
         if (!job.Count && !job.Expression && !job.Executable) job.Object = true;
+        if ((w.EntryName[0] || w.PackageLength || w.PageSize || job.Publisher)
+            && (job.Target != 3 || job.Object || job.Check || archives.Emit))
+            return Usage(w);
+        if (job.Target == 3)
+        {
+            w.Options |= NextOSHost;
+            if (!w.PackageLength) SetPackage(w, "dev.local.app", 13);
+            if (!job.Output && !job.Object && !archives.Emit && !job.Check) job.Output = "a.vela";
+        }
+        archives.Platform = job.Target;
         if (!job.Output && !job.Count && !job.Object && !job.Check)
             job.Output = job.Target == 1 ? "a.exe" : "a.out";
         if (job.Runtime && (!job.Object || job.Target != 0 || job.Check)) return Usage(w);
-        if ((w.Options & AbiInfo) && (!job.Object || job.Target == 2 || job.Check)) return Usage(w);
+        if ((w.Options & AbiInfo) && (!job.Object || job.Target >= 2 || job.Check)) return Usage(w);
         if (job.Object) w.Options |= ObjectFile;
         for (Id i = 0; i < job.Count; ++i)
             if (!InterfaceSource(job.Inputs[i], Length(job.Inputs[i]), job.Check)) return MissingOption(w, job.Inputs[i]);

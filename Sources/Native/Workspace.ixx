@@ -299,6 +299,8 @@ export namespace luna::native
         char EntryName[96];
         char Package[128];
         Id PackageLength;
+        Id PageSize;
+        Byte Publisher[32];
         Id Status;
         Id Missing;
         Id Expected;

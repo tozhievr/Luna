@@ -251,6 +251,32 @@ export namespace luna::native
         return !w.Status;
     }
 
+    auto SetEntryName(Workspace& w, const char* name, Id length) noexcept -> bool
+    {
+        if (!length || length >= sizeof(w.EntryName) || w.EntryName[0]) return false;
+        for (Id i = 0; i < length; ++i)
+        {
+            char c = name[i];
+            if (!Letter(c) && (!i || !Digit(c))) return false;
+            w.EntryName[i] = c;
+        }
+        w.EntryName[length] = 0;
+        return true;
+    }
+
+    auto SetPackage(Workspace& w, const char* name, Id length) noexcept -> bool
+    {
+        if (!length || length >= sizeof(w.Package) || w.PackageLength) return false;
+        for (Id i = 0; i < length; ++i)
+        {
+            char c = name[i];
+            if (!Letter(c) && !Digit(c) && c != '.' && c != '-') return false;
+            w.Package[i] = c;
+        }
+        w.PackageLength = length;
+        return true;
+    }
+
     auto Program(Workspace& w, Id start = ObjectStart) noexcept -> bool
     {
         w.InitLabel = LabelId(w);
@@ -288,11 +314,19 @@ export namespace luna::native
         // A named Vela entry receives exactly the same startup page as
         // start(). Never fall back to main() after an explicit selection.
         Id entry = EntryPoint(w, w.EntryName[0] ? w.EntryName : "start", 1);
-        if (!entry && w.EntryName[0]) return Fail(w, "named entry(void*) not found");
+        if (w.EntryName[0] && Length(w.EntryName) == 4 && Same(w.EntryName, "main", 4)) entry = EntryPoint(w, "main", 0);
+        else if (!entry && w.EntryName[0]) return Fail(w, "named entry(void*) not found");
         if (!entry) entry = EntryPoint(w, "main", 0);
+        // The LaunchV1 checker returns directly to its loader. Process
+        // entries use the NPABI Exit gate instead.
+        bool launch = !entry;
+        if (launch) entry = EntryPoint(w, "main", 1);
         if (!entry) return Fail(w, "expected start(void*) or main()");
-        w.CodeSize = 4096;
-        w.Gate = LabelId(w);
+        const auto& fn = w.Routines[entry];
+        if (fn.Count && w.Shapes[w.Arguments[fn.First].TypeId].Kind != PointerType)
+            return Fail(w, "Vela entry must accept a startup pointer");
+        w.CodeSize = w.PageSize ? w.PageSize : 4096;
+        if (!launch) w.Gate = LabelId(w);
         w.Entry = w.CodeSize;
         // Ring 3 starts with the NPABI function entry alignment. A return
         // from either entry point must be converted into a process exit.
@@ -304,6 +338,11 @@ export namespace luna::native
         One(w, 0xe8);
         Relative(w, Schedule(w, entry));
         Emit(w, 0x08c48348, 4);
+        if (launch)
+        {
+            One(w, 0xc3);
+            return FinishProgram(w);
+        }
         Emit(w, 0xf06348, 3);
         One(w, 0xbf);
         Emit(w, static_cast<Id>(next::abi::Syscall::Exit), 4);

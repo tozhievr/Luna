@@ -26,7 +26,7 @@ export namespace luna::native
 
     auto Image(Workspace& w) noexcept -> Id
     {
-        Id page = next::vela::kPage4K;
+        Id page = w.PageSize ? w.PageSize : next::vela::kPage4K;
         Id constants = Align(w.CodeSize, page);
         Id data = constants + Align(w.ReadOnlySize, page);
         Id zeros = data + Align(w.DataSize, page);
@@ -56,7 +56,7 @@ export namespace luna::native
         header.header_bytes = next::vela::kVelaHeaderBytes;
         header.kind = static_cast<Byte>(next::vela::ImageKind::Vela);
         header.isa = static_cast<Byte>(next::vela::Isa::X86_64);
-        header.page_shift = next::vela::kPageShift4K;
+        header.page_shift = page == next::vela::kPage16K ? next::vela::kPageShift16K : next::vela::kPageShift4K;
         header.abi = next::vela::kAbiV1;
         header.dir_count = 1;
         header.file_bytes = zeros;
@@ -68,6 +68,7 @@ export namespace luna::native
         header.hot_end = page;
 
         next::vela::Digest32 publisher{};
+        for (Id i = 0; i < sizeof(w.Publisher); ++i) publisher.bytes[i] = w.Publisher[i];
         next::vela::StrView package{w.Package, w.PackageLength};
         next::vela::StrView name{"main", 4};
         header.module_id = next::vela::crypto::derive_module_id(publisher, package, name);

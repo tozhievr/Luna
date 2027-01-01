@@ -42,6 +42,8 @@ def check_image(path):
 def check(root):
     for name in ('Sources/Native', 'Sources/Driver/Linux', 'SDK/Linux', 'Examples/Linux'):
         shutil.copytree(ROOT / name, root / name)
+    for name in ('SDK/NextOS/ABI/Sources', 'SDK/NextOS/Contracts/Sources'):
+        shutil.copytree(ROOT / name, root / name)
     compiler = root / 'luna'
     shutil.copy2(ROOT / 'build/luna', compiler)
     check_image(compiler)
@@ -49,7 +51,8 @@ def check(root):
     info = execute(root, compiler, '--version')
     assert info.stdout + info.stderr == f'Luna Native {version} / Linux x86-64 / ELF64\n'.encode()
     for stage in ('one', 'two', 'three'):
-        execute(root, compiler, '-I', 'Sources', 'Sources/Driver/Linux/Main.cpp', '-o', stage)
+        execute(root, compiler, '-I', 'Sources', '-I', 'SDK/NextOS/ABI/Sources',
+                '-I', 'SDK/NextOS/Contracts/Sources', 'Sources/Driver/Linux/Main.cpp', '-o', stage)
         compiler = root / stage
         check_image(compiler)
         assert compiler.read_bytes() == (root / 'luna').read_bytes(), stage
