@@ -227,6 +227,8 @@ def check(folder, driver, architecture):
             assert ('vzeroupper' in code) == (packed and wide)
             assert ('%zmm' in code) == (packed and architecture == 'x86-64-v4')
             assert ('%k2' in code) == (packed and not scan and architecture == 'x86-64-v4')
+            if scan:
+                assert ('%k1' in code) == (architecture == 'x86-64-v4')
             assert ('valignd' in code) == (scan and architecture == 'x86-64-v4')
             assert ('pslldq' in code) == (scan and architecture != 'x86-64-v4')
             assert ('vpermd' in code) == (scan and wide)

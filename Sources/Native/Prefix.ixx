@@ -31,9 +31,9 @@ export namespace luna::native
         }
     }
 
-    auto PrefixGroup(Workspace& w, Id width) noexcept -> void
+    auto PrefixGroup(Workspace& w, Id width, bool masked = false) noexcept -> void
     {
-        IntegerMemory(w, UInt, width, 0, 8, 0, false, false);
+        IntegerMemory(w, UInt, width, 0, 8, 0, false, masked);
         // After each addition a lane contains the sum of the last
         // 2*step values up to that lane, padded with zero on the left.
         for (Id step = 1; step < width / 32; step *= 2)
@@ -61,7 +61,7 @@ export namespace luna::native
             IntegerBinary(w, UInt, width, '+', 0, 1);
         }
         IntegerBinary(w, UInt, width, '+', 0, 4);
-        IntegerMemory(w, UInt, width, 0, 9, 0, true, false);
+        IntegerMemory(w, UInt, width, 0, 9, 0, true, masked);
         if (width == 512) Emit(w, 0xe0364855f262ull, 6); // vpermd zmm4,zmm5,zmm0
         else if (width == 256) Emit(w, 0xe03655e2c4ull, 5);
         else ShuffleWords(w, width, 4, 0, 0xff);
@@ -72,21 +72,46 @@ export namespace luna::native
         Id width = w.VectorBits ? w.VectorBits : 128;
         Id ordered = LabelId(w);
         Id done = LabelId(w);
+        Id remainder = width == 512 ? LabelId(w) : ordered;
+        if (width == 512)
+        {
+            Emit(w, 0x08fa8348, 4); // cmp rdx,8
+            Emit(w, 0x820f, 2);
+            Relative(w, ordered);
+        }
         if (fold.First != fold.Output) CheckOverlap(w, 8, UInt, ordered, 9);
-        BlockEnd(w, width / 32, ordered, true);
-        PrefixCarry(w, width);
+        if (width == 512) PrefixCarry(w, width);
+        BlockEnd(w, width / 32, remainder, true);
+        if (width != 512) PrefixCarry(w, width);
         Id loop = LabelId(w);
         Here(w, loop);
         PrefixGroup(w, width);
         NextPackedGroup(w, width / 32, loop);
+        if (width == 512)
+        {
+            // Inactive input lanes contribute zero. After the scan even
+            // the last lane holds the correct total for the return value.
+            Here(w, remainder);
+            Id finish = LabelId(w);
+            Emit(w, 0xd13948, 3);
+            Emit(w, 0x840f, 2);
+            Relative(w, finish);
+            TailMask(w, 16, 1);
+            PrefixGroup(w, width, true);
+            Here(w, finish);
+        }
         if (width > 128)
         {
             Emit(w, 0xe07ef9c5, 4); // vmovd eax,xmm4
             Emit(w, 0x77f8c5, 3);
         }
         else Emit(w, 0xe07e0f66, 4);
-        Emit(w, 0xd13948, 3);
-        Emit(w, 0x840f, 2);
+        if (width == 512) One(w, 0xe9);
+        else
+        {
+            Emit(w, 0xd13948, 3);
+            Emit(w, 0x840f, 2);
+        }
         Relative(w, done);
         Here(w, ordered);
         ScalarFold(w, fold);
