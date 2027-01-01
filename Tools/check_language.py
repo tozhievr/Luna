@@ -1627,6 +1627,13 @@ def check(folder, driver):
     program("""struct X{int i,j,k;constexpr int read(this X const& self){return self.k;}};
         static_assert(X{1,2,42}.read()==42);int main(){return X{1,2,42}.read();}""")
 
+    program("""struct Table{constexpr int operator[](int row,int col)const{return row*10+col;}};
+        static_assert(Table{}[4,2]==42);int main(){Table t;return t[4,2];}""")
+    program("""struct F{int n;constexpr int operator()() & {return ++n;}
+            constexpr int operator()() && {return n+2;}};
+        constexpr int test(){F f{40};int n=f();return f();}
+        static_assert(test()==42 && F{40}()==42);int main(){return test();}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

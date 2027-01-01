@@ -1426,16 +1426,20 @@ export namespace luna::native
             }
             else if (Take(w, '['))
             {
-                Id index = Expression(w, 1);
-                Need(w, ']');
                 Id type = w.Tree[base].TypeId;
                 if (w.Shapes[type].Kind == RecordType)
                 {
                     Complete(w, type);
                     Id fn = Find(w, w.Shapes[type].Scope, OperatorBase + '[');
-                    base = Call(w, fn, AddressOf(w, base), index);
+                    Id indices = Arguments(w, ']');
+                    base = Call(w, fn, AddressOf(w, base), indices);
                 }
-                else base = Dereference(w, Binary(w, '+', base, index));
+                else
+                {
+                    Id index = Expression(w, 1);
+                    Need(w, ']');
+                    base = Dereference(w, Binary(w, '+', base, index));
+                }
             }
             else if (Take(w, '.') || Take(w, Arrow))
             {

@@ -1534,7 +1534,10 @@ export namespace luna::native
         return Fail(w, "use of deleted function");
     }
 
-    auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver = 0) noexcept -> Word
+    auto PutConstantField(Workspace& w, Id field, Word object, Word value) noexcept -> Word;
+
+    auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver = 0,
+        Id object = 0) noexcept -> Word
     {
         const auto& item = w.Names[id];
         const auto& fn = w.Routines[item.Offset];
@@ -1549,6 +1552,7 @@ export namespace luna::native
         Id scope = w.ScopeId;
         w.File = item.ModuleId;
         w.ScopeId = NewScope(w, item.Scope);
+        Id members = 0;
         if (fn.Owner && !(fn.Flags & Static))
         {
             Id cv = (fn.Flags & ReadOnly) ? Immediate : 0;
@@ -1558,6 +1562,7 @@ export namespace luna::native
                 w.Names[object].Value = receiver;
             }
             bool stored = StoredRecord(w, fn.Owner);
+            members = w.Symbols + 1;
             for (Id field = w.Shapes[fn.Owner].First; field; field = w.Names[field].Member)
             {
                 const auto& member = w.Names[field];
@@ -1618,6 +1623,20 @@ export namespace luna::native
             if (!w.ConstantHandlers || (fn.Flags & NoThrow)) Fail(w, "uncaught constant exception");
         }
         else if (w.ConstantFlow) Fail(w, "invalid control transfer in constant function");
+        if (object && members && !(fn.Flags & ReadOnly))
+        {
+            if (w.Names[object].Flags & Immediate) Fail(w, "non-const call on a constant object");
+            bool stored = StoredRecord(w, fn.Owner);
+            for (Id field = w.Shapes[fn.Owner].First; field && !w.Status; field = w.Names[field].Member)
+            {
+                const auto& member = w.Names[field];
+                if (!member.Name || (!stored && member.Offset >= 8)) continue;
+                Word bits = w.Names[members++].Value;
+                if (stored) w.Names[StoredField(w, receiver, field)].Value = bits;
+                else receiver = PutConstantField(w, field, receiver, bits);
+            }
+            w.Names[object].Value = receiver;
+        }
         if (item.TypeId == Auto && w.ConstantReturn) w.Names[id].TypeId = w.ConstantReturn;
         w.ConstantReturn = previous;
         w.ConstantFunction = caller;
@@ -1664,7 +1683,7 @@ export namespace luna::native
     // Parse arguments once, including side effects in constexpr calls.
     // Keep the type next to the value for conversion ranking. A named
     // constant array is represented by its symbol until reference binding.
-    auto ConstCall(Workspace& w, Id& id, Word receiver = 0) noexcept -> Word
+    auto ConstCall(Workspace& w, Id& id, Word receiver = 0, Id object = 0) noexcept -> Word
     {
         const auto& entry = w.Names[id];
         Id choices[ArgumentLimit]{};
@@ -1698,15 +1717,17 @@ export namespace luna::native
         Word args[ArgumentLimit]{};
         Id types[ArgumentLimit]{};
         Id count = 0;
-        Need(w, '(');
-        while (Kind(w) && Kind(w) != ')')
+        Id open = Kind(w) == '[' ? '[' : '(';
+        Id close = open == '[' ? ']' : ')';
+        Need(w, open);
+        while (Kind(w) && Kind(w) != close)
         {
             if (count == ArgumentLimit) return Limit(w, "too many constant arguments");
             Id saved = w.Position;
             Id source = Kind(w) == Identifier ? Lookup(w, w.ScopeId, w.Stream[w.Position].Link) : 0;
             Id type = w.Names[source].TypeId;
             if (w.Names[source].Kind == Global && w.Shapes[type].Kind == ArrayType &&
-                (w.Stream[saved + 1].Kind == ',' || w.Stream[saved + 1].Kind == ')'))
+                (w.Stream[saved + 1].Kind == ',' || w.Stream[saved + 1].Kind == close))
             {
                 ++w.Position;
                 types[count] = type;
@@ -1716,7 +1737,7 @@ export namespace luna::native
             {
                 Id element = 0;
                 Id length = StringLength(w, &element);
-                if (Kind(w) == ')' || Kind(w) == ',')
+                if (Kind(w) == close || Kind(w) == ',')
                 {
                     Id array = ArrayOf(w, element, length);
                     types[count] = array;
@@ -1732,7 +1753,7 @@ export namespace luna::native
             ++count;
             if (!Take(w, ',')) break;
         }
-        Need(w, ')');
+        Need(w, close);
         if (infer && !w.Status)
         {
             Id match = ConstDeduce(w, id, types, count);
@@ -1746,6 +1767,13 @@ export namespace luna::native
             if (((fn.Flags & Deleted) && !fn.DeleteToken) || (count > fn.Count && !(fn.Flags & Variadic)) ||
                 (count < fn.Count && !w.Arguments[fn.First + count].Init)) continue;
             Id rank = count > fn.Count ? 1024 : 0;
+            if (fn.Owner)
+            {
+                if (object && (fn.Flags & RValueMethod)) continue;
+                if (!object && (fn.Flags & LValueMethod) && !(fn.Flags & ReadOnly)) continue;
+                if (object && (w.Names[object].Flags & Immediate) && !(fn.Flags & ReadOnly)) continue;
+                if ((fn.Flags & ReadOnly) && !(w.Names[object].Flags & Immediate)) ++rank;
+            }
             if (!fn.Body) ++rank;
             if (fn.Origin && !w.Patterns[w.Names[fn.Origin].Offset].Requires) ++rank;
             for (Id j = 0; j < fn.Count && j < count; ++j)
@@ -1779,7 +1807,7 @@ export namespace luna::native
             if (w.Shapes[type].Kind != ArrayType)
                 args[i] = ConstantCast(w, args[i], types[i], type);
         }
-        return ConstInvoke(w, id, args, count, receiver);
+        return ConstInvoke(w, id, args, count, receiver, object);
     }
 
     auto ConstPackCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
@@ -3146,14 +3174,15 @@ export namespace luna::native
         return range;
     }
 
-    auto ConstField(Workspace& w, Id type, Word value, Id* resultType) noexcept -> Word
+    auto ConstField(Workspace& w, Id type, Word value, Id* resultType, Id object = 0) noexcept -> Word
     {
-        while (w.Shapes[type].Kind == RecordType && Kind(w) == '(')
+        while (w.Shapes[type].Kind == RecordType && !MetaSpan(w, type) && (Kind(w) == '(' || Kind(w) == '['))
         {
-            Id method = Find(w, w.Shapes[type].Scope, OperatorBase + '(');
-            if (!method) return Fail(w, "object has no call operator");
-            value = ConstCall(w, method, value);
-            type = w.Names[method].TypeId;
+            Id method = Find(w, w.Shapes[type].Scope, OperatorBase + Kind(w));
+            if (!method || !CheckAccess(w, method)) return Fail(w, "missing constant call or subscript operator");
+            value = ConstCall(w, method, value, object);
+            type = Plain(w, w.Names[method].TypeId);
+            object = 0;
         }
         if (MetaSpan(w, type)) return MetaSubscript(w, type, value, resultType);
         if ((w.Shapes[type].Kind == ArrayType || w.Shapes[type].Kind == PointerType) &&
@@ -3180,7 +3209,8 @@ export namespace luna::native
             const auto& field = w.Names[member];
             if (field.Kind == Routine && Kind(w) == '(')
             {
-                value = ConstCall(w, member, value);
+                value = ConstCall(w, member, value, object);
+                object = 0;
                 type = w.Names[member].TypeId;
                 continue;
             }
@@ -4267,7 +4297,7 @@ export namespace luna::native
             Word value = w.Names[id].Value;
             Id op = Kind(w);
             if (Take(w, PlusPlus) || Take(w, MinusMinus)) value = ConstStep(w, id, op, true);
-            return ConstField(w, w.Names[id].TypeId, value, resultType);
+            return ConstField(w, w.Names[id].TypeId, value, resultType, id);
         }
         if (w.Names[id].Kind == PackArgument)
         {
