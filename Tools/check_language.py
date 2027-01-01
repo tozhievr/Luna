@@ -362,6 +362,18 @@ def check(folder, driver):
     struct C {A& a;C(A& v):a{v}{}};
     int main(){A x{10};B b(x);C c(x);b.a.n=21;c.a.n+=21;return x.n;}""")
 
+    program("""constexpr int first(int n,...){return n;}
+    static_assert(first(42,3,7,4.5)==42);
+    int calls=0;
+    int tick(){return ++calls;}
+    int main(){
+        int n=first(40,1.25f,tick(),true,2,3,4,5,6,7,tick());
+        return n+calls;
+    }""")
+    program("""int choose(int n){return n;} int choose(...){return 0;}
+    int main(){return choose(42)+choose('a',2);}""")
+    rejects('int f(int n){return n;} int main(){return f(42,1);}')
+
     print('Native language checks passed')
 
 

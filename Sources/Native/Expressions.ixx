@@ -241,6 +241,19 @@ export namespace luna::native
             }
             AppendNode(w, first, last, arg);
         }
+        // Default argument promotions apply to the unnamed suffix only.
+        while (args && (fn.Flags & Variadic) && !w.Status)
+        {
+            Id arg = args;
+            args = w.Tree[arg].Next;
+            w.Tree[arg].Next = 0;
+            Id type = Decay(w, w.Tree[arg].TypeId);
+            if (type == Float) type = Double;
+            else if (type >= Boolean && type < Int) type = Int;
+            if (!type || type == VoidType || w.Shapes[type].Kind == RecordType)
+                return Fail(w, "expected scalar variadic argument");
+            AppendNode(w, first, last, Convert(w, type, arg));
+        }
         if (args) return Fail(w, "extra callback arguments");
         Id type = target ? w.Shapes[signature].Base : entry.TypeId;
         Id result = Make(w, CallNode, type, index, first);

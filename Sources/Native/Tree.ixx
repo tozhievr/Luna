@@ -317,9 +317,10 @@ export namespace luna::native
                 || (id != symbol && !Visible(w, id))) continue;
             const auto& fn = w.Routines[item.Offset];
             if (fn.Flags & Deleted) continue;
-            if (fn.Count < arity || (arity < fn.Count && !w.Arguments[fn.First + arity].Init))
-                continue;
+            if ((fn.Count < arity && !(fn.Flags & Variadic)) ||
+                (arity < fn.Count && !w.Arguments[fn.First + arity].Init)) continue;
             Id rank = fn.Body ? 0 : 1;
+            if (arity > fn.Count) rank += 1024;
             if (receiver && fn.Owner && !(fn.Flags & Static))
             {
                 Id object = w.Shapes[Decay(w, w.Tree[receiver].TypeId)].Base;
@@ -378,7 +379,7 @@ export namespace luna::native
                 }
                 value = w.Tree[value].Next;
             }
-            if (value || i != fn.Count || rank >= score) continue;
+            if ((value && !(fn.Flags & Variadic)) || i != fn.Count || rank >= score) continue;
             best = item.Offset;
             score = rank;
         }

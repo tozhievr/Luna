@@ -887,7 +887,7 @@ export namespace luna::native
         if (!fn.Body || !(fn.Flags & Immediate))
             return Fail(w, "constant evaluation requires a constexpr definition");
         if (++w.Recursion > 128) return Limit(w, "constant call depth exceeded");
-        if (count > fn.Count) return Fail(w, "too many constant arguments");
+        if (count > fn.Count && !(fn.Flags & Variadic)) return Fail(w, "too many constant arguments");
         Id resume = w.Position;
         Id file = w.File;
         Id scope = w.ScopeId;
@@ -939,8 +939,9 @@ export namespace luna::native
         Need(w, '(');
         while (Kind(w) && Kind(w) != ')')
         {
-            if (count == fn.Count) return Fail(w, "too many constant arguments");
-            Id param = w.Arguments[fn.First + count].TypeId;
+            if (count == ArgumentLimit || (count >= fn.Count && !(fn.Flags & Variadic)))
+                return Fail(w, "too many constant arguments");
+            Id param = count < fn.Count ? w.Arguments[fn.First + count].TypeId : 0;
             if (w.Shapes[Plain(w, param)].Kind == ArrayType)
             {
                 Id source = Qualified(w);

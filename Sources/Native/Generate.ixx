@@ -348,7 +348,16 @@ export namespace luna::native
         if (node.Third) ++count;
         bool ms = fn.Flags & MsAbi;
         CallLayout layout;
-        Classify(w, fn, count - fn.Count, layout);
+        Id hidden = count - fn.Count;
+        Id suffix = 0;
+        if (fn.Flags & Variadic)
+        {
+            suffix = node.Right;
+            for (Id i = 0; i < fn.Count; ++i) suffix = w.Tree[suffix].Next;
+            for (Id arg = suffix; arg; arg = w.Tree[arg].Next) ++count;
+        }
+        Classify(w, fn, hidden, layout, suffix);
+        if (w.Status) return;
         Id regs = layout.Registers;
         Id padding = (w.Depth + count - regs) & 1;
         Id extra = node.Value ? 1 : 0;
@@ -386,7 +395,7 @@ export namespace luna::native
             Emit(w, 0x9b8b4d, 3);
             Emit(w, (fn.VirtualSlot - 1) * 8, 4);
         }
-        LoadRegisters(w, layout, count, ms);
+        LoadRegisters(w, layout, count, ms, fn.Flags & Variadic);
         bool guarded = !extra && (w.ActiveHandler || w.ExceptionTarget) && ProtectedCall(w, fn);
         if (guarded) ExceptionTarget(w);
         Id site = w.CodeSize;
