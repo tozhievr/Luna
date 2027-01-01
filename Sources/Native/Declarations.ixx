@@ -3279,6 +3279,8 @@ export namespace luna::native
                         Word value = pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w);
                         if (!pattern.Types[i] && !value) return Fail(w, "expected a pack type");
                         keys[pattern.Count + n++] = value;
+                        if (!pattern.Types[i] && Kind(w) == '(')
+                            keys[pattern.Count + n - 1] = SignatureType(w, static_cast<Id>(value));
                     }
                 }
                 if (!n && supplied && pattern.Arguments)
