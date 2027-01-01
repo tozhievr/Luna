@@ -2,7 +2,7 @@
 
 Luna is a modern C++ compiler. The language contract is **C++26** as the current ISO revision and **C++29** as the draft that follows it. Sources are written in that dialect. Modules, concepts, `constexpr` evaluation and the later standard forms belong to the language Luna is built for.
 
-There is no dialect switch for C++98, C++11, C++14, C++17, C++20 or C++23. The Native driver has no `--std` flag: a translation unit is read as contemporary C++. The historical lunac notes in this tree use `--std=26` and `--std=29` for the same two revisions.
+Native supports the module profiles `--std=26` and `--std=29`. C++26 is the default. See the [LBMI guide](modules.md) for an import example. Earlier dialects are unsupported.
 
 ## Philosophy
 

@@ -36,6 +36,7 @@ Version **1.0.0** is the first public release.
 ## Highlights
 
 - Self-hosted Native driver for Linux ELF64, Windows PE32+ and macOS Mach-O
+- [Modules and LBMI](Documentations/en/modules.md) — `luna --emit=bmi`, `--check`, `--emit=obj`
 - Contemporary C++26/29: modules, templates, concepts, classes, `constexpr`
 - File modules, `export import`, and a small platform SDK
 - PAL for the standard library on Windows, Linux, macOS and NextOS

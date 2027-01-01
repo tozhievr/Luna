@@ -1,6 +1,10 @@
 # Luna C++
 
-Luna Labs: [English overview](en/index.md) · [русский обзор](ru/index.md) · [project README](../README.md).
+Luna Labs · [English overview](en/index.md) · [русский обзор](ru/index.md) · [project README](../README.md).
+
+Для текущей версии используй `luna --help` и [руководство по модулям Luna Native](ru/modules.md) · [English](en/modules.md).
+
+## Архив предыдущего драйвера
 
 [Сборка и ограничения компилятора recode](../README.ru.md). Справка CLI и таблицы покрытия исходного компилятора относятся к bootstrap из соседнего дерева lunacpp.
 
@@ -8,7 +12,7 @@ Luna Labs: [English overview](en/index.md) · [русский обзор](ru/ind
 |---|---|
 | Понять философию C++26/29 и покрытие | [Язык, стандарты и покрытие](ru/language.md) · [English](en/language.md) |
 | Выбрать режим языка и проверить пример | [29 программ в режимах 26 и 29](examples.md) |
-| Найти флаг, профиль или формат | [Полная справка установленного lunac](cli.md) |
+| Найти флаг, профиль или формат | [Архивная справка lunac](cli.md) |
 | Выбрать модуль и проверить платформу | [Библиотека recode](stdlib.md) |
 | Запустить лексер C++29 | [Поток токенов, диагностика и проверка совпадений](lexer.md) |
 | Разобрать C++ и выбрать ветвь дерева | [Парсер C++29](parser.md) |
