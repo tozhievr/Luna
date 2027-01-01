@@ -324,9 +324,26 @@ export namespace luna::native
             }
             Id index = 0;
             Id member = value.First;
+            bool base = value.Kind == RecordType && value.Base;
             while (!w.Status && Kind(w) != '}')
             {
-                if (value.Kind == ArrayType && index < value.Count)
+                if (value.Kind == RecordType && Take(w, '.'))
+                {
+                    member = Find(w, value.Scope, Name(w));
+                    if (w.Names[member].Kind != Field)
+                    {
+                        Fail(w, "unknown designator");
+                        return;
+                    }
+                    if (Kind(w) != '{') Need(w, '=');
+                    base = false;
+                }
+                if (base)
+                {
+                    WriteConstant(w, value.Base, data);
+                    base = false;
+                }
+                else if (value.Kind == ArrayType && index < value.Count)
                 {
                     WriteConstant(w, value.Base, data + index * w.Shapes[value.Base].Size);
                     ++index;

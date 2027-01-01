@@ -947,19 +947,39 @@ export namespace luna::native
             if (shape.Base && (next || NeedsInitialization(w, shape.Base)))
             {
                 Emit(w, 0x24048b48, 4);
-                Initialize(w, shape.Base, next, false, true);
+                Id parent = next;
+                if (w.Tree[next].Op == DesignatedNode)
+                {
+                    Id end = archives.Draft ? CheckList(w, shape.Base, next, false) : next;
+                    Id first = end == next ? 0 : next;
+                    if (first)
+                    {
+                        Id last = first;
+                        while (w.Tree[last].Next != end) last = w.Tree[last].Next;
+                        w.Tree[last].Next = 0;
+                    }
+                    parent = Make(w, ListNode, shape.Base, first);
+                    next = end;
+                }
+                else if (next) next = w.Tree[next].Next;
+                Initialize(w, shape.Base, parent, false, true);
                 if (shape.DispatchCount)
                 {
                     Emit(w, 0x243c8b48, 4);
                     StaticAddress(w, DispatchTable(w, type));
                     Store(w, ULong);
                 }
-                if (next) next = w.Tree[next].Next;
             }
             Id receiver = 0;
             for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
             {
-                const auto& field = w.Names[id];
+                Id selected = id;
+                if (w.Tree[next].Op == DesignatedNode && w.Names[id].AnonymousUnion)
+                {
+                    Id alias = Find(w, shape.Scope, w.Tree[next].Right);
+                    if (w.Names[alias].AnonymousUnion == id) selected = alias;
+                }
+                const auto& field = w.Names[selected];
                 Id value = 0;
                 if (w.Tree[next].Op == DesignatedNode)
                 {
@@ -968,6 +988,7 @@ export namespace luna::native
                         value = w.Tree[next].Left;
                         next = w.Tree[next].Next;
                     }
+                    else if (shape.Flags & UnionType) continue;
                 }
                 else if (next) value = TakeElement(w, field.TypeId, next);
                 if (!value && !EmptyInitializer(w, field.Init))

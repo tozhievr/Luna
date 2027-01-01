@@ -101,7 +101,15 @@ export namespace luna::native
                 if (named) Fail(w, "designators require an aggregate");
                 return 0;
             }
-            if (shape.Base && !named) next = CheckElement(w, shape.Base, next);
+            if (shape.Base)
+            {
+                if (named && archives.Draft) next = CheckList(w, shape.Base, next, false);
+                else if (!named)
+                {
+                    next = CheckElement(w, shape.Base, next);
+                    if (archives.Draft) named = w.Tree[next].Op == DesignatedNode;
+                }
+            }
             Id field = shape.First;
             while (next && field && !w.Status)
             {
@@ -110,12 +118,13 @@ export namespace luna::native
                 if (named)
                 {
                     if (arg.Op != DesignatedNode) return Fail(w, "mixed designated and positional initializers");
-                    if (member.Name != arg.Right)
+                    Id target = Find(w, shape.Scope, arg.Right);
+                    if (member.Name != arg.Right && w.Names[target].AnonymousUnion != field)
                     {
                         field = member.Member;
                         continue;
                     }
-                    CheckElement(w, member.TypeId, arg.Left);
+                    CheckElement(w, w.Names[target].TypeId, arg.Left);
                     next = arg.Next;
                 }
                 else next = CheckElement(w, member.TypeId, next);

@@ -17,7 +17,8 @@ export namespace luna::native
         {
             auto& item = w.Names[id];
             if (item.Kind != Global || !item.Name || !w.Files[item.ModuleId].Input ||
-                (item.Flags & Immediate) || w.Regions[item.Scope].Record ||
+                ((item.Flags & Immediate) && (w.Shapes[item.TypeId].Kind != RecordType ||
+                    !item.Init || w.Stream[item.Init].Kind != '{')) || w.Regions[item.Scope].Record ||
                 (item.Scope != 1 && !w.Regions[item.Scope].Owner)) continue;
             Id type = item.TypeId;
             const auto& shape = w.Shapes[type];

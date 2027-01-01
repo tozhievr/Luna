@@ -1264,6 +1264,23 @@ def check(folder, driver):
     accepts('float x{0.1};')
     rejects('float x{1.0e100};')
 
+    derived = 'struct A{int x;}; struct B:A{int y;}; '
+    accepts(derived + 'constexpr B b{.x=3,.y=9}; static_assert(b.x+b.y==12);')
+    program(derived + """constexpr B c{{5},.y=9};
+        static_assert(c.x==5 && c.y==9);
+        int main(){B v{.x=11,.y=17}; return c.x+c.y+v.x+v.y;}""")
+    program(derived + 'constexpr B c{.x=40,.y=2}; int main(){return c.x+c.y;}')
+    rejects(derived + 'B b{.y=1,.x=2};')
+    rejects(derived + 'B b{.x=1,.y=2};', revision=26)
+    rejects('union U{int x;double y;};constexpr U u{1};constexpr auto n=u.y;')
+
+    rejects(derived + 'constexpr B b{.x=1,.x=2};')
+
+    anon = 'struct S{int x;union{int n;char c;};}; '
+    program(anon + """constexpr S a{.x=3,.n=10};static_assert(a.n==10);
+        int main(){ S v{.x=9,.c=20}; return a.x+a.n+v.x+v.c; }""")
+    rejects(anon + 'constexpr S a{.n=1}; constexpr int n=a.c;')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

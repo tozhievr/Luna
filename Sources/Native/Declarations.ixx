@@ -1971,6 +1971,40 @@ export namespace luna::native
         return IsSigned(w, field.TypeId) ? (bits ^ sign) - sign : bits;
     }
 
+    // Find the original clause so unevaluated fields need not fit in one
+    // machine word. A designated base member is named in the outer list.
+    auto ConstantClause(Workspace& w, Id type, Id target) noexcept -> Id
+    {
+        const auto& shape = w.Shapes[type];
+        if (!target || w.Names[target].Kind != Field) return Fail(w, "unknown constant member");
+        Take(w, '{');
+        if (shape.Base && Kind(w) != '.')
+        {
+            if (w.Names[target].Scope != shape.Scope) return ConstantClause(w, shape.Base, target);
+            SkipElement(w, shape.Base);
+            Take(w, ',');
+        }
+        Id member = shape.First;
+        while (Kind(w) && Kind(w) != '}' && (member || Kind(w) == '.'))
+        {
+            bool named = Take(w, '.');
+            if (named)
+            {
+                member = Find(w, shape.Scope, Name(w));
+                if (!member || w.Names[member].Kind != Field) return Fail(w, "unknown designator");
+                if (Kind(w) != '{') Need(w, '=');
+            }
+            if (member == target) return w.Position;
+            if ((shape.Flags & UnionType) || (w.Names[member].AnonymousUnion &&
+                w.Names[member].AnonymousUnion == w.Names[target].AnonymousUnion))
+                return Fail(w, "inactive union member in constant expression");
+            SkipElement(w, w.Names[member].TypeId);
+            member = w.Names[member].Member;
+            if (!Take(w, ',')) break;
+        }
+        return w.Names[target].Init;
+    }
+
     auto ConstMember(Workspace& w, Id symbol, Id* resultType) noexcept -> Word
     {
         const auto& item = w.Names[symbol];
@@ -2007,26 +2041,24 @@ export namespace luna::native
                 }
                 else target = Find(w, shape.Scope, Name(w));
                 if (!CheckAccess(w, target)) return 0;
-                if (shape.Base) ++index;
-                Id id = shape.First;
-                while (id && id != target)
+                if (pos)
                 {
-                    ++index;
-                    id = w.Names[id].Member;
+                    Id resume = w.Position;
+                    w.Position = pos;
+                    pos = ConstantClause(w, type, target);
+                    w.Position = resume;
                 }
-                if (!id) return Fail(w, "unknown constant member");
-                if (w.Names[id].BitWidth) bitField = id;
-                type = w.Names[id].TypeId;
+                if (w.Names[target].BitWidth) bitField = target;
+                type = w.Names[target].TypeId;
+                continue;
             }
             if (!pos) continue;
             Id resume = w.Position;
             w.Position = pos;
             Take(w, '{');
-            Id previous = shape.First;
             while (index && Kind(w) && Kind(w) != '}' && !w.Status)
             {
-                SkipElement(w, previous ? w.Names[previous].TypeId : shape.Base);
-                if (previous) previous = w.Names[previous].Member;
+                SkipElement(w, shape.Base);
                 --index;
                 if (!Take(w, ',')) break;
             }
