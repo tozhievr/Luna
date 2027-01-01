@@ -2,7 +2,7 @@
   "name": "luna-ls",
   "displayName": "Luna Language Server",
   "description": "Luna Labs client for the Luna language server: process-isolated analysis, module-aware hover, definition, completion with auto-import, signature help, references and rename for C++26/29 modules.",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "publisher": "lunalabs",
   "license": "MIT",
   "repository": {
