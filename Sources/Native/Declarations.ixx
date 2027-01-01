@@ -607,7 +607,7 @@ export namespace luna::native
     auto Record(Workspace& w, Id flags, Id alignment, bool alias = false) noexcept -> Id;
     auto ConstTruth(Workspace& w, Word value, Id type) noexcept -> bool;
     auto ConstDecision(Workspace& w) noexcept -> bool;
-    auto ConstStep(Workspace& w, Id id, Id op, bool postfix) noexcept -> Word;
+    auto ConstStep(Workspace& w, Id id, Id op, bool postfix, Id* result = nullptr) noexcept -> Word;
     auto ConstAggregate(Workspace& w, Id type, bool omitted = false, bool defaults = false) noexcept -> Word;
     auto ConstObject(Workspace& w, Id type) noexcept -> Word;
 
@@ -2827,7 +2827,7 @@ export namespace luna::native
 
     // A defaulted postfix operator copies the receiver and calls the real
     // prefix operator. Give its body mutable bindings for the data members.
-    auto ConstStep(Workspace& w, Id id, Id op, bool postfix) noexcept -> Word
+    auto ConstStep(Workspace& w, Id id, Id op, bool postfix, Id* resultType) noexcept -> Word
     {
         auto& object = w.Names[id];
         Id type = object.TypeId;
@@ -2849,6 +2849,13 @@ export namespace luna::native
             if (decl.Scope != shape.Scope || decl.Name != name || decl.Kind != Routine) continue;
             const auto& fn = w.Routines[decl.Offset];
             if (!fn.Count && fn.Body && (fn.Flags & Immediate)) prefix = decl.Offset;
+            if (postfix && fn.Count == 1 && fn.Body && (fn.Flags & Immediate))
+            {
+                Word zero = 0;
+                Word result = ConstInvoke(w, item, &zero, 1, before, id);
+                if (resultType) *resultType = decl.TypeId;
+                return result;
+            }
             if (fn.Count == 1 && (fn.Flags & Defaulted)) suffix = decl.Offset;
         }
         if (!prefix || (postfix && !suffix) || shape.Size > 8)
@@ -3182,6 +3189,18 @@ export namespace luna::native
             if (!method || !CheckAccess(w, method)) return Fail(w, "missing constant call or subscript operator");
             value = ConstCall(w, method, value, object);
             type = Plain(w, w.Names[method].TypeId);
+            object = 0;
+        }
+        if (w.Shapes[type].Kind == RecordType && (Kind(w) == PlusPlus || Kind(w) == MinusMinus))
+        {
+            if (!object)
+            {
+                object = Declare(w, w.ScopeId, 0, Constant, type, 0);
+                w.Names[object].Value = value;
+            }
+            Id op = Kind(w);
+            ++w.Position;
+            value = ConstStep(w, object, op, true, &type);
             object = 0;
         }
         if (MetaSpan(w, type)) return MetaSubscript(w, type, value, resultType);
@@ -4296,8 +4315,13 @@ export namespace luna::native
             if (w.Names[id].Uninitialized) return Fail(w, "read of uninitialized constant");
             Word value = w.Names[id].Value;
             Id op = Kind(w);
-            if (Take(w, PlusPlus) || Take(w, MinusMinus)) value = ConstStep(w, id, op, true);
-            return ConstField(w, w.Names[id].TypeId, value, resultType, id);
+            Id type = w.Names[id].TypeId;
+            if (Take(w, PlusPlus) || Take(w, MinusMinus))
+            {
+                value = ConstStep(w, id, op, true, &type);
+                id = 0;
+            }
+            return ConstField(w, type, value, resultType, id);
         }
         if (w.Names[id].Kind == PackArgument)
         {

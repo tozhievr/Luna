@@ -1634,6 +1634,9 @@ def check(folder, driver):
         constexpr int test(){F f{40};int n=f();return f();}
         static_assert(test()==42 && F{40}()==42);int main(){return test();}""")
 
+    program("""struct X{int i;constexpr int operator++(int){return i++;}};
+        constexpr int f(){X x{20};int n=x++;return n+x.i+1;}
+        static_assert(X{42}++==42 && f()==42);int main(){return f();}""")
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
