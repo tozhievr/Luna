@@ -33,6 +33,19 @@ def check(folder, driver):
     }""", revision=26)
     rejects('int main(){int a[[indeterminate]; return 42;}')
 
+    program("""template<class T> concept Add = requires(T v){v+v;};
+    template<class T> concept Mod = requires(T v){v%2;};
+    struct No {};
+    struct Yes { int operator+(const Yes& rhs) const {return 42;} };
+    static_assert(Add<int> && Add<double> && Add<Yes>);
+    static_assert(!Add<int*> && !Add<No> && Mod<int> && !Mod<float>);
+    template<Add T> T twice(T x){return x+x;}
+    int main(){return twice(21);}""")
+    rejects("""template<class T> concept Add = requires(T v){v+v;};
+    struct X {};
+    template<Add T> int test(T x){return 42;}
+    int main(){X x;return test(x);}""")
+
     print('Native language checks passed')
 
 

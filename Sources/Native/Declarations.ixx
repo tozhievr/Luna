@@ -3803,7 +3803,66 @@ export namespace luna::native
     auto RequiredSource(Workspace& w) noexcept -> Id
     {
         if (Eat(w, "declval")) return DeclvalType(w);
+        if (Kind(w) == Literal || Kind(w) == Character)
+        {
+            Id type = 0;
+            Number(w, type);
+            return type;
+        }
+        if (Eat(w, "true") || Eat(w, "false")) return Boolean;
         return w.Names[Qualified(w)].TypeId;
+    }
+
+    auto RequiredBinary(Workspace& w, Id op, Id left, Id right) noexcept -> Id
+    {
+        Id a = Underlying(w, Decay(w, left));
+        Id b = Underlying(w, Decay(w, right));
+        if (!a || !b || a == VoidType || b == VoidType) return 0;
+        Id level = Precedence(op);
+        bool compare = level == 8 || level == 9;
+        if (w.Shapes[a].Kind == RecordType || w.Shapes[b].Kind == RecordType)
+        {
+            Id owner = w.Shapes[a].Kind == RecordType ? a : b;
+            Complete(w, owner);
+            Id scope = w.Shapes[owner].Scope;
+            Id name = OperatorBase + op;
+            for (Id count = 1; count <= 2; ++count)
+            {
+                if (count == 1 && owner != a) continue;
+                Id region = count == 1 ? scope : w.Regions[scope].Parent;
+                for (Id id = Find(w, region, name); id; id = w.Names[id].Next)
+                {
+                    const auto& item = w.Names[id];
+                    if (item.Name != name || item.Scope != region || item.Kind != Routine) continue;
+                    const auto& fn = w.Routines[item.Offset];
+                    if (fn.Count != count || (fn.Flags & Deleted)) continue;
+                    if (count == 2 && Unqualified(w, Decay(w, w.Arguments[fn.First].TypeId)) != a) continue;
+                    if (Unqualified(w, Decay(w, w.Arguments[fn.First + count - 1].TypeId)) == b)
+                        return item.TypeId;
+                }
+            }
+            return 0;
+        }
+        bool pa = w.Shapes[a].Kind == PointerType;
+        bool pb = w.Shapes[b].Kind == PointerType;
+        if (pa && pb)
+        {
+            if (a != b) return 0;
+            if (compare) return Boolean;
+            return op == '-' && w.Shapes[a].Base != VoidType ? Long : 0;
+        }
+        if (pa || pb)
+        {
+            Id pointer = pa ? a : b;
+            Id offset = pa ? b : a;
+            if (offset > ULong || w.Shapes[pointer].Base == VoidType) return 0;
+            return op == '+' || (op == '-' && pa) ? pointer : 0;
+        }
+        if ((a > Double && a != LongDouble) || (b > Double && b != LongDouble)) return 0;
+        if (compare) return Boolean;
+        if ((op == '%' || level == 10 || (level >= 5 && level <= 7))
+            && (Floating(a) || Floating(b))) return 0;
+        return Common(w, a, level == 10 ? Int : b);
     }
 
     auto RequiredCast(Workspace& w) noexcept -> Id
@@ -3903,17 +3962,11 @@ export namespace luna::native
                     type = 0;
                 else if (prefix) type = ReferenceTo(w, type);
             }
-            else if (Precedence(Kind(w)) == 8 || Precedence(Kind(w)) == 9)
+            else if (Precedence(Kind(w)) >= 5)
             {
                 Id op = Kind(w);
                 ++w.Position;
-                Id right = Plain(w, RequiredSource(w));
-                if (w.Shapes[type].Kind == RecordType)
-                {
-                    Id symbol = Find(w, w.Shapes[type].Scope, OperatorBase + op);
-                    type = w.Names[symbol].TypeId;
-                }
-                else type = (type == right && type != VoidType) ? Boolean : 0;
+                type = RequiredBinary(w, op, type, RequiredSource(w));
             }
             else if (w.Names[operand].Kind == Alias && Kind(w) == '{')
             {
@@ -3973,11 +4026,6 @@ export namespace luna::native
                 type = RequiredCall(w, w.Shapes[type].Base);
             }
             else if (Take(w, '.')) type = RequiredCall(w, type);
-            else if (Take(w, '%'))
-            {
-                Id second = w.Names[Qualified(w)].TypeId;
-                if (type < Char || type > ULong || type != second) type = 0;
-            }
             else Fail(w, "unsupported requirement expression");
             if (negate && type)
             {
