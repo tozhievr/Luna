@@ -2514,8 +2514,32 @@ export namespace luna::native
         return w.Names[target].Init;
     }
 
+    // A trivial copy has the same initializer clauses as its source.
+    // Follow only earlier definitions and preserve their lookup context.
     auto ConstMember(Workspace& w, Id symbol, Id* resultType) noexcept -> Word
     {
+        if (w.Shapes[w.Names[symbol].TypeId].Kind == RecordType)
+        {
+            Id saved = w.Position;
+            Id file = w.File;
+            Id scope = w.ScopeId;
+            while (symbol && !w.Status)
+            {
+                const auto& object = w.Names[symbol];
+                if (!object.Init || w.Stream[object.Init].Kind != Identifier) break;
+                w.Position = object.Init;
+                w.File = object.ModuleId;
+                w.ScopeId = object.Scope;
+                Id source = Qualified(w);
+                if (!source || source >= symbol || (Kind(w) != ';' && Kind(w) != ',')) break;
+                const auto& other = w.Names[source];
+                if (other.Kind != Global || !(other.Flags & Immediate) || other.TypeId != object.TypeId) break;
+                symbol = source;
+            }
+            w.Position = saved;
+            w.File = file;
+            w.ScopeId = scope;
+        }
         const auto& item = w.Names[symbol];
         Id pos = item.Init;
         Id type = item.TypeId;

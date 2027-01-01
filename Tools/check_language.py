@@ -1622,6 +1622,8 @@ def check(folder, driver):
     program("""int n;struct Guard{~Guard(){++n;}};int main(){int a[]={40,1,4};
         for(Guard guard{};int v:a){if(v==4)break;n+=v;}return n;}""")
 
+    program("""struct X{int n;};constexpr X a{42},b=a,c=b;
+        static_assert(c.n==42);int main(){return b.n;}""")
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
