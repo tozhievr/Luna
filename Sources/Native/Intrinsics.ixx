@@ -32,6 +32,12 @@ export namespace luna::native
     constexpr Id OrFetch = 1113;
     constexpr Id TestSet = 1114;
     constexpr Id ClearFlag = 1115;
+    constexpr Id FetchXor = 1116;
+    constexpr Id XorFetch = 1117;
+    constexpr Id ComparePointer = 1118;
+    constexpr Id LoadPointer = 1119;
+    constexpr Id StorePointer = 1120;
+    constexpr Id ExchangePointer = 1121;
 
     auto Builtin(Workspace& w) noexcept -> Id
     {
@@ -45,7 +51,13 @@ export namespace luna::native
         if (Eat(w, "__builtin_bswap32")) return SwapBytes;
         if (Eat(w, "__builtin_bswap64")) return SwapWide;
         if (Eat(w, "__builtin_ctzll") || Eat(w, "__builtin_ctz")) return CountZeros;
-        if (Eat(w, "__atomic_thread_fence")) return Fence;
+        if (Eat(w, "__atomic_thread_fence") || Eat(w, "__atomic_signal_fence")) return Fence;
+        if (Eat(w, "__atomic_compare_exchange")) return ComparePointer;
+        if (Eat(w, "__atomic_exchange")) return ExchangePointer;
+        if (Eat(w, "__atomic_store")) return StorePointer;
+        if (Eat(w, "__atomic_load")) return LoadPointer;
+        if (Eat(w, "__atomic_fetch_xor")) return FetchXor;
+        if (Eat(w, "__atomic_xor_fetch")) return XorFetch;
         if (Eat(w, "__atomic_load_n")) return AtomicLoad;
         if (Eat(w, "__atomic_store_n")) return AtomicStore;
         if (Eat(w, "__atomic_exchange_n")) return Exchange;
@@ -74,7 +86,8 @@ export namespace luna::native
             last = i;
             ++count;
         }
-        Id required = op == CompareExchange ? 6 : op <= Fence ? 1 :
+        Id required = op == CompareExchange || op == ComparePointer ? 6 :
+            op == ExchangePointer ? 4 : op <= Fence ? 1 :
             op == AtomicLoad || op == TestSet || op == ClearFlag ? 2 : 3;
         if (count != required) return Fail(w, "incorrect number of builtin arguments");
         if (op == Reverse || op == SwapBytes) return Make(w, op, UInt, first);
@@ -89,6 +102,36 @@ export namespace luna::native
         if (w.Shapes[pointer].Kind != PointerType || w.Shapes[type].Kind == RecordType
             || (size != 1 && size != 2 && size != 4 && size != 8))
             return Fail(w, "expected a pointer to an atomic scalar");
+        // The generic forms pass the desired value by address. Lower
+        // scalar operations to the same intrinsic as the _n overloads.
+        Id output = 0;
+        if (op == ComparePointer)
+        {
+            third = Dereference(w, third);
+            if (Unqualified(w, w.Tree[third].TypeId) != Unqualified(w, type))
+                return Fail(w, "desired value has the wrong atomic type");
+            op = CompareExchange;
+        }
+        else if (op == LoadPointer)
+        {
+            output = Dereference(w, second);
+            op = AtomicLoad;
+        }
+        else if (op == ExchangePointer || op == StorePointer)
+        {
+            if (op == ExchangePointer) output = Dereference(w, third);
+            second = Dereference(w, second);
+            if (Unqualified(w, w.Tree[second].TypeId) != Unqualified(w, type))
+                return Fail(w, "desired value has the wrong atomic type");
+            op = output ? Exchange : AtomicStore;
+        }
+        if (op == CompareExchange)
+        {
+            Id expected = Decay(w, w.Tree[second].TypeId);
+            if (w.Shapes[expected].Kind != PointerType ||
+                Unqualified(w, w.Shapes[expected].Base) != Unqualified(w, type))
+                return Fail(w, "expected value has the wrong atomic type");
+        }
         if (op == TestSet || op == ClearFlag)
         {
             if (size != 1) return Fail(w, "atomic flag must occupy one byte");
@@ -100,6 +143,12 @@ export namespace luna::native
         if (op == CompareExchange) w.Tree[node].Third = second;
         w.Tree[node].Value = order;
         w.Tree[node].Slot = type;
+        if (output)
+        {
+            if (Unqualified(w, w.Tree[output].TypeId) != Unqualified(w, type))
+                return Fail(w, "result has the wrong atomic type");
+            return Binary(w, '=', output, node);
+        }
         return node;
     }
 }

@@ -1207,7 +1207,7 @@ export namespace luna::native
             Generate(w, node.Left);
             Fetch(w, node.TypeId);
         }
-        else if (op >= AtomicStore && op <= OrFetch)
+        else if ((op >= AtomicStore && op <= OrFetch) || op == FetchXor || op == XorFetch)
         {
             Generate(w, node.Left);
             Push(w);

@@ -663,6 +663,34 @@ def check(folder, driver):
         return drops==1 ? 42 : 4;
     }""")
 
+    program("""int main(){
+        int v=1,a=2,out=0;
+        __atomic_store(&v,&a,5);
+        __atomic_load(&v,&out,5);
+        if (out!=2 || v!=2) return 1;
+        a=4;
+        __atomic_exchange(&v,&a,&out,5);
+        if(v!=4 || out!=2) return 2;
+        a=40;
+        if (__atomic_compare_exchange(&v,&out,&a,false,5,0) || out!=4) return 3;
+        if (!__atomic_compare_exchange(&v,&out,&a,false,5,0)) return 4;
+        if (__atomic_fetch_xor(&v,3,5)!=40) return 5;
+        return __atomic_xor_fetch(&v,1,5);
+    }""")
+    rejects('int main(){int v=0; char out; __atomic_load(&v,&out,5);return 0;}')
+    program("""import std;
+    int main(){
+        auto p=std::make_shared<int>(42);
+        std::weak_ptr<int> w(p);
+        if(w.expired()) return 1;
+        {auto q=w.lock();if(*q!=42)return 2;}
+        p.reset();
+        return w.expired()?42:0;
+    }""")
+
+    program("""import std.concurrency;
+    int main(){std::atomic<int> n(40); n.fetch_add(2);return n.load();}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

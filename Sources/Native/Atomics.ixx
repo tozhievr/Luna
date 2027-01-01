@@ -74,11 +74,12 @@ export namespace luna::native
             Id retry = LabelId(w);
             Here(w, retry);
             Emit(w, 0xc18948, 3);
-            Emit(w, op == FetchAnd || op == AndFetch ? 0xd12148 : 0xd10948, 3);
+            if (op == FetchXor || op == XorFetch) Emit(w, 0xd13148, 3);
+            else Emit(w, op == FetchAnd || op == AndFetch ? 0xd12148 : 0xd10948, 3);
             LockedCompare(w, bytes);
             Emit(w, 0x850f, 2);
             Relative(w, retry);
-            if (op == AndFetch || op == OrFetch) Emit(w, 0xc88948, 3);
+            if (op == AndFetch || op == OrFetch || op == XorFetch) Emit(w, 0xc88948, 3);
         }
         Normalize(w, type);
     }
