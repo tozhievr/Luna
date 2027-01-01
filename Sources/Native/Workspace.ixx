@@ -361,6 +361,7 @@ export namespace luna::native
         Id Tokens;
         Id Modules;
         Id Sorted;
+        Id AllocationModule;
         Id Types;
         Id Scopes;
         Id Symbols;

@@ -831,6 +831,22 @@ def check(folder, driver):
     rejects("int main(){goto exit; {constexpr int x=1; exit: return x;}}")
     rejects("int main(){goto label; try{label: ;}catch(...){}}")
 
+    program("""
+        int live = 0;
+        struct item { item(){ ++live; } ~item(){ --live; } };
+        int main() {
+            int n = 2;
+            auto p = new item[n++];
+            if (live != 2 || n != 3) return 1;
+            delete[] p;
+            auto q = new int(42);
+            int result = *q;
+            delete q;
+            return live ? 2 : result;
+        }
+    """, status=42)
+    rejects("int main(){ auto p=new int; delete p; std::bad_alloc x; }")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

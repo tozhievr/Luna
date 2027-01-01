@@ -620,6 +620,16 @@ export namespace luna::native
         return Make(w, AwaitNode, w.Tree[a.Resume].TypeId, index);
     }
 
+    // Use a visible replacement first. For an implicit operator only the
+    // lookup and overload resolution run in the library module's scope.
+    auto AllocationOperator(Workspace& w, Id action) noexcept -> Id
+    {
+        Id symbol = Find(w, 1, OperatorBase + action);
+        if (symbol || !w.AllocationModule) return symbol;
+        w.File = w.AllocationModule;
+        return Find(w, 1, OperatorBase + action);
+    }
+
     auto Allocate(Workspace& w) noexcept -> Id
     {
         Id placement = Take(w, '(') ? Arguments(w, ')') : 0;
@@ -648,7 +658,8 @@ export namespace luna::native
         if (placement && !w.Tree[placement].Next &&
             w.Shapes[Decay(w, w.Tree[placement].TypeId)].Kind == PointerType && !count)
             return Make(w, PlacementNode, pointer, placement, init);
-        Id allocator = Find(w, 1, OperatorBase + (count ? 2102 : 2100));
+        Id origin = w.File;
+        Id allocator = AllocationOperator(w, count ? 2102 : 2100);
         if (!allocator) return Fail(w, "allocation operator is not visible");
         Id bytes = Value(w, ULong, shape.Size);
         Id local = 0;
@@ -678,6 +689,7 @@ export namespace luna::native
         }
         w.Tree[bytes].Next = placement;
         Id allocate = Call(w, allocator, 0, bytes);
+        w.File = origin;
         Id node = Make(w, AllocationNode, pointer, allocate, init);
         w.Tree[node].Third = count;
         w.Tree[node].Slot = w.Names[local].Offset;
@@ -879,8 +891,10 @@ export namespace luna::native
             Id pointer = Unary(w);
             Id type = Decay(w, w.Tree[pointer].TypeId);
             if (w.Shapes[type].Kind != PointerType) return Fail(w, "delete requires a pointer");
-            Id symbol = Find(w, 1, OperatorBase + (array ? 2103 : 2101));
+            Id origin = w.File;
+            Id symbol = AllocationOperator(w, array ? 2103 : 2101);
             Id target = Select(w, symbol, pointer);
+            w.File = origin;
             Id node = Make(w, DeallocationNode, VoidType, pointer, target);
             w.Tree[node].Third = array;
             return node;

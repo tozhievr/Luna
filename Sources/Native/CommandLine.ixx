@@ -216,6 +216,43 @@ export namespace luna::native
         return 1;
     }
 
+    // Ordinary new and delete need the SDK's global operators even without
+    // an import. Resolve them privately, leaving the user's imports intact.
+    auto UsesHeap(Workspace& w) noexcept -> bool
+    {
+        for (Id id = 1; id <= w.Modules; ++id)
+        {
+            w.File = id;
+            const auto& file = w.Files[id];
+            for (Id i = file.Body; i < file.Last; ++i)
+            {
+                if (w.Stream[i].Kind != Identifier) continue;
+                bool release = Is(w, i, "delete");
+                if (!release && !Is(w, i, "new")) continue;
+                if (i > file.Body && (Is(w, i - 1, "operator") ||
+                    (release && w.Stream[i - 1].Kind == '='))) continue;
+                if (!release && w.Stream[i + 1].Kind == '(') continue;
+                Id action = release ? (w.Stream[i + 1].Kind == '[' ? 2103 : 2101) : 2100;
+                if (!Find(w, 1, OperatorBase + action)) return true;
+            }
+        }
+        return false;
+    }
+
+    auto AllocationSupport(Workspace& w, const Invocation& job) noexcept -> bool
+    {
+        if (job.NoLibrary || !job.Library || archives.Emit || !UsesHeap(w)) return true;
+        const char* suffix = "std/exception.ixx";
+        Id length = Length(suffix);
+        if (w.RootLength + length > 220) return Limit(w, "allocation module path too long");
+        char name[224];
+        for (Id i = 0; i < w.RootLength; ++i) name[i] = w.Root[i];
+        for (Id i = 0; i < length; ++i) name[w.RootLength + i] = suffix[i];
+        Id first = w.Sorted;
+        w.AllocationModule = ModuleId(w, name, w.RootLength + length);
+        return w.AllocationModule && Visit(w, w.AllocationModule, true) && Index(w, first);
+    }
+
     auto PrepareCommand(Workspace& w, Invocation& job, Id host, int argc, char** argv) noexcept -> int
     {
         int result = ParseCommand(w, job, host, argc, argv);
@@ -256,7 +293,7 @@ export namespace luna::native
             w.Files[source].Input = true;
             Visit(w, source, false, primary);
         }
-        if (w.Status || !Index(w))
+        if (w.Status || !Index(w) || !AllocationSupport(w, job))
         {
             Report(w);
             return 1;

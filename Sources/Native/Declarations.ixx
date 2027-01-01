@@ -5926,10 +5926,10 @@ export namespace luna::native
         return satisfied;
     }
 
-    auto Index(Workspace& w) noexcept -> bool
+    auto Index(Workspace& w, Id first = 0) noexcept -> bool
     {
-        InitializeTypes(w);
-        for (Id i = 0; i < w.Sorted && !w.Status; ++i)
+        if (!first) InitializeTypes(w);
+        for (Id i = first; i < w.Sorted && !w.Status; ++i)
         {
             w.File = w.Order[i];
             w.Position = w.Files[w.File].Body;
