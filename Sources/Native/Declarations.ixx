@@ -586,7 +586,8 @@ export namespace luna::native
     auto ConstTruth(Workspace& w, Word value, Id type) noexcept -> bool;
     auto ConstDecision(Workspace& w) noexcept -> bool;
     auto ConstStep(Workspace& w, Id id, Id op, bool postfix) noexcept -> Word;
-    auto ConstAggregate(Workspace& w, Id type) noexcept -> Word;
+    auto ConstAggregate(Workspace& w, Id type, bool omitted = false, bool defaults = false) noexcept -> Word;
+    auto ConstObject(Workspace& w, Id type) noexcept -> Word;
 
     auto InferBound(Workspace& w, Id type) noexcept -> void;
 
@@ -707,7 +708,13 @@ export namespace luna::native
         {
             if (type == Auto || immediate) return Fail(w, "missing constant initializer");
             Id local = Declare(w, w.ScopeId, key, Constant, type, 0);
-            w.Names[local].Uninitialized = true;
+            if (w.Shapes[type].Kind == RecordType)
+            {
+                Complete(w, type);
+                w.Names[local].Value = w.Shapes[type].Constructor ? ConstObject(w, type)
+                    : ConstAggregate(w, type, true, true);
+            }
+            else w.Names[local].Uninitialized = true;
             return local;
         }
         if (Kind(w) != '{' && Kind(w) != '(') Need(w, '=');
@@ -2604,7 +2611,7 @@ export namespace luna::native
         return (object & ~(mask << shift)) | ((value & mask) << shift);
     }
 
-    auto ConstElement(Workspace& w, Id type, Id field) noexcept -> Word
+    auto ConstElement(Workspace& w, Id type, Id field, bool empty = false) noexcept -> Word
     {
         Id kind = w.Shapes[type].Kind;
         if (kind == RecordType || kind == ArrayType)
@@ -2612,7 +2619,7 @@ export namespace luna::native
         Id end = w.Position;
         Id outer = w.ScopeId;
         Id module = w.File;
-        bool omitted = Kind(w) == '}';
+        bool omitted = empty || Kind(w) == '}';
         if (omitted)
         {
             if (!field || !w.Names[field].Init) return 0;
@@ -2634,7 +2641,7 @@ export namespace luna::native
         return ConstantCast(w, value, source, type);
     }
 
-    auto ConstAggregate(Workspace& w, Id type) noexcept -> Word
+    auto ConstAggregate(Workspace& w, Id type, bool omitted, bool defaults) noexcept -> Word
     {
         const auto& shape = w.Shapes[type];
         Complete(w, type);
@@ -2642,7 +2649,7 @@ export namespace luna::native
             !shape.DispatchCount && !(shape.Flags & UnionType);
         if (!record && shape.Kind != ArrayType)
             return Fail(w, "expected an aggregate in constant evaluation");
-        Need(w, '{');
+        if (!omitted) Need(w, '{');
         if (StoredRecord(w, type))
         {
             Id object = Declare(w, w.ScopeId, 0, Constant, type, 0);
@@ -2657,30 +2664,48 @@ export namespace luna::native
                 auto& item = w.Names[part];
                 item.Previous = field;
                 const auto& element = w.Shapes[member];
-                if (element.Kind == ArrayType)
+                if (element.Kind == ArrayType || element.Kind == RecordType)
                 {
-                    item.Value = ObjectPointer(part);
-                    if (Kind(w) == '}') ConstantStorage(w, part, element.Count, element.Base, true);
+                    bool empty = omitted || Kind(w) == '}';
+                    Id init = empty ? w.Names[field].Init : 0;
+                    Id resume = w.Position;
+                    Id file = w.File;
+                    Id outer = w.ScopeId;
+                    if (init)
+                    {
+                        w.Position = init;
+                        w.File = w.Names[field].ModuleId;
+                        w.ScopeId = w.Names[field].Scope;
+                    }
+                    if (element.Kind == RecordType)
+                        item.Value = ConstAggregate(w, member, empty && !init, defaults && !init);
                     else
                     {
-                        InitializeStorage(w, part, element.Count, element.Base);
-                        if (Kind(w) != '}') Need(w, ',');
+                        item.Value = ObjectPointer(part);
+                        if (empty && !init) ConstantStorage(w, part, element.Count, element.Base, !defaults);
+                        else InitializeStorage(w, part, element.Count, element.Base);
                     }
+                    if (init)
+                    {
+                        w.Position = resume;
+                        w.File = file;
+                        w.ScopeId = outer;
+                    }
+                    else if (!empty && Kind(w) != '}') Need(w, ',');
                 }
-                else if (element.Kind == RecordType)
+                else
                 {
-                    item.Value = ConstAggregate(w, member);
-                    if (Kind(w) != '}') Need(w, ',');
+                    item.Uninitialized = defaults && !w.Names[field].Init;
+                    item.Value = ConstElement(w, member, field, omitted);
                 }
-                else item.Value = ConstElement(w, member, field);
             }
-            Need(w, '}');
+            if (!omitted) Need(w, '}');
             return ObjectPointer(object);
         }
         Word object = 0;
         for (Id field = w.Shapes[type].First; field && !w.Status; field = w.Names[field].Member)
-            object = PutConstantField(w, field, object, ConstElement(w, w.Names[field].TypeId, field));
-        Need(w, '}');
+            object = PutConstantField(w, field, object, ConstElement(w, w.Names[field].TypeId, field, omitted));
+        if (!omitted) Need(w, '}');
         return object;
     }
 
@@ -3071,9 +3096,12 @@ export namespace luna::native
                 type = w.Names[member].TypeId;
                 continue;
             }
+            if (field.Kind == Constant)
+                return ConstField(w, field.TypeId, field.Value, resultType);
             if (StoredRecord(w, type) && field.Kind == Field)
             {
                 Id child = StoredField(w, value, member);
+                if (w.Names[child].Uninitialized) return Fail(w, "read of uninitialized constant member");
                 return ConstField(w, field.TypeId, w.Names[child].Value, resultType);
             }
             if (field.Kind != Field || field.Offset >= 8)

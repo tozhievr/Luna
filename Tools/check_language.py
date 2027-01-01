@@ -1535,6 +1535,17 @@ def check(folder, driver):
         static_assert(f()==12);""")
     rejects("constexpr int f(){int n=0;return [n]{return ++n;}();}static_assert(f()==1);")
 
+    program("""struct Result{static constexpr int size=4; char data[4];};
+        consteval Result fill(const char(&text)[5]){
+            Result out; auto read=[](char x){return x-'0';};
+            for(int i=0;i<out.size;++i) out.data[i]=read(text[i]);
+            return out;
+        }
+        int main(){auto r=fill("1432"); return 10*r.data[1]+r.data[3];}""")
+    accepts("""struct A{int x=39;};struct B{A a; int b[2]{1,2};};
+        constexpr int f(){B obj;return obj.a.x+obj.b[0]+obj.b[1];} static_assert(f()==42);""")
+    rejects("struct A{int a[2];};constexpr int bad(){A x;return x.a[1];}static_assert(bad()==0);")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
