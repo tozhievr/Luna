@@ -10,6 +10,7 @@ export namespace luna::pal
 {
     extern "C" long luna_open(const char* path, long flags, long mode);
     extern "C" long luna_close(long fd);
+    extern "C" long luna_fsync(long fd);
     extern "C" long luna_fstat(long fd, void* metadata);
     extern "C" long luna_pread(long fd, void* data, u64 size, u64 offset);
     extern "C" long luna_pwrite(long fd, const void* data, u64 size, u64 offset);
@@ -111,6 +112,15 @@ export namespace luna::pal
         if (result < 0) return pal_status::io_error;
         used = static_cast<u64>(result);
         return pal_status::ok;
+    }
+
+    auto flush_file(file_handle file) noexcept -> pal_status
+    {
+        if (!file.valid()) return pal_status::bad_handle;
+        long fd = reinterpret_cast<long>(file.handle) - 1;
+        long result = -4;
+        while (result == -4) result = luna_fsync(fd);
+        return result == 0 ? pal_status::ok : pal_status::io_error;
     }
 
     auto close_file(file_handle& file) noexcept -> pal_status

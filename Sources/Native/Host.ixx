@@ -32,6 +32,7 @@ export namespace luna::native
             if (fn.Count == 3 && Is(w, name, "luna_read")) number = 3;
             else if (fn.Count == 3 && Is(w, name, "luna_write")) number = 4;
             else if (fn.Count == 3 && Is(w, name, "luna_open")) number = 5;
+            else if (fn.Count == 1 && Is(w, name, "luna_fsync")) number = 95;
             else if (fn.Count == 1 && Is(w, name, "luna_close")) number = 6;
             else if (fn.Count == 2 && Is(w, name, "luna_stat")) number = 338;
             else if (fn.Count == 2 && Is(w, name, "luna_rename")) number = 128;

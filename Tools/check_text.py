@@ -383,7 +383,26 @@ int main()
 }
 """
 
+FLUSHFILE = r"""import std;
+
+int main()
+{
+    auto file = std::fopen("flush.txt", "wb");
+    if (!file) return 1;
+    std::println(file, "value {}", 42);
+    if (std::fflush(file) || std::ferror(file)) return 2;
+    if (std::fclose(file)) return 3;
+    auto read = std::fopen("flush.txt", "rb");
+    if (!read) return 4;
+    char data[9];
+    if (std::fread(data, 1, sizeof(data), read) != sizeof(data)) return 5;
+    if (std::string_view(data, sizeof(data)) != "value 42\n") return 6;
+    return std::fclose(read);
+}
+"""
+
 CASES = (
+    ('FlushFile', FLUSHFILE, b"", b""),
     ('Format', FORMAT, b"", b""),
     ('CharConv', CHARCONV, b"", b""),
     ('Plain', PLAIN, b"19 23 \t\n", b""),

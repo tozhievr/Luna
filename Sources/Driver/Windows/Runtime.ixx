@@ -9,6 +9,7 @@ export namespace luna::host
     unsigned long long pGetStdHandle;
     unsigned long long pReadFile;
     unsigned long long pWriteFile;
+    unsigned long long pFlushFileBuffers;
     unsigned long long pCreateFileA;
     unsigned long long pCloseHandle;
     unsigned long long pDeleteFileA;
@@ -103,6 +104,7 @@ export namespace luna::host
         pGetStdHandle = find_export(k32, "GetStdHandle");
         pReadFile = find_export(k32, "ReadFile");
         pWriteFile = find_export(k32, "WriteFile");
+        pFlushFileBuffers = find_export(k32, "FlushFileBuffers");
         pCreateFileA = find_export(k32, "CreateFileA");
         pCloseHandle = find_export(k32, "CloseHandle");
         pDeleteFileA = find_export(k32, "DeleteFileA");
@@ -199,6 +201,14 @@ export extern "C" long luna_host_exit(long code)
 {
     if (luna::host::pExitProcess) __luna_call(luna::host::pExitProcess, static_cast<unsigned long long>(code));
     return code;
+}
+
+export extern "C" long luna_fsync(long fd)
+{
+    if (!luna::host::ready() || !luna::host::pFlushFileBuffers) return -1;
+    unsigned long long handle = luna::host::handle_of(fd);
+    if (!handle) return -1;
+    return __luna_call(luna::host::pFlushFileBuffers, handle) ? 0 : -1;
 }
 
 export extern "C" long luna_write(long fd, const void* data, unsigned long bytes)

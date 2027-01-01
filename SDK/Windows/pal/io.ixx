@@ -59,6 +59,15 @@ export namespace luna::pal
         return pal_status::ok;
     }
 
+    auto flush_file(file_handle file) noexcept -> pal_status
+    {
+        if (!file.valid()) return pal_status::bad_handle;
+        long fd = reinterpret_cast<long>(file.handle) - 1;
+        long result = -4;
+        while (result == -4) result = luna_fsync(fd);
+        return result == 0 ? pal_status::ok : pal_status::io_error;
+    }
+
     auto close_file(file_handle& file) noexcept -> pal_status
     {
         long result = luna_close(reinterpret_cast<long>(file.handle) - 1);
