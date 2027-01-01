@@ -3551,8 +3551,10 @@ export namespace luna::native
             bool indirect = Take(w, '*');
             bool prefix = Take(w, PlusPlus) || Take(w, MinusMinus);
             bool cast = Eat(w, "static_cast");
-            Id operand = cast ? 0 : Qualified(w);
-            Id type = cast ? RequiredCast(w) : Plain(w, w.Names[operand].TypeId);
+            bool declval = !cast && Eat(w, "declval");
+            Id operand = cast || declval ? 0 : Qualified(w);
+            Id source = declval ? DeclvalType(w) : w.Names[operand].TypeId;
+            Id type = cast ? RequiredCast(w) : Plain(w, source);
             Id target = 0;
             if (cast)
             {
@@ -3562,7 +3564,11 @@ export namespace luna::native
             {
                 target = ReferenceTo(w, type);
                 Id rhs = Eat(w, "static_cast") ? RequiredCast(w) : RequiredSource(w);
-                if (Plain(w, rhs) != type && !Constructible(w, type, &rhs, 1, false, false))
+                bool lvalue = !declval || (w.Shapes[source].Kind == ReferenceType &&
+                    !RValueReference(w, source));
+                if (!type || type == VoidType || (w.Shapes[type].Cv & 1) ||
+                    (!lvalue && w.Shapes[type].Kind != RecordType) ||
+                    (Plain(w, rhs) != type && !Constructible(w, type, &rhs, 1, false, false)))
                     type = 0;
                 else type = target;
             }
