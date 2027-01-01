@@ -39,6 +39,23 @@ def check_image(path):
     assert stack and executable
 
 
+def check_darwin(root, compiler):
+    # Darwin returns positive errno with CF set. Check the entire return
+    # sequence on Linux too, before distributing a cross-built compiler.
+    source = ROOT / 'Tests/Integration/Darwin.cpp'
+    image = root / 'darwin'
+    for level in range(4):
+        execute(root, compiler, '--target=macos', f'-O{level}', source, '-o', image)
+        raw = image.read_bytes()
+        assert raw.startswith(b'\xcf\xfa\xed\xfe')
+        for number in (4, 6):
+            call = b'\xb8' + (0x2000000 + number).to_bytes(4, 'little') + b'\x0f\x05'
+            assert raw.count(call) == 1
+            start = raw.index(call) + len(call)
+            # jnc +3, neg rax, ret
+            assert raw[start:start + 6] == b'\x73\x03\x48\xf7\xd8\xc3', (level, number)
+
+
 def check(root):
     for name in ('Sources/Native', 'Sources/Driver/Linux', 'SDK/Linux', 'Examples/Linux'):
         shutil.copytree(ROOT / name, root / name)
@@ -50,6 +67,7 @@ def check(root):
     compiler = root / 'luna'
     shutil.copy2(ROOT / 'build/luna', compiler)
     check_image(compiler)
+    check_darwin(root, compiler)
     version = (ROOT / 'VERSION').read_text().strip()
     info = execute(root, compiler, '--version')
     assert info.stdout + info.stderr == f'Luna Native {version} / Linux x86-64 / ELF64\n'.encode()

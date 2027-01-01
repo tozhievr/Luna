@@ -101,6 +101,9 @@ jobs:
         run: |
           chmod +x build/luna-darwin
           arch -x86_64 ./build/luna-darwin --version
+          arch -x86_64 ./build/luna-darwin Tests/Integration/Darwin.cpp -o build/syscalls
+          chmod +x build/syscalls
+          test "$(arch -x86_64 ./build/syscalls)" = "Darwin"
           arch -x86_64 ./build/luna-darwin -I Sources Sources/Driver/MacOS/Main.cpp -o build/luna-darwin2
           chmod +x build/luna-darwin2
           arch -x86_64 ./build/luna-darwin2 -I Sources Sources/Driver/MacOS/Main.cpp -o build/luna-darwin3

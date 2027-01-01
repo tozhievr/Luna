@@ -54,8 +54,10 @@ export namespace luna::native
             One(w, 0xb8);
             Emit(w, 0x2000000 + number, 4);
             Emit(w, 0x050f, 2);
-            Emit(w, 0x48, 1);
-            Emit(w, 0xc3d88948f7d872ull, 7); // jnc +2; neg rax; ret
+            // Darwin sets CF on failure. Only errno must change sign.
+            Emit(w, 0x0373, 2); // jnc to ret
+            Emit(w, 0xd8f748, 3); // neg rax
+            One(w, 0xc3);
         }
     }
 
