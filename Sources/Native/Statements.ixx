@@ -236,41 +236,18 @@ export namespace luna::native
 
     auto Statement(Workspace& w) noexcept -> void;
 
-    auto Terminate(Workspace& w) noexcept -> void
+    // One cleanup routine per non-trivial payload. This code follows an
+    // unconditional exceptional transfer, outside normal control flow.
+    auto ExceptionDestructor(Workspace& w, Id type) noexcept -> void
     {
-        for (Id i = 1; i <= w.Functions && !w.Status; ++i)
-        {
-            const auto& fn = w.Routines[i];
-            const auto& item = w.Names[fn.SymbolId];
-            if (fn.Count || fn.Owner || !fn.Body || item.TypeId != VoidType ||
-                !Is(w, item.Name, "terminate") || !Is(w, w.Regions[item.Scope].Owner, "std")) continue;
-            One(w, 0xe8);
-            Relative(w, Schedule(w, i));
-            break;
-        }
-        Emit(w, 0x0b0f, 2);
-    }
-
-    // Freestanding handlers carry the object address in RAX and the type
-    // in EDX. Both survive cleanup calls made on the exceptional edge.
-    auto TransferException(Workspace& w) noexcept -> void
-    {
-        if (!w.ActiveHandler)
-        {
-            Terminate(w);
-            return;
-        }
-        const auto& handler = w.Handlers[w.ActiveHandler];
-        if (w.CleanupCount > handler.Depth)
-        {
-            Push(w);
-            One(w, 0x52);
-            ++w.Depth;
-            Cleanup(w, handler.Depth, false);
-            Pop(w, 2);
-            Pop(w, 0);
-        }
-        Jump(w, handler.Label);
+        auto& shape = w.Shapes[type];
+        if (shape.ExceptionDestructor || !Nontrivial(w, type) || w.Status) return;
+        shape.ExceptionDestructor = LabelId(w);
+        Here(w, shape.ExceptionDestructor);
+        FrameStart(w);
+        Emit(w, 0xf88948, 3); // mov rax,rdi
+        Destroy(w, type);
+        Emit(w, 0xc3c9, 2);
     }
 
     auto LocalThrow(Workspace& w) noexcept -> void
@@ -283,15 +260,17 @@ export namespace luna::native
                 return;
             }
             const auto& caught = w.Handlers[w.CaughtHandler];
-            FrameLoad(w, UInt, caught.TypeSlot);
-            Emit(w, 0xc289, 2);
+            FrameLoad(w, ULong, caught.TypeSlot);
+            Emit(w, 0xc28948, 3);
             FrameLoad(w, ULong, caught.Object);
+            w.Rethrowing = w.CaughtHandler;
             TransferException(w);
+            w.Rethrowing = 0;
             return;
         }
         Id value = Expression(w, 1);
         Need(w, ';');
-        if (!w.ActiveHandler)
+        if (!w.ActiveHandler && !w.ExceptionTarget)
         {
             Generate(w, value);
             FinishExpression(w);
@@ -299,19 +278,31 @@ export namespace luna::native
             return;
         }
         Id type = Unqualified(w, Decay(w, w.Tree[value].TypeId));
-        if (type == VoidType || !type || Nontrivial(w, type))
+        if (type == VoidType || !type || w.Shapes[type].Align > 16)
         {
-            Fail(w, "expected a trivially destructible exception");
+            Fail(w, "invalid or over-aligned exception type");
             return;
         }
         Id object = FrameSpace(w, type);
+        Id ready = LabelId(w);
+        if (!w.ActiveHandler)
+        {
+            FrameLoad(w, ULong, w.ExceptionTarget);
+            Branch(w, ready, true);
+        }
         FrameAddress(w, object);
+        Here(w, ready);
+        Push(w);
         Initialize(w, type, value, true);
-        FinishExpression(w);
-        FrameAddress(w, object);
-        One(w, 0xba);
+        Pop(w, 0);
+        FinishExpression(w, true);
+        Id size = w.Shapes[type].Size;
+        if (w.ExceptionBytes < size) w.ExceptionBytes = size;
+        Emit(w, 0xba48, 2);
         Emit(w, type, 4);
+        Emit(w, size, 4);
         TransferException(w);
+        ExceptionDestructor(w, type);
     }
 
     auto Throw(Workspace& w) noexcept -> void
@@ -353,6 +344,11 @@ export namespace luna::native
     auto Try(Workspace& w) noexcept -> void
     {
         bool runtime = w.Personality != 0;
+        if (!runtime && (w.Active.Handle || w.FrameStates))
+        {
+            Fail(w, "try requires an exception runtime for this frame");
+            return;
+        }
         if (runtime && (!w.BeginCatch || !w.EndCatch || !w.Resume))
         {
             Fail(w, "incomplete exception runtime");
@@ -370,6 +366,7 @@ export namespace luna::native
         auto& handler = w.Handlers[id];
         handler.Label = LabelId(w);
         handler.Depth = w.CleanupCount;
+        handler.Spill = 0;
         if (Kind(w) != '{') Fail(w, "try requires a block");
         Statement(w);
         w.ActiveHandler = parent;
@@ -378,10 +375,10 @@ export namespace luna::native
         if (!runtime)
         {
             handler.Object = FrameSpace(w, ULong);
-            handler.TypeSlot = FrameSpace(w, UInt);
+            handler.TypeSlot = FrameSpace(w, ULong);
             FrameStore(w, ULong, handler.Object);
-            Emit(w, 0xd089, 2);
-            FrameStore(w, UInt, handler.TypeSlot);
+            Emit(w, 0xd08948, 3);
+            FrameStore(w, ULong, handler.TypeSlot);
             FrameLoad(w, ULong, handler.Object);
         }
         handler.Count = 0;
@@ -435,6 +432,7 @@ export namespace luna::native
                 Relative(w, w.BeginCatch);
                 w.Cleanups[w.CleanupCount++] = 0;
             }
+            else w.Cleanups[w.CleanupCount++] = CatchCleanup | id;
             if (local)
             {
                 const auto& item = w.Names[local];
@@ -482,6 +480,7 @@ export namespace luna::native
 
     auto Epilogue(Workspace& w) noexcept -> void
     {
+        if (w.ExceptionTarget) Emit(w, 0xd231, 2);
         if (w.Routines[w.Current].Flags & MsAbi)
         {
             Emit(w, 0xf87d8b48, 4); // mov rdi,[rbp-8]

@@ -203,6 +203,119 @@ export namespace luna::native
         Emit(w, slot * 8, 4);
     }
 
+    auto IsCoroutine(Workspace& w, const Function& fn) noexcept -> bool
+    {
+        for (Id i = fn.Body; i < fn.End; ++i)
+        {
+            if (Is(w, i, "co_return") || Is(w, i, "co_await") || Is(w, i, "co_yield"))
+                return true;
+            if (w.Stream[i].Kind != '[') continue;
+            Id next = w.Stream[i].Link + 1;
+            if (w.Stream[next].Kind == '(') next = w.Stream[next].Link + 1;
+            if (Is(w, next, "mutable")) ++next;
+            if (Is(w, next, "noexcept")) ++next;
+            if (w.Stream[next].Kind == Arrow)
+            {
+                while (next < fn.End && w.Stream[next].Kind != '{'
+                    && w.Stream[next].Kind != ';') ++next;
+            }
+            if (w.Stream[next].Kind == '{') i = w.Stream[next].Link;
+        }
+        return false;
+    }
+
+    auto Terminate(Workspace& w) noexcept -> void
+    {
+        for (Id i = 1; i <= w.Functions && !w.Status; ++i)
+        {
+            const auto& fn = w.Routines[i];
+            const auto& item = w.Names[fn.SymbolId];
+            if (fn.Count || fn.Owner || !fn.Body || item.TypeId != VoidType ||
+                !Is(w, item.Name, "terminate") || !Is(w, w.Regions[item.Scope].Owner, "std")) continue;
+            One(w, 0xe8);
+            Relative(w, Schedule(w, i));
+            break;
+        }
+        Emit(w, 0x0b0f, 2);
+    }
+
+    // Direct Native calls may enter after the public entry's R10 reset.
+    // R10 points to storage in the nearest handler's frame. EDX is zero
+    // on success. An exception returns its address in RAX, type in EDX
+    // and size in the upper half of RDX. No process-wide state is used.
+    auto ProtectedCall(Workspace& w, const Function& fn) noexcept -> bool
+    {
+        return w.NativeHandlers && fn.Body && !fn.VirtualSlot &&
+            !(fn.Flags & (NoThrow | External | MsAbi | Constructor | Destructor)) && !IsCoroutine(w, fn);
+    }
+
+    auto ProtectedEntry(Workspace& w, Function& fn) noexcept -> Id
+    {
+        if (!fn.ProtectedEntry) fn.ProtectedEntry = LabelId(w);
+        return fn.ProtectedEntry;
+    }
+
+    auto ExceptionTarget(Workspace& w) noexcept -> void
+    {
+        if (!w.ActiveHandler)
+        {
+            Emit(w, 0x958b4c, 3); // mov r10,[rbp-slot]
+            Emit(w, 0u - w.ExceptionTarget, 4);
+            return;
+        }
+        auto& handler = w.Handlers[w.ActiveHandler];
+        if (!handler.Spill) handler.Spill = ++w.Routines[w.Current].SpillCount;
+        if (w.ExceptionSites == 4096)
+        {
+            Limit(w, "too many protected calls");
+            return;
+        }
+        Emit(w, 0x958d4c, 3); // lea r10,[rbp-area]
+        w.ExceptionSpills[w.ExceptionSites++] = ExceptionSpill{w.Current, handler.Spill, w.CodeSize};
+        Emit(w, 0, 4);
+    }
+
+    // Release exactly the objects on the exceptional edge. The normal
+    // continuation retains its temporaries and its expression stack.
+    auto TransferException(Workspace& w, bool delivered = false) noexcept -> void
+    {
+        const auto& handler = w.Handlers[w.ActiveHandler];
+        Id depth = w.Depth;
+        AdjustStack(w, depth, false);
+        if (w.CleanupCount > handler.Depth || w.TemporaryCount)
+        {
+            Push(w);
+            One(w, 0x52);
+            ++w.Depth;
+            Id temporaries = w.TemporaryCount;
+            FinishExpression(w);
+            w.TemporaryCount = temporaries;
+            Cleanup(w, handler.Depth, false);
+            Pop(w, 2);
+            Pop(w, 0);
+        }
+        if (w.ActiveHandler) Jump(w, handler.Label);
+        else if (!w.ExceptionTarget) Terminate(w);
+        else if (delivered) Emit(w, 0xc3c9, 2);
+        else
+        {
+            // A rethrow can refer to the current catch's storage. Copy it
+            // before releasing this frame. A public entry has no receiver.
+            Id uncaught = LabelId(w);
+            Emit(w, 0xc68948, 3); // mov rsi,rax
+            FrameLoad(w, ULong, w.ExceptionTarget);
+            Branch(w, uncaught, false);
+            Emit(w, 0xc78948, 3); // mov rdi,rax
+            Emit(w, 0xd18948, 3); // mov rcx,rdx
+            Emit(w, 0x20e9c148, 4);
+            Emit(w, 0xa4f3, 2);
+            Emit(w, 0xc3c9, 2);
+            Here(w, uncaught);
+            Terminate(w);
+        }
+        w.Depth = depth;
+    }
+
     auto Invoke(Workspace& w, Id id) noexcept -> void
     {
         const auto& node = w.Tree[id];
@@ -251,6 +364,8 @@ export namespace luna::native
             Emit(w, (fn.VirtualSlot - 1) * 8, 4);
         }
         LoadRegisters(w, layout, count, ms);
+        bool guarded = !extra && (w.ActiveHandler || w.ExceptionTarget) && ProtectedCall(w, fn);
+        if (guarded) ExceptionTarget(w);
         Id site = w.CodeSize;
         if (w.FrameStates && (fn.VirtualSlot || (extra && !w.LibraryTarget)))
             Fail(w, "indirect call requires a CFI signature");
@@ -271,10 +386,21 @@ export namespace luna::native
         else
         {
             One(w, 0xe8);
-            Relative(w, Schedule(w, node.Left));
+            Id target = Schedule(w, node.Left);
+            if (guarded) target = ProtectedEntry(w, w.Routines[node.Left]);
+            Relative(w, target);
         }
         if (!(fn.Flags & NoThrow)) Landing(w, site);
         AdjustStack(w, count + padding - regs + (ms ? 4 : 0), false);
+        if (guarded)
+        {
+            Id normal = LabelId(w);
+            Emit(w, 0xd285, 2); // test edx,edx
+            Emit(w, 0x840f, 2);
+            Relative(w, normal);
+            TransferException(w, true);
+            Here(w, normal);
+        }
         if (!(node.Flags & LValue) && Floating(node.TypeId)) RealResult(w, node.TypeId);
         else if (!(node.Flags & LValue) && !node.Slot && (extra || !fn.Body))
         {

@@ -102,6 +102,7 @@ export namespace luna::native
         Id FirstMethod;
         Id VTable;
         Id TypeInfo;
+        Id ExceptionDestructor;
         Id InitialState;
         Id Conversion;
         Id Enclosing;
@@ -184,6 +185,9 @@ export namespace luna::native
         Id CallGate;
         Id GateResult;
         Id ExceptionTable;
+        Id ProtectedEntry;
+        Id FramePatch;
+        Id SpillCount;
         Id End;
     };
 
@@ -238,6 +242,14 @@ export namespace luna::native
         Id Count;
         Id Object;
         Id TypeSlot;
+        Id Spill;
+    };
+
+    struct ExceptionSpill
+    {
+        Id FunctionId;
+        Id Area;
+        Id Site;
     };
 
     struct Suspension
@@ -361,6 +373,13 @@ export namespace luna::native
         Id Resume;
         Id ActiveHandler;
         Id CaughtHandler;
+        Id Rethrowing;
+        Id ReleaseException;
+        bool NativeHandlers;
+        Id ExceptionTarget;
+        Id ExceptionBytes;
+        Id ExceptionSites;
+        ExceptionSpill ExceptionSpills[4096];
         Id HandlerCount;
         Id FilterCount;
         Id SiteCount;

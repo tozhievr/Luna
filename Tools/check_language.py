@@ -249,6 +249,47 @@ def check(folder, driver):
     rejects('int f(){try {throw 1;} catch(...){return 1;} catch(int){return 2;}}')
     rejects('int f(){try {throw 1;} catch(void){return 2;}}')
 
+    program("""int fail(int n){if (n<0) throw -n;return n;}
+    int wrap(int n){return 1+fail(n);}
+    int main(){try {if(wrap(8)!=9)return 1;return wrap(-42);}catch(int x){return x;}}""")
+    program("""struct E{long n; long m; int c;};
+    int cleaned=0;
+    struct G{~G(){++cleaned;}};
+    int fail(int n){G g; if(n==0)throw E{10,20,5};return 1+fail(n-1);}
+    int other(){G g;try{return fail(3);}catch(E& e){e.n+=2;throw;}}
+    int main(){try {return other();}catch(int){return 1;}
+        catch (const E& e){return e.n+e.m+e.c+cleaned;}}""")
+    program("""int fail(int n){throw n;}
+    int outer(){try{return fail(36);}catch(int& a){
+        try{return fail(6);}catch(int& b){return a+b;}
+    }}
+    int main(){return outer();}""")
+    program("""int f(int n){if(n>5)throw n;return 0;}
+    int g(int n) noexcept {try {return f(n);}catch(int x){return x;}}
+    int main(){return g(42);}""")
+
+    program("""int released=0;
+    struct Error { int code; ~Error(){released+=code;} };
+    int raise(){throw Error{20};}
+    int forward(){try {return raise();} catch(Error& e){++e.code;throw;}}
+    int main(){
+        int value=0;
+        try {return forward();}catch(const Error& e){value=e.code;}
+        return value+released;
+    }""")
+    program("""int cleaned=0;
+    struct Error { int code; ~Error(){++cleaned;} };
+    int main(){try {throw Error{1};} catch(...) {} return cleaned+41;}""")
+
+    program("""int fail(int n) noexcept {throw n;}
+    int main(){try{return fail(42);}catch(...){return 1;}}""", status=-SIGILL)
+    program("""int fail(int a,int b,int c,int d,int e,int f,int g,int h){
+        throw a+b+c+d+e+f+g+h;
+    }
+    int consume(int a,int b){return a+b;}
+    int main(){try {return consume(1,fail(1,2,3,4,5,6,7,14));}
+        catch (int result) {return result;}}""")
+
     print('Native language checks passed')
 
 

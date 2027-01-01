@@ -146,6 +146,13 @@ export namespace luna::native
         w.SiteCount = 0;
         w.ReturnLabel = 0;
         Here(w, fn.Label);
+        w.ExceptionTarget = 0;
+        if (ProtectedCall(w, fn))
+        {
+            Emit(w, 0xd23145, 3); // xor r10d,r10d
+            Here(w, ProtectedEntry(w, fn));
+            w.ExceptionTarget = FrameSpace(w, ULong);
+        }
         Id savedLabels = w.LabelCount;
         Id savedFixups = w.Fixups;
         w.Leaf = LeafPlan{};
@@ -159,7 +166,13 @@ export namespace luna::native
         }
         Emit(w, 0xec8148, 3);
         Id framePatch = w.CodeSize;
+        fn.FramePatch = framePatch;
         Emit(w, 0, 4);
+        if (w.ExceptionTarget)
+        {
+            Emit(w, 0x95894c, 3); // mov [rbp-slot],r10
+            Emit(w, 0u - w.ExceptionTarget, 4);
+        }
         Id param = 0;
         CallLayout layout;
         Id hidden = fn.Owner ? 1 : 0;
@@ -222,7 +235,8 @@ export namespace luna::native
         if (w.SiteCount) ExceptionTable(w, fn);
         fn.LocalBytes = coroutine ? incoming : Align(w.Frame, 16);
         Little(w.Image + framePatch, fn.LocalBytes - ((fn.Flags & MsAbi) ? 16 : 0), 4);
-        if (!coroutine && !fn.Contracts) OptimizeLeaf(w, fn, savedLabels, savedFixups);
+        if (!coroutine && !fn.Contracts && !w.ExceptionTarget && !fn.SpillCount)
+            OptimizeLeaf(w, fn, savedLabels, savedFixups);
         if (fn.Frameless) w.FrameCount = frames;
         else FrameState(w, 0);
     }
@@ -239,8 +253,58 @@ export namespace luna::native
         return 0;
     }
 
+    // The set of thrown types is known after processing the work queue.
+    // Reserve one aligned buffer per lexical handler, sized to the largest
+    // payload actually emitted, outside the ordinary automatic variables.
+    auto ExceptionFrames(Workspace& w) noexcept -> void
+    {
+        if (w.ReleaseException)
+        {
+            Here(w, w.ReleaseException);
+            for (Id i = 1; i <= w.Types; ++i)
+            {
+                Id release = w.Shapes[i].ExceptionDestructor;
+                if (!release) continue;
+                Emit(w, 0xfa81, 2);
+                Emit(w, i, 4);
+                Emit(w, 0x840f, 2);
+                Relative(w, release);
+            }
+            One(w, 0xc3);
+        }
+        Id size = Align(w.ExceptionBytes, 16);
+        if (!size || !w.ExceptionSites) return;
+        for (Id i = 0; i < w.ExceptionSites; ++i)
+        {
+            const auto& spill = w.ExceptionSpills[i];
+            const auto& fn = w.Routines[spill.FunctionId];
+            if (spill.Area > (4 * 1024 * 1024 - fn.LocalBytes) / size)
+            {
+                Limit(w, "exception storage exceeds frame limit");
+                return;
+            }
+            Little(w.Image + spill.Site, 0u - fn.LocalBytes - size * spill.Area, 4);
+        }
+        for (Id i = 1; i <= w.Functions; ++i)
+        {
+            auto& fn = w.Routines[i];
+            if (!fn.SpillCount) continue;
+            fn.LocalBytes += size * fn.SpillCount;
+            Little(w.Image + fn.FramePatch, fn.LocalBytes - ((fn.Flags & MsAbi) ? 16 : 0), 4);
+        }
+    }
+
     auto FinishProgram(Workspace& w) noexcept -> bool
     {
+        if (!w.Personality && !w.FrameStates && !w.LibraryTarget)
+        {
+            for (Id i = 1; i <= w.Tokens; ++i)
+                if (Is(w, i, "try"))
+                {
+                    w.NativeHandlers = true;
+                    break;
+                }
+        }
         while ((w.Compiled < w.Pending || w.Initialized < w.InitCount) && !w.Status)
         {
             if (w.Compiled < w.Pending)
@@ -251,6 +315,7 @@ export namespace luna::native
             }
             else InitializeGlobal(w, w.Initializers[w.Initialized++]);
         }
+        if (!w.Status) ExceptionFrames(w);
         if (!w.Status) Startup(w);
         return !w.Status;
     }

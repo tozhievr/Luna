@@ -156,6 +156,24 @@ export namespace luna::native
         if (preserve) Pop(w, 0);
     }
 
+    constexpr Id CatchCleanup = 0x80000000u;
+
+    auto ReleaseException(Workspace& w, Id id) noexcept -> void
+    {
+        if (w.Rethrowing == id) return;
+        const auto& handler = w.Handlers[id];
+        if (!w.ReleaseException) w.ReleaseException = LabelId(w);
+        Id pad = w.Depth & 1;
+        AdjustStack(w, pad, true);
+        Emit(w, 0xbd8b48, 3); // mov rdi,[rbp-object]
+        Emit(w, 0u - handler.Object, 4);
+        Emit(w, 0x958b, 2); // mov edx,[rbp-type]
+        Emit(w, 0u - handler.TypeSlot, 4);
+        One(w, 0xe8);
+        Relative(w, w.ReleaseException);
+        AdjustStack(w, pad, false);
+    }
+
     // A branch emits the cleanups on its own edge without consuming the
     // lexical stack. Another path may still use any of these objects.
     auto Cleanup(Workspace& w, Id depth, bool leave) noexcept -> void
@@ -164,6 +182,11 @@ export namespace luna::native
         while (i > depth && !w.Status)
         {
             Id local = w.Cleanups[--i];
+            if (local & CatchCleanup)
+            {
+                ReleaseException(w, local & ~CatchCleanup);
+                continue;
+            }
             if (!local)
             {
                 // The catch parameter is owned by the exception runtime.

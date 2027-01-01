@@ -154,6 +154,20 @@ int main()
 }
 """
 
+EXCEPTIONS = """import std;
+int first()
+{
+    std::vector<int> empty;
+    return empty.at(42);
+}
+int main()
+{
+    try { return first(); }
+    catch (const std::out_of_range& e) { return e.what() ? 42 : 1; }
+    catch (...) { return 2; }
+}"""
+
+
 TERMINATE = """import std;
 extern "C" long luna_exit(long code);
 int n = 1;
@@ -204,6 +218,8 @@ def check(folder, driver, all_modules):
         archive.unlink()
     (folder / 'Terminate.cpp').write_text(TERMINATE)
     program('Terminate.cpp', 42)
+    (folder / 'Exceptions.cpp').write_text(EXCEPTIONS)
+    program('Exceptions.cpp', 42)
     samples = ROOT / 'Tests/Stdlib'
     if not samples.exists():
         samples = ROOT / 'Tests/stdlib'

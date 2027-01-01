@@ -18,6 +18,7 @@ export namespace luna::native
         w.Position = item.Init ? item.Init : item.TokenId;
         w.ScopeId = NewScope(w, item.Scope);
         w.Current = 0;
+        w.ExceptionTarget = 0;
         w.Self = 0;
         w.Frame = 0;
         w.Nodes = 0;

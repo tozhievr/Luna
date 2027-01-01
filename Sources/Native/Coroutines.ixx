@@ -8,27 +8,6 @@ export import Native.Statics;
 
 export namespace luna::native
 {
-    auto IsCoroutine(Workspace& w, const Function& fn) noexcept -> bool
-    {
-        for (Id i = fn.Body; i < fn.End; ++i)
-        {
-            if (Is(w, i, "co_return") || Is(w, i, "co_await") || Is(w, i, "co_yield"))
-                return true;
-            if (w.Stream[i].Kind != '[') continue;
-            Id next = w.Stream[i].Link + 1;
-            if (w.Stream[next].Kind == '(') next = w.Stream[next].Link + 1;
-            if (Is(w, next, "mutable")) ++next;
-            if (Is(w, next, "noexcept")) ++next;
-            if (w.Stream[next].Kind == Arrow)
-            {
-                while (next < fn.End && w.Stream[next].Kind != '{'
-                    && w.Stream[next].Kind != ';') ++next;
-            }
-            if (w.Stream[next].Kind == '{') i = w.Stream[next].Link;
-        }
-        return false;
-    }
-
     auto RuntimeHook(Workspace& w, const char* name, Id parameters) noexcept -> Id
     {
         Id declaration = 0;
