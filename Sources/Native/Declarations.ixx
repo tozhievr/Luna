@@ -5266,6 +5266,7 @@ export namespace luna::native
                         Fail(w, "this attribute takes no arguments");
                     if (Is(w, i, "luna_comptime")) flags |= Immediate;
                     if (Is(w, i, "luna_msabi")) flags |= MsAbi;
+                    if (Is(w, i, "luna_context")) flags |= ContextRoutine;
                     if (Is(w, i, "nextos_ray_export")) flags |= RayExport;
                     if (Is(w, i, "packed")) alignment = 1;
                     if (Is(w, i, "no_unique_address")) flags |= NoUniqueAddress;
@@ -6122,6 +6123,19 @@ export namespace luna::native
         if (owner && (flags & Constructor) && w.Shapes[owner].Scope == w.ScopeId)
             w.Shapes[owner].Constructor = index;
         if (owner && (flags & Destructor)) w.Shapes[owner].Destructor = index;
+        if (flags & ContextRoutine)
+        {
+            bool save = Is(w, name, "setjmp") && type == Int && fn.Count == 1;
+            bool restore = Is(w, name, "longjmp") && type == VoidType && fn.Count == 2 &&
+                           w.Arguments[fn.First + 1].TypeId == Int;
+            Id pointer = fn.Count ? w.Arguments[fn.First].TypeId : 0;
+            Id storage = w.Shapes[pointer].Base;
+            if (owner || (!save && !restore) || (flags & Variadic) || !(flags & NoThrow) ||
+                w.Shapes[pointer].Kind != PointerType || w.Shapes[storage].Kind != RecordType ||
+                w.Shapes[storage].Size != 256 || w.Shapes[storage].Align < 8 ||
+                w.Arguments[fn.First].PointedCv || Kind(w) != ';')
+                Fail(w, "invalid native jump function declaration");
+        }
         if (Take(w, ';')) return;
         if (Take(w, '='))
         {

@@ -502,7 +502,9 @@ export namespace luna::native
             if (w.Compiled < w.Pending)
             {
                 Id index = w.Queue[w.Compiled++];
-                CompileFunction(w, index);
+                auto& fn = w.Routines[index];
+                if (fn.Flags & ContextRoutine) ContextFunction(w, fn);
+                else CompileFunction(w, index);
                 if (!(w.Compiled & 127u)) Cooperate(w);
             }
             else if (w.Initialized < w.InitCount) InitializeGlobal(w, w.Initializers[w.Initialized++]);

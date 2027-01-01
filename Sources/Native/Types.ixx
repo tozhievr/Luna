@@ -87,6 +87,7 @@ export namespace luna::native
     constexpr Id ConstInit = 1048576;
     constexpr Id ImmediateOnly = 1048576;
     constexpr Id SecondaryBase = 524288;
+    constexpr Id ContextRoutine = 524288; // routine, never a field
     constexpr Id RayExport = 262144;
     constexpr Id NoThrow = 131072;
     constexpr Id SeparateDefinition = 65536;

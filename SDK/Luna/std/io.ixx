@@ -318,15 +318,10 @@ export namespace std
 
     using jmp_buf = jmp_buf_storage[1];
 
-    inline int setjmp(jmp_buf) noexcept
-    {
-        return 0;
-    }
-
-    [[noreturn]] inline void longjmp(jmp_buf, int) noexcept
-    {
-        luna::pal::process_abort();
-    }
+    // Native supplies frameless entries. A normal wrapper would save its
+    // own continuation, which is already dead when longjmp is called.
+    [[luna_context]] int setjmp(jmp_buf env) noexcept;
+    [[noreturn, luna_context]] void longjmp(jmp_buf env, int value) noexcept;
 
     // === <cctype> ===
 

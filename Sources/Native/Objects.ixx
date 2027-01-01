@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Machine;
+export import Native.Context;
 
 export namespace luna::native
 {
@@ -17,7 +17,8 @@ export namespace luna::native
             !(fn.Flags & (Inline | Immediate)) && !(w.Options & CheckBodies))
             return Fail(w, "missing explicit template definition");
         if (fn.Label) return fn.Label;
-        if (!fn.Body && !bitcode.Bound[index] && !((fn.Flags & Defaulted) && (fn.Flags & Destructor)))
+        if (!fn.Body && !bitcode.Bound[index] && !(fn.Flags & ContextRoutine) &&
+            !((fn.Flags & Defaulted) && (fn.Flags & Destructor)))
         {
             auto& symbol = w.Names[fn.SymbolId];
             if (w.Options & CheckBodies)
