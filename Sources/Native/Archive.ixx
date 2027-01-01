@@ -57,6 +57,8 @@ export namespace luna::native
     {
         if (archives.Platform == 1)
             return archives.Draft ? "win11:1:0:false:false" : "win11:0:0:false:false";
+        if (archives.Platform == 3)
+            return archives.Draft ? "nextos:1:0:false:false" : "nextos:0:0:false:false";
         if (archives.Platform == 2)
             return archives.Draft ? "macos:1:0:false:false" : "macos:0:0:false:false";
         return archives.Draft ? "linux:1:0:false:false" : "linux:0:0:false:false";

@@ -87,6 +87,7 @@ export namespace luna::native
     constexpr Id DarwinHost = 32;
     constexpr Id AbiInfo = 64;
     constexpr Id CheckBodies = 128;
+    constexpr Id NextOSHost = 256;
     constexpr Id ObjectStart = 256;
 
     auto NewScope(Workspace& w, Id parent) noexcept -> Id

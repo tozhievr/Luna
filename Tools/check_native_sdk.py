@@ -155,7 +155,7 @@ def check(folder, driver, all_modules):
     execute(folder, driver, '--stdlib=none', '--check', '-e', 'import std.identity;', status=1)
     execute(folder, driver, '--emit=exe', '-e', 'int main(){return 42;}', '-o', 'small')
     execute(folder, folder / 'small', status=42)
-    for target, code, width in [('linux', 2, 8), ('windows', 1, 4), ('macos', 3, 8)]:
+    for target, code, width in [('linux', 2, 8), ('windows', 1, 4), ('macos', 3, 8), ('nextos', 6, 8)]:
         (folder / 'Types.cpp').write_text(
             TYPES + f'static_assert(Info::current().code == {code});\n'
             + f'static_assert(sizeof(long) == {width});\n')

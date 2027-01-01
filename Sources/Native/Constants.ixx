@@ -35,6 +35,7 @@ export namespace luna::native
         Need(w, ')');
         if (!platform) return 2; // x86-64
         if (w.Options & WindowsHost) return 1;
+        if (w.Options & NextOSHost) return 6;
         return w.Options & DarwinHost ? 3 : 2;
     }
 

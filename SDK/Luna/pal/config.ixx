@@ -208,9 +208,11 @@ export namespace luna::pal::config
 
     inline constexpr target_os current_os =
         __luna_platform_type() == 1 ? target_os::windows :
+        __luna_platform_type() == 6 ? target_os::nextos :
         __luna_platform_type() == 3 ? target_os::macos : target_os::linux;
     inline constexpr target_arch current_arch = target_arch::x86_64;
     inline constexpr target_abi current_abi =
+        current_os == target_os::nextos ? target_abi::nextos_cap :
         current_os == target_os::windows ? target_abi::win64 : target_abi::sysv64;
 
     inline constexpr bool is_windows = (current_os == target_os::windows);
