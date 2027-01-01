@@ -184,7 +184,8 @@ export namespace luna::native
         }
     }
 
-    auto LocalDeclaration(Workspace& w, Id base, Id flags, Id alignment = 0, Id baseCv = 0) noexcept -> void
+    auto LocalDeclaration(Workspace& w, Id base, Id flags, Id alignment = 0, Id baseCv = 0,
+                          Id* decision = nullptr) noexcept -> void
     {
         do
         {
@@ -316,7 +317,11 @@ export namespace luna::native
                 w.Extending = 0;
                 FinishExpression(w);
                 Track(w, local);
-                if (binding) BindMembers(w, binding, local);
+                if (binding)
+                {
+                    if (decision) *decision = local;
+                    BindMembers(w, binding, local);
+                }
             }
         }
         while (Take(w, ','));
@@ -758,15 +763,6 @@ export namespace luna::native
         Epilogue(w);
     }
 
-    auto HeaderHas(Workspace& w, Id wanted) noexcept -> bool
-    {
-        Id start = w.Position;
-        while (Kind(w) && Kind(w) != ')' && Kind(w) != ';' && Kind(w) != wanted) Group(w);
-        bool result = Kind(w) == wanted;
-        w.Position = start;
-        return result;
-    }
-
     auto Condition(Workspace& w) noexcept -> Id
     {
         Id position = w.Position;
@@ -775,6 +771,14 @@ export namespace luna::native
         {
             Id point = w.Position;
             Declarator(w, base);
+            if (base == Auto && Kind(w) == '[')
+            {
+                Id object = 0;
+                w.Position = point;
+                w.ScopeId = NewScope(w, w.ScopeId);
+                LocalDeclaration(w, base, 0, 0, 0, &object);
+                return Truth(w, Variable(w, object));
+            }
             if (Kind(w) == Identifier && (w.Stream[w.Position + 1].Kind == '='
                 || w.Stream[w.Position + 1].Kind == '{'))
             {

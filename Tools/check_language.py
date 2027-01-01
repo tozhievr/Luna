@@ -1404,6 +1404,18 @@ def check(folder, driver):
         static_assert(f()==42);""")
     rejects('constexpr int f(){int x;return x;} static_assert(f()==0);')
 
+    program("""struct P {int a,b; constexpr explicit operator bool()const{return a!=0;}};
+        constexpr int sum(int n){
+            int r=0;
+            if(int k=n-2;k>0) r+=k;
+            if(int k=n-3) r+=k;
+            if(auto [x,y]=P{2,5}) r+=x+y;
+            while(int v=--n) r+=v;
+            return r;
+        }
+        static_assert(sum(8)==46);
+        int main(){return sum(8)-4;}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

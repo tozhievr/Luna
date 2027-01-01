@@ -581,6 +581,8 @@ export namespace luna::native
     }
 
     auto Record(Workspace& w, Id flags, Id alignment) noexcept -> Id;
+    auto ConstTruth(Workspace& w, Word value, Id type) noexcept -> bool;
+    auto ConstDecision(Workspace& w) noexcept -> bool;
     auto ConstStep(Workspace& w, Id id, Id op, bool postfix) noexcept -> Word;
     auto ConstAggregate(Workspace& w, Id type) noexcept -> Word;
 
@@ -933,6 +935,34 @@ export namespace luna::native
         return false;
     }
 
+    auto HeaderHas(Workspace& w, Id wanted) noexcept -> bool
+    {
+        Id start = w.Position;
+        while (Kind(w) && Kind(w) != ')' && Kind(w) != ';' && Kind(w) != wanted) Group(w);
+        bool result = Kind(w) == wanted;
+        w.Position = start;
+        return result;
+    }
+
+    auto ConstControl(Workspace& w) noexcept -> bool
+    {
+        if (HeaderHas(w, ';'))
+        {
+            if (Kind(w) != ';') ConstLocal(w);
+            Need(w, ';');
+        }
+        Id start = w.Position;
+        Id type = TypeName(w);
+        if (type && Plain(w, type) == Auto && Kind(w) == '[') return ConstDecision(w);
+        if (type && Kind(w) == Identifier)
+        {
+            Id local = ConstVariable(w, type, false);
+            return ConstTruth(w, w.Names[local].Value, w.Names[local].TypeId);
+        }
+        w.Position = start;
+        return ConstCondition(w);
+    }
+
     // The step budget is shared by all nested loops in the evaluation.
     // Scope IDs keep block locals isolated from the next iteration.
     auto ConstBlock(Workspace& w, Word& result, Id& fuel, bool method) noexcept -> bool
@@ -992,12 +1022,14 @@ export namespace luna::native
             else if (Eat(w, "while"))
             {
                 Id test = w.Position;
+                Id loop = w.ScopeId;
                 while (!w.Status)
                 {
                     if (!fuel--) return Limit(w, "constant expression loop limit");
                     w.Position = test;
+                    w.ScopeId = NewScope(w, loop);
                     Need(w, '(');
-                    bool run = ConstCondition(w);
+                    bool run = ConstControl(w);
                     Need(w, ')');
                     if (!run)
                     {
@@ -1010,6 +1042,7 @@ export namespace luna::native
                         return true;
                     }
                 }
+                w.ScopeId = loop;
             }
             else if (Eat(w, "template"))
             {
@@ -1069,6 +1102,8 @@ export namespace luna::native
             }
             else if (Eat(w, "if"))
             {
+                Id branch = w.ScopeId;
+                w.ScopeId = NewScope(w, branch);
                 bool run = false;
                 if (At(w, "consteval") || (Kind(w) == '!' && Is(w, w.Position + 1, "consteval")))
                 {
@@ -1079,7 +1114,7 @@ export namespace luna::native
                 {
                     Eat(w, "constexpr");
                     Need(w, '(');
-                    run = ConstCondition(w);
+                    run = ConstControl(w);
                     Need(w, ')');
                 }
                 for (Id i = 0; i < 2 && !w.Status; ++i)
@@ -1096,6 +1131,7 @@ export namespace luna::native
                     if (i || !Eat(w, "else")) break;
                     run = !run;
                 }
+                w.ScopeId = branch;
             }
             else if (Eat(w, "contract_assert"))
             {
@@ -2437,6 +2473,30 @@ export namespace luna::native
         Id pack = Declare(w, w.ScopeId, bindings.Pack, PackArgument, 0, 0);
         w.Names[pack].Offset = first + bindings.First;
         w.Names[pack].Value = bindings.Length;
+    }
+
+    auto ConstDecision(Workspace& w) noexcept -> bool
+    {
+        BindingList bindings{};
+        BindingNames(w, bindings);
+        Need(w, '=');
+        Id type = 0;
+        Word value = ConstExpr(w, 2, false, &type);
+        if (w.Shapes[type].Kind != RecordType || w.Shapes[type].Size > 8)
+            return Fail(w, "expected a small decision object");
+        ExpandBindings(w, bindings, type);
+        bool result = ConstTruth(w, value, type);
+        Id member = w.Shapes[type].First;
+        Id first = w.Symbols + 1;
+        for (Id i = 0; i < bindings.Count && !w.Status; ++i)
+        {
+            const auto& field = w.Names[member];
+            Id name = Declare(w, w.ScopeId, bindings.Names[i], Constant, field.TypeId, 0);
+            w.Names[name].Value = NarrowField(w, field, value >> (8 * field.Offset + field.BitShift));
+            member = field.Member;
+        }
+        FinishBindings(w, bindings, first);
+        return result;
     }
 
     // Namespace bindings name subobjects. Value decomposition owns a
