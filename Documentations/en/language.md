@@ -1,83 +1,60 @@
-# Language, standards and coverage
+# Language and coverage
 
-Luna is a modern C++ compiler. The language contract is **C++26** as the current ISO revision and **C++29** as the draft that follows it. Sources are written in that dialect. Modules, concepts, `constexpr` evaluation and the later standard forms belong to the language Luna is built for.
+The self-hosted `luna` compiler supports two module profiles. `--std=26` is the default. `--std=29` enables selected draft features. Use the same profile for an interface, its dependencies and its clients.
 
-Native supports the module profiles `--std=26` and `--std=29`. C++26 is the default. See the [LBMI guide](modules.md) for an import example. Earlier dialects are unsupported.
+## Modules and source text
 
-## Philosophy
+A program is a graph of named modules. Use `import` for a dependency, `export` for a public declaration and `export import` for a public dependency. The [module guide](modules.md) builds a small library and a client.
 
-C++ already carries modules, a compile-time evaluation model, concepts and a standard library organised as modules. Luna takes that contemporary language as the starting point.
+Luna has no preprocessing phase. It rejects directives, header imports and attempts to splice physical lines with a backslash. A wrapper or code generator must preserve these rules. Use `import std.traits;` for type traits and `import std.meta;` for reflection. The SDK lives in `SDK/Luna`.
 
-- A program is a graph of modules. `import` and `export` replace the preprocessor as the composition mechanism.
-- Compile-time evaluation is part of ordinary code: `constexpr`, `consteval`, `if constexpr`, `static_assert`.
-- Constraints belong on templates. Concepts and `requires` are the way to state a requirement.
-- The standard library is the Luna module tree under `SDK/Luna`, with PAL for the host. System headers from another toolchain are a separate world.
-- Coverage is measured. A construct is documented as accepted, executed, or still outside the current generator.
+## What the tests cover
 
-The self-hosted Native compiler is written in this same dialect. After the seed, Luna rebuilds itself from `Sources/` without a foreign C++ frontend.
+- Functions, overloaded operators, templates, packs, concepts, lambdas, structured bindings and coroutines.
+- `constexpr`, `consteval`, `static_assert`, reflection of types, fields and bases, and selected `pre`, `post` and `contract_assert` checks.
+- Record layout, bit-fields, lifetime, reference binding, multiple inheritance, virtual dispatch and shared virtual bases. A class combining virtual bases with virtual methods currently produces a diagnostic.
+- Native `throw`, `try` and `catch`, including cleanup of members and array elements if construction fails. Keep exceptions within Native calls. The compiler does not unwind arbitrary foreign frames. An uncaught exception terminates the program.
 
-## Two depths of the tree
+For example, both paths through this class hierarchy refer to a single subobject.
 
-| Surface | Role | Coverage |
-|---|---|---|
-| Native `build/luna` | Self-hosted compiler that ships for Linux, Windows and macOS | A working subset large enough to compile Luna itself, the examples and a growing set of modern C++ forms |
-| Recode / lunac notes | Lexer, parser, semantics, Skarn and the `luna26.tsv` / `luna29.tsv` samples | Broader C++26 and draft C++29 sampling against the neighbouring lunac tests |
+```cpp
+import std.traits;
 
-Native is the compiler you run as `build/luna`. The older `Documentations/*.md` pages describe the recode frontend, its `--std=26|29` modes and the sample tables. Those tables measure a neighbouring driver. They do not claim that Native already emits every sampled form.
+struct Root { int value = 1; };
+struct Left : virtual Root {};
+struct Right : virtual Root {};
+struct Leaf : Left, Right {};
 
-## What Native executes today
+static_assert(std::is_virtual_base_of_v<Root, Leaf>);
+static_assert(!std::is_standard_layout_v<Leaf>);
 
-These forms compiled and ran on Linux x86-64 with `build/luna` for the 1.0.0 notes:
+int main()
+{
+    Leaf object;
+    object.Left::value = 42;
+    return object.Right::value == 42 ? 0 : 1;
+}
+```
 
-- Free functions, overloads, namespaces, `using`, `auto`, trailing return types
-- Classes and unions, constructors, methods, `const` methods, friends, overloaded operators
-- Inheritance, virtual functions and `override`
-- Pointers, references, arrays, `enum class`, `nullptr`, `bool`, floating point
-- Templates of functions and simple constrained templates (`concept Ok = true`)
-- Packs with `sizeof...`
-- Lambdas, including captures
-- `if` with initializer, `switch`, `do`/`while`, range-`for`
-- Structured bindings
-- `constexpr`, `consteval`, `if constexpr`, `static_assert`
-- `noexcept`, `= default`, digit separators, raw string literals
-- File modules named by path, `export` and `export import`
+## Reproduce the measurements
 
-The compiler itself is the largest program in this subset: modules, templates, records and the Native generator all go through `build/luna`.
+From the repository root, use the self-hosted driver in `build/luna`.
 
-## What Native already parses, with emission still catching up
+```sh
+python3 -m Tools.check_language
+python3 -m Tools.check_linux
+python3 -m Tools.check_atomics
+python3 -m Tools.check_native_sdk --all
+python3 -m Tools.coverage --suite ../lunacpp/luna-tests --include-library
+```
 
-`-fsyntax-only` accepts more of contemporary C++ than the generator currently emits. Treat these as language surface that the frontend already sees, while a full Native image may still stop with a diagnostic:
+The last command needs the external LunaTests checkout. It saves the unfiltered results in `build/Coverage` and returns a failure status when any case disagrees with its expected result.
 
-- C++26 pack indexing `T...[0]`
-- Draft `0o` octal literals
-- Reflection tokens such as `^^int`
-- Fold expressions and some `requires` bodies
-- `goto`
-- `operator<=>`
-- `new` / `delete` without a visible allocation runtime
-- `try` / `throw` without a linked exception runtime
-- Coroutines with a full promise type
-- `u8` string literals
+| Profile | Passed | Cases | Results |
+|---|---:|---:|---|
+| C++26 | 1242 | 1244 | [native26.tsv](../native26.tsv) |
+| C++29 | 1298 | 1300 | [native29.tsv](../native29.tsv) |
 
-Contracts `pre` / `post`, bit-fields and the preprocessor are outside the current Native grammar.
+Both profiles reject `language/splice_line`, which joins two physical lines inside an identifier, and `modules/global_fragment`, which includes a system header. Both remain marked `FAIL`. A passing result can mean an expected diagnostic, a successful check or a program run. The stage column distinguishes these cases. The historical measurements in [tests.md](../tests.md) cover an earlier driver.
 
-## Recode sampling for C++26 and C++29
-
-The recode notes record partial support for both revisions. Default lunac mode is 26. Synonyms are `-std=c++26`, `-std=c++29` and `-std=c++2d`.
-
-From [Documentations/README.md](../README.md) and [examples.md](../examples.md), the broader frontend sample includes:
-
-| Area | Contemporary forms |
-|---|---|
-| C++26 | Pack indexing, structured bindings with packs, `template for`, reflection `^^T`, splicers `[:r:]`, selected `std::meta` expressions, `pre` / `post` contracts |
-| Draft C++29 | `0o` literals, selected defaulted operators, pointer to reflection |
-
-[tests.md](../tests.md) records the neighbouring LunaTests run: 1186 PASS of 1229 in mode 26, and 1242 PASS of 1285 in mode 29. PASS includes expected diagnostics. That sample does not prove complete ISO conformance.
-
-## Library
-
-`SDK/Luna` is a modular library: `std.core`, containers, traits, chrono, concurrency, text and `pal`. Native examples use the smaller `Luna.IO` modules. Full `import std;` needs the library modules on the `-I` path.
-
-## How to read a diagnostic
-
-Native reports the file, line and a short English reason, then stops before writing a new output image. `-fsyntax-only` checks the frontend. A successful syntax check is the first gate; execution of the image is the second.
+For new code, run `luna --check` first, then build and execute the client. A check alone does not exercise every template instantiation, imported implementation or target instruction.

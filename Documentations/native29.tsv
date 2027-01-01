@@ -1,0 +1,1301 @@
+id	status	stage	reason
+arithmetic/and_00	PASS	check	accepted
+arithmetic/and_01	PASS	check	accepted
+arithmetic/and_02	PASS	check	accepted
+arithmetic/and_03	PASS	check	accepted
+arithmetic/and_04	PASS	check	accepted
+arithmetic/and_05	PASS	check	accepted
+arithmetic/and_06	PASS	check	accepted
+arithmetic/and_07	PASS	check	accepted
+arithmetic/and_08	PASS	check	accepted
+arithmetic/and_09	PASS	check	accepted
+arithmetic/and_10	PASS	check	accepted
+arithmetic/and_11	PASS	check	accepted
+arithmetic/divide_00	PASS	check	accepted
+arithmetic/divide_01	PASS	check	accepted
+arithmetic/divide_02	PASS	check	accepted
+arithmetic/divide_03	PASS	check	accepted
+arithmetic/divide_04	PASS	check	accepted
+arithmetic/divide_05	PASS	check	accepted
+arithmetic/divide_06	PASS	check	accepted
+arithmetic/divide_07	PASS	check	accepted
+arithmetic/divide_08	PASS	check	accepted
+arithmetic/divide_09	PASS	check	accepted
+arithmetic/divide_10	PASS	check	accepted
+arithmetic/divide_11	PASS	check	accepted
+arithmetic/eq_00	PASS	check	accepted
+arithmetic/eq_01	PASS	check	accepted
+arithmetic/eq_02	PASS	check	accepted
+arithmetic/eq_03	PASS	check	accepted
+arithmetic/eq_04	PASS	check	accepted
+arithmetic/eq_05	PASS	check	accepted
+arithmetic/eq_06	PASS	check	accepted
+arithmetic/eq_07	PASS	check	accepted
+arithmetic/eq_08	PASS	check	accepted
+arithmetic/eq_09	PASS	check	accepted
+arithmetic/eq_10	PASS	check	accepted
+arithmetic/eq_11	PASS	check	accepted
+arithmetic/less_00	PASS	check	accepted
+arithmetic/less_01	PASS	check	accepted
+arithmetic/less_02	PASS	check	accepted
+arithmetic/less_03	PASS	check	accepted
+arithmetic/less_04	PASS	check	accepted
+arithmetic/less_05	PASS	check	accepted
+arithmetic/less_06	PASS	check	accepted
+arithmetic/less_07	PASS	check	accepted
+arithmetic/less_08	PASS	check	accepted
+arithmetic/less_09	PASS	check	accepted
+arithmetic/less_10	PASS	check	accepted
+arithmetic/less_11	PASS	check	accepted
+arithmetic/minus_00	PASS	check	accepted
+arithmetic/minus_01	PASS	check	accepted
+arithmetic/minus_02	PASS	check	accepted
+arithmetic/minus_03	PASS	check	accepted
+arithmetic/minus_04	PASS	check	accepted
+arithmetic/minus_05	PASS	check	accepted
+arithmetic/minus_06	PASS	check	accepted
+arithmetic/minus_07	PASS	check	accepted
+arithmetic/minus_08	PASS	check	accepted
+arithmetic/minus_09	PASS	check	accepted
+arithmetic/minus_10	PASS	check	accepted
+arithmetic/minus_11	PASS	check	accepted
+arithmetic/mod_00	PASS	check	accepted
+arithmetic/mod_01	PASS	check	accepted
+arithmetic/mod_02	PASS	check	accepted
+arithmetic/mod_03	PASS	check	accepted
+arithmetic/mod_04	PASS	check	accepted
+arithmetic/mod_05	PASS	check	accepted
+arithmetic/mod_06	PASS	check	accepted
+arithmetic/mod_07	PASS	check	accepted
+arithmetic/mod_08	PASS	check	accepted
+arithmetic/mod_09	PASS	check	accepted
+arithmetic/mod_10	PASS	check	accepted
+arithmetic/mod_11	PASS	check	accepted
+arithmetic/multiply_00	PASS	check	accepted
+arithmetic/multiply_01	PASS	check	accepted
+arithmetic/multiply_02	PASS	check	accepted
+arithmetic/multiply_03	PASS	check	accepted
+arithmetic/multiply_04	PASS	check	accepted
+arithmetic/multiply_05	PASS	check	accepted
+arithmetic/multiply_06	PASS	check	accepted
+arithmetic/multiply_07	PASS	check	accepted
+arithmetic/multiply_08	PASS	check	accepted
+arithmetic/multiply_09	PASS	check	accepted
+arithmetic/multiply_10	PASS	check	accepted
+arithmetic/multiply_11	PASS	check	accepted
+arithmetic/or_00	PASS	check	accepted
+arithmetic/or_01	PASS	check	accepted
+arithmetic/or_02	PASS	check	accepted
+arithmetic/or_03	PASS	check	accepted
+arithmetic/or_04	PASS	check	accepted
+arithmetic/or_05	PASS	check	accepted
+arithmetic/or_06	PASS	check	accepted
+arithmetic/or_07	PASS	check	accepted
+arithmetic/or_08	PASS	check	accepted
+arithmetic/or_09	PASS	check	accepted
+arithmetic/or_10	PASS	check	accepted
+arithmetic/or_11	PASS	check	accepted
+arithmetic/plus_00	PASS	check	accepted
+arithmetic/plus_01	PASS	check	accepted
+arithmetic/plus_02	PASS	check	accepted
+arithmetic/plus_03	PASS	check	accepted
+arithmetic/plus_04	PASS	check	accepted
+arithmetic/plus_05	PASS	check	accepted
+arithmetic/plus_06	PASS	check	accepted
+arithmetic/plus_07	PASS	check	accepted
+arithmetic/plus_08	PASS	check	accepted
+arithmetic/plus_09	PASS	check	accepted
+arithmetic/plus_10	PASS	check	accepted
+arithmetic/plus_11	PASS	check	accepted
+arithmetic/shl_00	PASS	check	accepted
+arithmetic/shl_01	PASS	check	accepted
+arithmetic/shl_02	PASS	check	accepted
+arithmetic/shl_03	PASS	check	accepted
+arithmetic/shl_04	PASS	check	accepted
+arithmetic/shl_05	PASS	check	accepted
+arithmetic/shl_06	PASS	check	accepted
+arithmetic/shl_07	PASS	check	accepted
+arithmetic/shl_08	PASS	check	accepted
+arithmetic/shl_09	PASS	check	accepted
+arithmetic/shl_10	PASS	check	accepted
+arithmetic/shl_11	PASS	check	accepted
+arithmetic/shr_00	PASS	check	accepted
+arithmetic/shr_01	PASS	check	accepted
+arithmetic/shr_02	PASS	check	accepted
+arithmetic/shr_03	PASS	check	accepted
+arithmetic/shr_04	PASS	check	accepted
+arithmetic/shr_05	PASS	check	accepted
+arithmetic/shr_06	PASS	check	accepted
+arithmetic/shr_07	PASS	check	accepted
+arithmetic/shr_08	PASS	check	accepted
+arithmetic/shr_09	PASS	check	accepted
+arithmetic/shr_10	PASS	check	accepted
+arithmetic/shr_11	PASS	check	accepted
+arithmetic/xor_00	PASS	check	accepted
+arithmetic/xor_01	PASS	check	accepted
+arithmetic/xor_02	PASS	check	accepted
+arithmetic/xor_03	PASS	check	accepted
+arithmetic/xor_04	PASS	check	accepted
+arithmetic/xor_05	PASS	check	accepted
+arithmetic/xor_06	PASS	check	accepted
+arithmetic/xor_07	PASS	check	accepted
+arithmetic/xor_08	PASS	check	accepted
+arithmetic/xor_09	PASS	check	accepted
+arithmetic/xor_10	PASS	check	accepted
+arithmetic/xor_11	PASS	check	accepted
+bindings/middle_0	PASS	check	accepted
+bindings/middle_1	PASS	check	accepted
+bindings/middle_10	PASS	check	accepted
+bindings/middle_11	PASS	check	accepted
+bindings/middle_12	PASS	check	accepted
+bindings/middle_13	PASS	check	accepted
+bindings/middle_14	PASS	check	accepted
+bindings/middle_15	PASS	check	accepted
+bindings/middle_16	PASS	check	accepted
+bindings/middle_2	PASS	check	accepted
+bindings/middle_3	PASS	check	accepted
+bindings/middle_4	PASS	check	accepted
+bindings/middle_5	PASS	check	accepted
+bindings/middle_6	PASS	check	accepted
+bindings/middle_7	PASS	check	accepted
+bindings/middle_8	PASS	check	accepted
+bindings/middle_9	PASS	check	accepted
+codegen/dataflow_00	PASS	execute	ran
+codegen/dataflow_01	PASS	execute	ran
+codegen/dataflow_02	PASS	execute	ran
+codegen/dataflow_03	PASS	execute	ran
+codegen/dataflow_04	PASS	execute	ran
+codegen/dataflow_05	PASS	execute	ran
+codegen/dataflow_06	PASS	execute	ran
+codegen/dataflow_07	PASS	execute	ran
+codegen/dataflow_08	PASS	execute	ran
+codegen/dataflow_09	PASS	execute	ran
+codegen/dataflow_10	PASS	execute	ran
+codegen/dataflow_11	PASS	execute	ran
+codegen/dataflow_12	PASS	execute	ran
+codegen/dataflow_13	PASS	execute	ran
+codegen/dataflow_14	PASS	execute	ran
+codegen/dataflow_15	PASS	execute	ran
+codegen/dataflow_16	PASS	execute	ran
+codegen/dataflow_17	PASS	execute	ran
+codegen/dataflow_18	PASS	execute	ran
+codegen/dataflow_19	PASS	execute	ran
+codegen/dataflow_20	PASS	execute	ran
+codegen/dataflow_21	PASS	execute	ran
+codegen/dataflow_22	PASS	execute	ran
+codegen/dataflow_23	PASS	execute	ran
+codegen/dataflow_24	PASS	execute	ran
+codegen/dataflow_25	PASS	execute	ran
+codegen/dataflow_26	PASS	execute	ran
+codegen/dataflow_27	PASS	execute	ran
+codegen/dataflow_28	PASS	execute	ran
+codegen/dataflow_29	PASS	execute	ran
+codegen/dataflow_30	PASS	execute	ran
+codegen/dataflow_31	PASS	execute	ran
+codegen/dataflow_32	PASS	execute	ran
+codegen/dataflow_33	PASS	execute	ran
+codegen/dataflow_34	PASS	execute	ran
+codegen/dataflow_35	PASS	execute	ran
+codegen/dataflow_36	PASS	execute	ran
+codegen/dataflow_37	PASS	execute	ran
+codegen/dataflow_38	PASS	execute	ran
+codegen/dataflow_39	PASS	execute	ran
+codegen/dataflow_40	PASS	execute	ran
+codegen/dataflow_41	PASS	execute	ran
+codegen/dataflow_42	PASS	execute	ran
+codegen/dataflow_43	PASS	execute	ran
+codegen/dataflow_44	PASS	execute	ran
+codegen/dataflow_45	PASS	execute	ran
+codegen/dataflow_46	PASS	execute	ran
+codegen/dataflow_47	PASS	execute	ran
+codegen/dataflow_48	PASS	execute	ran
+codegen/dataflow_49	PASS	execute	ran
+codegen/dataflow_50	PASS	execute	ran
+codegen/dataflow_51	PASS	execute	ran
+codegen/dataflow_52	PASS	execute	ran
+codegen/dataflow_53	PASS	execute	ran
+codegen/dataflow_54	PASS	execute	ran
+codegen/dataflow_55	PASS	execute	ran
+codegen/dataflow_56	PASS	execute	ran
+codegen/dataflow_57	PASS	execute	ran
+codegen/dataflow_58	PASS	execute	ran
+codegen/dataflow_59	PASS	execute	ran
+codegen/dataflow_60	PASS	execute	ran
+codegen/dataflow_61	PASS	execute	ran
+codegen/dataflow_62	PASS	execute	ran
+codegen/dataflow_63	PASS	execute	ran
+consteval/wrong_sum_01	PASS	check	rejected with diagnostic
+consteval/wrong_sum_02	PASS	check	rejected with diagnostic
+consteval/wrong_sum_03	PASS	check	rejected with diagnostic
+consteval/wrong_sum_04	PASS	check	rejected with diagnostic
+consteval/wrong_sum_05	PASS	check	rejected with diagnostic
+consteval/wrong_sum_06	PASS	check	rejected with diagnostic
+consteval/wrong_sum_07	PASS	check	rejected with diagnostic
+consteval/wrong_sum_08	PASS	check	rejected with diagnostic
+consteval/wrong_sum_09	PASS	check	rejected with diagnostic
+consteval/wrong_sum_10	PASS	check	rejected with diagnostic
+consteval/wrong_sum_11	PASS	check	rejected with diagnostic
+consteval/wrong_sum_12	PASS	check	rejected with diagnostic
+consteval/wrong_sum_13	PASS	check	rejected with diagnostic
+consteval/wrong_sum_14	PASS	check	rejected with diagnostic
+consteval/wrong_sum_15	PASS	check	rejected with diagnostic
+consteval/wrong_sum_16	PASS	check	rejected with diagnostic
+consteval/wrong_sum_17	PASS	check	rejected with diagnostic
+consteval/wrong_sum_18	PASS	check	rejected with diagnostic
+consteval/wrong_sum_19	PASS	check	rejected with diagnostic
+consteval/wrong_sum_20	PASS	check	rejected with diagnostic
+constraints/viability_0_0	PASS	check	accepted
+constraints/viability_0_1	PASS	check	accepted
+constraints/viability_0_3	PASS	check	accepted
+constraints/viability_0_7	PASS	check	accepted
+constraints/viability_15_0	PASS	check	accepted
+constraints/viability_15_1	PASS	check	accepted
+constraints/viability_15_3	PASS	check	accepted
+constraints/viability_15_7	PASS	check	accepted
+constraints/viability_16_0	PASS	check	accepted
+constraints/viability_16_1	PASS	check	accepted
+constraints/viability_16_3	PASS	check	accepted
+constraints/viability_16_7	PASS	check	accepted
+constraints/viability_1_0	PASS	check	accepted
+constraints/viability_1_1	PASS	check	accepted
+constraints/viability_1_3	PASS	check	accepted
+constraints/viability_1_7	PASS	check	accepted
+constraints/viability_2_0	PASS	check	accepted
+constraints/viability_2_1	PASS	check	accepted
+constraints/viability_2_3	PASS	check	accepted
+constraints/viability_2_7	PASS	check	accepted
+constraints/viability_31_0	PASS	check	accepted
+constraints/viability_31_1	PASS	check	accepted
+constraints/viability_31_3	PASS	check	accepted
+constraints/viability_31_7	PASS	check	accepted
+constraints/viability_32_0	PASS	check	accepted
+constraints/viability_32_1	PASS	check	accepted
+constraints/viability_32_3	PASS	check	accepted
+constraints/viability_32_7	PASS	check	accepted
+constraints/viability_3_0	PASS	check	accepted
+constraints/viability_3_1	PASS	check	accepted
+constraints/viability_3_3	PASS	check	accepted
+constraints/viability_3_7	PASS	check	accepted
+constraints/viability_63_0	PASS	check	accepted
+constraints/viability_63_1	PASS	check	accepted
+constraints/viability_63_3	PASS	check	accepted
+constraints/viability_63_7	PASS	check	accepted
+constraints/viability_64_0	PASS	check	accepted
+constraints/viability_64_1	PASS	check	accepted
+constraints/viability_64_3	PASS	check	accepted
+constraints/viability_64_7	PASS	check	accepted
+constraints/viability_7_0	PASS	check	accepted
+constraints/viability_7_1	PASS	check	accepted
+constraints/viability_7_3	PASS	check	accepted
+constraints/viability_7_7	PASS	check	accepted
+constraints/viability_8_0	PASS	check	accepted
+constraints/viability_8_1	PASS	check	accepted
+constraints/viability_8_3	PASS	check	accepted
+constraints/viability_8_7	PASS	check	accepted
+conversions/promote_00_00	PASS	check	accepted
+conversions/promote_00_01	PASS	check	accepted
+conversions/promote_00_02	PASS	check	accepted
+conversions/promote_00_03	PASS	check	accepted
+conversions/promote_00_04	PASS	check	accepted
+conversions/promote_00_05	PASS	check	accepted
+conversions/promote_00_06	PASS	check	accepted
+conversions/promote_00_07	PASS	check	accepted
+conversions/promote_00_08	PASS	check	accepted
+conversions/promote_00_09	PASS	check	accepted
+conversions/promote_00_10	PASS	check	accepted
+conversions/promote_00_11	PASS	check	accepted
+conversions/promote_01_00	PASS	check	accepted
+conversions/promote_01_01	PASS	check	accepted
+conversions/promote_01_02	PASS	check	accepted
+conversions/promote_01_03	PASS	check	accepted
+conversions/promote_01_04	PASS	check	accepted
+conversions/promote_01_05	PASS	check	accepted
+conversions/promote_01_06	PASS	check	accepted
+conversions/promote_01_07	PASS	check	accepted
+conversions/promote_01_08	PASS	check	accepted
+conversions/promote_01_09	PASS	check	accepted
+conversions/promote_01_10	PASS	check	accepted
+conversions/promote_01_11	PASS	check	accepted
+conversions/promote_02_00	PASS	check	accepted
+conversions/promote_02_01	PASS	check	accepted
+conversions/promote_02_02	PASS	check	accepted
+conversions/promote_02_03	PASS	check	accepted
+conversions/promote_02_04	PASS	check	accepted
+conversions/promote_02_05	PASS	check	accepted
+conversions/promote_02_06	PASS	check	accepted
+conversions/promote_02_07	PASS	check	accepted
+conversions/promote_02_08	PASS	check	accepted
+conversions/promote_02_09	PASS	check	accepted
+conversions/promote_02_10	PASS	check	accepted
+conversions/promote_02_11	PASS	check	accepted
+conversions/promote_03_00	PASS	check	accepted
+conversions/promote_03_01	PASS	check	accepted
+conversions/promote_03_02	PASS	check	accepted
+conversions/promote_03_03	PASS	check	accepted
+conversions/promote_03_04	PASS	check	accepted
+conversions/promote_03_05	PASS	check	accepted
+conversions/promote_03_06	PASS	check	accepted
+conversions/promote_03_07	PASS	check	accepted
+conversions/promote_03_08	PASS	check	accepted
+conversions/promote_03_09	PASS	check	accepted
+conversions/promote_03_10	PASS	check	accepted
+conversions/promote_03_11	PASS	check	accepted
+conversions/promote_04_00	PASS	check	accepted
+conversions/promote_04_01	PASS	check	accepted
+conversions/promote_04_02	PASS	check	accepted
+conversions/promote_04_03	PASS	check	accepted
+conversions/promote_04_04	PASS	check	accepted
+conversions/promote_04_06	PASS	check	accepted
+conversions/promote_04_08	PASS	check	accepted
+conversions/promote_04_09	PASS	check	accepted
+conversions/promote_04_10	PASS	check	accepted
+conversions/promote_04_11	PASS	check	accepted
+conversions/promote_05_00	PASS	check	accepted
+conversions/promote_05_01	PASS	check	accepted
+conversions/promote_05_02	PASS	check	accepted
+conversions/promote_05_03	PASS	check	accepted
+conversions/promote_05_05	PASS	check	accepted
+conversions/promote_05_06	PASS	check	accepted
+conversions/promote_05_07	PASS	check	accepted
+conversions/promote_05_08	PASS	check	accepted
+conversions/promote_05_09	PASS	check	accepted
+conversions/promote_05_10	PASS	check	accepted
+conversions/promote_05_11	PASS	check	accepted
+conversions/promote_06_00	PASS	check	accepted
+conversions/promote_06_01	PASS	check	accepted
+conversions/promote_06_02	PASS	check	accepted
+conversions/promote_06_03	PASS	check	accepted
+conversions/promote_06_04	PASS	check	accepted
+conversions/promote_06_05	PASS	check	accepted
+conversions/promote_06_06	PASS	check	accepted
+conversions/promote_06_08	PASS	check	accepted
+conversions/promote_06_09	PASS	check	accepted
+conversions/promote_06_10	PASS	check	accepted
+conversions/promote_06_11	PASS	check	accepted
+conversions/promote_07_00	PASS	check	accepted
+conversions/promote_07_01	PASS	check	accepted
+conversions/promote_07_02	PASS	check	accepted
+conversions/promote_07_03	PASS	check	accepted
+conversions/promote_07_05	PASS	check	accepted
+conversions/promote_07_07	PASS	check	accepted
+conversions/promote_07_08	PASS	check	accepted
+conversions/promote_07_09	PASS	check	accepted
+conversions/promote_07_10	PASS	check	accepted
+conversions/promote_07_11	PASS	check	accepted
+conversions/promote_08_00	PASS	check	accepted
+conversions/promote_08_01	PASS	check	accepted
+conversions/promote_08_02	PASS	check	accepted
+conversions/promote_08_03	PASS	check	accepted
+conversions/promote_08_04	PASS	check	accepted
+conversions/promote_08_05	PASS	check	accepted
+conversions/promote_08_06	PASS	check	accepted
+conversions/promote_08_07	PASS	check	accepted
+conversions/promote_08_08	PASS	check	accepted
+conversions/promote_08_09	PASS	check	accepted
+conversions/promote_08_10	PASS	check	accepted
+conversions/promote_08_11	PASS	check	accepted
+conversions/promote_09_00	PASS	check	accepted
+conversions/promote_09_01	PASS	check	accepted
+conversions/promote_09_02	PASS	check	accepted
+conversions/promote_09_03	PASS	check	accepted
+conversions/promote_09_04	PASS	check	accepted
+conversions/promote_09_05	PASS	check	accepted
+conversions/promote_09_06	PASS	check	accepted
+conversions/promote_09_07	PASS	check	accepted
+conversions/promote_09_08	PASS	check	accepted
+conversions/promote_09_09	PASS	check	accepted
+conversions/promote_09_10	PASS	check	accepted
+conversions/promote_09_11	PASS	check	accepted
+conversions/promote_10_00	PASS	check	accepted
+conversions/promote_10_01	PASS	check	accepted
+conversions/promote_10_02	PASS	check	accepted
+conversions/promote_10_03	PASS	check	accepted
+conversions/promote_10_04	PASS	check	accepted
+conversions/promote_10_05	PASS	check	accepted
+conversions/promote_10_06	PASS	check	accepted
+conversions/promote_10_07	PASS	check	accepted
+conversions/promote_10_08	PASS	check	accepted
+conversions/promote_10_09	PASS	check	accepted
+conversions/promote_10_10	PASS	check	accepted
+conversions/promote_10_11	PASS	check	accepted
+conversions/promote_11_00	PASS	check	accepted
+conversions/promote_11_01	PASS	check	accepted
+conversions/promote_11_02	PASS	check	accepted
+conversions/promote_11_03	PASS	check	accepted
+conversions/promote_11_04	PASS	check	accepted
+conversions/promote_11_05	PASS	check	accepted
+conversions/promote_11_06	PASS	check	accepted
+conversions/promote_11_07	PASS	check	accepted
+conversions/promote_11_08	PASS	check	accepted
+conversions/promote_11_09	PASS	check	accepted
+conversions/promote_11_10	PASS	check	accepted
+conversions/promote_11_11	PASS	check	accepted
+core26/aggregate	PASS	check	accepted
+core26/ambiguous_placeholder	PASS	check	rejected with diagnostic
+core26/array_compare	PASS	check	rejected with diagnostic
+core26/assertion	PASS	check	accepted
+core26/attributes	PASS	check	accepted
+core26/bad_attribute	PASS	check	rejected with diagnostic
+core26/bad_message	PASS	check	rejected with diagnostic
+core26/caught	PASS	check	accepted
+core26/concept_param	PASS	check	accepted
+core26/condition	PASS	check	accepted
+core26/constexpr_binding	PASS	check	accepted
+core26/contract_pre	PASS	check	accepted
+core26/destructure	PASS	check	accepted
+core26/enum_mix	PASS	check	rejected with diagnostic
+core26/enum_real	PASS	check	rejected with diagnostic
+core26/enumerate	PASS	check	accepted
+core26/escaping	PASS	check	rejected with diagnostic
+core26/expand_01	PASS	check	accepted
+core26/expand_02	PASS	check	accepted
+core26/expand_03	PASS	check	accepted
+core26/expand_04	PASS	check	accepted
+core26/expand_05	PASS	check	accepted
+core26/expand_06	PASS	check	accepted
+core26/expand_07	PASS	check	accepted
+core26/expand_08	PASS	check	accepted
+core26/expand_09	PASS	check	accepted
+core26/expand_10	PASS	check	accepted
+core26/expand_11	PASS	check	accepted
+core26/expand_12	PASS	check	accepted
+core26/expand_13	PASS	check	accepted
+core26/expand_14	PASS	check	accepted
+core26/expand_15	PASS	check	accepted
+core26/fold_order	PASS	check	accepted
+core26/heterogeneous	PASS	check	accepted
+core26/incomplete_delete	PASS	check	rejected with diagnostic
+core26/local_indeterminate	PASS	check	accepted
+core26/message	PASS	check	accepted
+core26/new_chars	PASS	check	accepted
+core26/nonbool	PASS	check	rejected with diagnostic
+core26/nonencodable	PASS	check	rejected with diagnostic
+core26/numeric_escape	PASS	check	rejected with diagnostic
+core26/param_init	PASS	check	accepted
+core26/placeholder	PASS	check	accepted
+core26/placeholder_capture	PASS	check	accepted
+core26/placeholder_namespace	PASS	check	rejected with diagnostic
+core26/prefixed	PASS	check	rejected with diagnostic
+core26/reason_call	PASS	check	rejected with diagnostic
+core26/reason_decl	PASS	check	accepted
+core26/reference_convert	PASS	check	rejected with diagnostic
+core26/result_void	PASS	check	rejected with diagnostic
+core26/rethrow	PASS	check	accepted
+core26/return_temp	PASS	check	rejected with diagnostic
+core26/spin_compile_only	PASS	check	accepted
+core26/template_ctad	PASS	check	accepted
+core26/unevaluated	PASS	check	accepted
+core26/union_nontrivial	PASS	check	accepted
+core26/variable_param	PASS	check	accepted
+core26/variadic_comma	PASS	check	accepted
+core26/variadic_friend	PASS	check	accepted
+core26/virtual_base	PASS	check	accepted
+core26/void_cast	PASS	check	accepted
+core26/wrong_void_cast	PASS	check	rejected with diagnostic
+diagnostics/after_delete	PASS	check	rejected with diagnostic
+diagnostics/arity	PASS	check	rejected with diagnostic
+diagnostics/array_reference	PASS	check	rejected with diagnostic
+diagnostics/assign_const	PASS	check	rejected with diagnostic
+diagnostics/auto_conflict	PASS	check	rejected with diagnostic
+diagnostics/auto_no_init	PASS	check	rejected with diagnostic
+diagnostics/bad_escape	PASS	check	rejected with diagnostic
+diagnostics/builtin_only	PASS	check	rejected with diagnostic
+diagnostics/const_drop	PASS	check	rejected with diagnostic
+diagnostics/const_member	PASS	check	rejected with diagnostic
+diagnostics/cv_static	PASS	check	rejected with diagnostic
+diagnostics/cycle	PASS	check	rejected with diagnostic
+diagnostics/default_order	PASS	check	rejected with diagnostic
+diagnostics/default_redecl	PASS	check	rejected with diagnostic
+diagnostics/delete_array	PASS	check	rejected with diagnostic
+diagnostics/deleted_best	PASS	check	rejected with diagnostic
+diagnostics/double_delete	PASS	check	rejected with diagnostic
+diagnostics/double_to_float	PASS	check	rejected with diagnostic
+diagnostics/duplicate_capture	PASS	check	rejected with diagnostic
+diagnostics/duplicate_case	PASS	check	rejected with diagnostic
+diagnostics/duplicate_default	PASS	check	rejected with diagnostic
+diagnostics/duplicate_designator	PASS	check	rejected with diagnostic
+diagnostics/duplicate_field	PASS	check	rejected with diagnostic
+diagnostics/duplicate_sep	PASS	check	rejected with diagnostic
+diagnostics/duplicate_var	PASS	check	rejected with diagnostic
+diagnostics/empty_exp	PASS	check	rejected with diagnostic
+diagnostics/enum_range	PASS	check	rejected with diagnostic
+diagnostics/extra_element	PASS	check	rejected with diagnostic
+diagnostics/fold_and	PASS	check	rejected with diagnostic
+diagnostics/fold_div	PASS	check	rejected with diagnostic
+diagnostics/fold_equal	PASS	check	rejected with diagnostic
+diagnostics/fold_left	PASS	check	rejected with diagnostic
+diagnostics/fold_minus	PASS	check	rejected with diagnostic
+diagnostics/fold_mul	PASS	check	rejected with diagnostic
+diagnostics/fold_or	PASS	check	rejected with diagnostic
+diagnostics/fold_plus	PASS	check	rejected with diagnostic
+diagnostics/fold_rem	PASS	check	rejected with diagnostic
+diagnostics/fold_right	PASS	check	rejected with diagnostic
+diagnostics/fold_xor	PASS	check	rejected with diagnostic
+diagnostics/function_size	PASS	check	rejected with diagnostic
+diagnostics/identical	PASS	check	rejected with diagnostic
+diagnostics/immediate_address	PASS	check	rejected with diagnostic
+diagnostics/inaccessible_base	PASS	check	rejected with diagnostic
+diagnostics/incomplete	PASS	check	rejected with diagnostic
+diagnostics/incomplete_field	PASS	check	rejected with diagnostic
+diagnostics/incomplete_size	PASS	check	rejected with diagnostic
+diagnostics/invalid_covariance	PASS	check	rejected with diagnostic
+diagnostics/late	PASS	check	rejected with diagnostic
+diagnostics/mismatch	PASS	check	rejected with diagnostic
+diagnostics/missing_default	PASS	check	rejected with diagnostic
+diagnostics/missing_exp	PASS	check	rejected with diagnostic
+diagnostics/missing_quote	PASS	check	rejected with diagnostic
+diagnostics/missing_target	PASS	check	rejected with diagnostic
+diagnostics/missing_value	PASS	check	rejected with diagnostic
+diagnostics/mixing	PASS	check	rejected with diagnostic
+diagnostics/modify_external	PASS	check	rejected with diagnostic
+diagnostics/named_zero	PASS	check	rejected with diagnostic
+diagnostics/negative_size	PASS	check	rejected with diagnostic
+diagnostics/non_constexpr_call	PASS	check	rejected with diagnostic
+diagnostics/non_polymorphic	PASS	check	rejected with diagnostic
+diagnostics/nonconst_extent	PASS	check	rejected with diagnostic
+diagnostics/object_escape	PASS	check	rejected with diagnostic
+diagnostics/open_comment	PASS	check	rejected with diagnostic
+diagnostics/outside_class	PASS	check	rejected with diagnostic
+diagnostics/pack_order	PASS	check	rejected with diagnostic
+diagnostics/parameters	PASS	check	rejected with diagnostic
+diagnostics/plus_void_ptr	PASS	check	rejected with diagnostic
+diagnostics/pointer_to_bool	PASS	check	rejected with diagnostic
+diagnostics/pointer_to_ref	PASS	check	rejected with diagnostic
+diagnostics/prvalue	PASS	check	rejected with diagnostic
+diagnostics/read_only	PASS	check	rejected with diagnostic
+diagnostics/read_volatile	PASS	check	rejected with diagnostic
+diagnostics/ref_unbound	PASS	check	rejected with diagnostic
+diagnostics/ref_void	PASS	check	rejected with diagnostic
+diagnostics/repeated_base	PASS	check	rejected with diagnostic
+diagnostics/return_deduction	PASS	check	rejected with diagnostic
+diagnostics/return_only	PASS	check	rejected with diagnostic
+diagnostics/runtime_if	PASS	check	rejected with diagnostic
+diagnostics/scoped_conversion	PASS	check	rejected with diagnostic
+diagnostics/shadow_param	PASS	check	rejected with diagnostic
+diagnostics/short_buffer	PASS	check	rejected with diagnostic
+diagnostics/undeclared	PASS	check	rejected with diagnostic
+diagnostics/unexpanded	PASS	check	rejected with diagnostic
+diagnostics/uninitialised	PASS	check	rejected with diagnostic
+diagnostics/unrelated_subtract	PASS	check	rejected with diagnostic
+diagnostics/virtual_template	PASS	check	rejected with diagnostic
+diagnostics/void_size	PASS	check	rejected with diagnostic
+diagnostics/wrong_kind	PASS	check	rejected with diagnostic
+diagnostics/zero_length	PASS	check	rejected with diagnostic
+draft29/auto_assign	PASS	check	accepted
+draft29/auto_equal	PASS	check	accepted
+draft29/auto_postfix	PASS	check	accepted
+draft29/base_bad_order	PASS	check	rejected with diagnostic
+draft29/capture_order	PASS	check	accepted
+draft29/conditional_false	PASS	check	accepted
+draft29/conditional_noexcept	PASS	check	accepted
+draft29/delete_throw	PASS	check	rejected with diagnostic
+draft29/designated_base	PASS	check	accepted
+draft29/math_names	PASS	check	accepted
+draft29/missing_prefix	PASS	check	rejected with diagnostic
+draft29/mixed_base	PASS	check	accepted
+draft29/named_alias	PASS	check	accepted
+draft29/non_enclosing	PASS	check	rejected with diagnostic
+draft29/null_pointer	PASS	check	accepted
+draft29/octal_0_ll	PASS	check	accepted
+draft29/octal_0_u	PASS	check	accepted
+draft29/octal_0_ull	PASS	check	accepted
+draft29/octal_1_ll	PASS	check	accepted
+draft29/octal_1_u	PASS	check	accepted
+draft29/octal_1_ull	PASS	check	accepted
+draft29/octal_2_ll	PASS	check	accepted
+draft29/octal_2_u	PASS	check	accepted
+draft29/octal_2_ull	PASS	check	accepted
+draft29/octal_3_ll	PASS	check	accepted
+draft29/octal_3_u	PASS	check	accepted
+draft29/octal_3_ull	PASS	check	accepted
+draft29/octal_4_ll	PASS	check	accepted
+draft29/octal_4_u	PASS	check	accepted
+draft29/octal_4_ull	PASS	check	accepted
+draft29/octal_5_ll	PASS	check	accepted
+draft29/octal_5_u	PASS	check	accepted
+draft29/octal_5_ull	PASS	check	accepted
+draft29/octal_6_ll	PASS	check	accepted
+draft29/octal_6_u	PASS	check	accepted
+draft29/octal_6_ull	PASS	check	accepted
+draft29/octal_7_ll	PASS	check	accepted
+draft29/octal_7_u	PASS	check	accepted
+draft29/octal_7_ull	PASS	check	accepted
+draft29/octal_bad	PASS	check	rejected with diagnostic
+draft29/octal_lower	PASS	check	accepted
+draft29/octal_prefix	PASS	check	rejected with diagnostic
+draft29/octal_upper	PASS	check	accepted
+draft29/only_pointer	PASS	check	rejected with diagnostic
+draft29/outer_break	PASS	check	accepted
+draft29/outer_continue	PASS	check	accepted
+draft29/postfix_chain	PASS	check	accepted
+draft29/postfix_dec	PASS	check	accepted
+draft29/postfix_inc	PASS	check	accepted
+draft29/rvalue_default	PASS	check	rejected with diagnostic
+draft29/substitution	PASS	check	accepted
+draft29/switch_label	PASS	check	rejected with diagnostic
+draft29/template_index	PASS	check	accepted
+draft29/template_linkage	PASS	check	accepted
+draft29/unknown_label	PASS	check	rejected with diagnostic
+draft29/virtual_contract	PASS	check	accepted
+grammar/addition	PASS	check	accepted
+grammar/anonymous_typedef	PASS	check	accepted
+grammar/anonymous_union	PASS	check	accepted
+grammar/arrow	PASS	check	accepted
+grammar/assume	PASS	check	accepted
+grammar/attr_balance	PASS	check	accepted
+grammar/attribute_declaration	PASS	check	accepted
+grammar/by_ref	PASS	check	accepted
+grammar/by_value	PASS	check	accepted
+grammar/c_link_block	PASS	check	accepted
+grammar/compound	PASS	check	accepted
+grammar/convert_ref	PASS	check	accepted
+grammar/cv_specifiers	PASS	check	accepted
+grammar/decrement	PASS	check	accepted
+grammar/default_template	PASS	check	accepted
+grammar/delegate	PASS	check	accepted
+grammar/delete_constructor	PASS	check	rejected with diagnostic
+grammar/deleted_cleanup	PASS	check	rejected with diagnostic
+grammar/dependent_type	PASS	check	accepted
+grammar/deprecated	PASS	check	accepted
+grammar/empty	PASS	check	accepted
+grammar/explicit_this	PASS	check	accepted
+grammar/final_derive	PASS	check	rejected with diagnostic
+grammar/final_type	PASS	check	accepted
+grammar/function_try	PASS	check	accepted
+grammar/functional	PASS	check	accepted
+grammar/hidden_nonmember	PASS	check	accepted
+grammar/if_decl	PASS	check	accepted
+grammar/if_init	PASS	check	accepted
+grammar/immediate_context	PASS	check	accepted
+grammar/lambda_template	PASS	check	accepted
+grammar/literal_char	PASS	check	accepted
+grammar/literal_fp	PASS	check	accepted
+grammar/local_class	PASS	check	accepted
+grammar/main_linkage	PASS	check	accepted
+grammar/manifest_context	PASS	check	rejected with diagnostic
+grammar/nested	PASS	check	accepted
+grammar/nested_inline	PASS	check	accepted
+grammar/nested_struct	PASS	check	accepted
+grammar/never	PASS	check	accepted
+grammar/no_capture_pointer	PASS	check	accepted
+grammar/no_throw	PASS	check	accepted
+grammar/nodiscard	PASS	check	accepted
+grammar/opaque	PASS	check	accepted
+grammar/postfix_custom	PASS	check	accepted
+grammar/prefer_fixed	PASS	check	accepted
+grammar/rename_capture	PASS	check	accepted
+grammar/requires_trailing	PASS	check	accepted
+grammar/return_req	PASS	check	accepted
+grammar/scoped_attr	PASS	check	accepted
+grammar/shadow	PASS	check	accepted
+grammar/sizeof_array	PASS	check	accepted
+grammar/static_method	PASS	check	accepted
+grammar/switch_init	PASS	check	accepted
+grammar/two_labels	PASS	check	accepted
+grammar/using_namespace	PASS	check	accepted
+grammar/while_decl	PASS	check	accepted
+language/abstract_object	PASS	check	rejected with diagnostic
+language/alignment	PASS	check	accepted
+language/alt_brackets	PASS	check	accepted
+language/alt_tokens	PASS	check	accepted
+language/ambiguity	PASS	check	rejected with diagnostic
+language/arity	PASS	check	rejected with diagnostic
+language/array_ref	PASS	check	accepted
+language/bad_align	PASS	check	rejected with diagnostic
+language/bad_capture	PASS	check	rejected with diagnostic
+language/bad_digit	PASS	check	rejected with diagnostic
+language/bad_octal	PASS	check	rejected with diagnostic
+language/bad_order	PASS	check	rejected with diagnostic
+language/bad_reinterpret	PASS	check	rejected with diagnostic
+language/bad_return	PASS	check	rejected with diagnostic
+language/bad_shift	PASS	check	rejected with diagnostic
+language/bit_address	PASS	check	rejected with diagnostic
+language/bit_field	PASS	check	accepted
+language/brace_elision	PASS	check	accepted
+language/braced_ucn	PASS	check	accepted
+language/bypass_init	PASS	check	rejected with diagnostic
+language/c_abi	PASS	check	accepted
+language/capture_mutable	PASS	check	accepted
+language/catch_order	PASS	check	rejected with diagnostic
+language/comma_order	PASS	check	accepted
+language/concatenation	PASS	check	accepted
+language/conditional_lvalue	PASS	check	accepted
+language/constinit_invalid	PASS	check	rejected with diagnostic
+language/contextual	PASS	check	accepted
+language/deep_qual	PASS	check	rejected with diagnostic
+language/delimited	PASS	check	accepted
+language/dependent	PASS	check	accepted
+language/designated	PASS	check	accepted
+language/diamond	PASS	check	rejected with diagnostic
+language/discarded	PASS	check	accepted
+language/division_zero	PASS	check	rejected with diagnostic
+language/duplicate_label	PASS	check	rejected with diagnostic
+language/empty_fold	PASS	check	accepted
+language/empty_literal	PASS	check	rejected with diagnostic
+language/empty_member	PASS	check	accepted
+language/enum_type	PASS	check	accepted
+language/equality	PASS	check	accepted
+language/fallthrough	PASS	check	accepted
+language/final_override	PASS	check	rejected with diagnostic
+language/generic_capture	PASS	check	accepted
+language/heap_array	PASS	check	accepted
+language/hex_real	PASS	check	accepted
+language/hidden_friend	PASS	check	accepted
+language/if_consteval	PASS	check	accepted
+language/immediate_only	PASS	check	rejected with diagnostic
+language/inactive_member	PASS	check	rejected with diagnostic
+language/inherit	PASS	check	accepted
+language/init_range	PASS	check	accepted
+language/internal	PASS	check	accepted
+language/keyword_name	PASS	check	rejected with diagnostic
+language/later_member	PASS	check	accepted
+language/leak	PASS	check	rejected with diagnostic
+language/lifetime_end	PASS	check	rejected with diagnostic
+language/likely	PASS	check	accepted
+language/literal_op	PASS	check	accepted
+language/matrix	PASS	check	accepted
+language/member_data	PASS	check	accepted
+language/member_function	PASS	check	accepted
+language/mixed_encoding	PASS	check	rejected with diagnostic
+language/modulo	PASS	check	accepted
+language/named_escape	PASS	check	accepted
+language/namespace_alias	PASS	check	accepted
+language/narrowing	PASS	check	rejected with diagnostic
+language/negative_unsigned	PASS	check	rejected with diagnostic
+language/nested_markers	PASS	check	accepted
+language/noexcept_decay	PASS	check	accepted
+language/noexcept_strengthen	PASS	check	rejected with diagnostic
+language/non_nfc	PASS	check	rejected with diagnostic
+language/null_constant	PASS	check	rejected with diagnostic
+language/point_of_decl	PASS	check	accepted
+language/private	PASS	check	rejected with diagnostic
+language/promotion	PASS	check	accepted
+language/prvalue	PASS	check	accepted
+language/raw_delimiter	PASS	check	accepted
+language/raw_unterminated	PASS	check	rejected with diagnostic
+language/read_past	PASS	check	rejected with diagnostic
+language/recursive_self	PASS	check	accepted
+language/redefined	PASS	check	rejected with diagnostic
+language/ref_qualified	PASS	check	accepted
+language/reference_identity	PASS	check	accepted
+language/separator	PASS	check	accepted
+language/sequence	PASS	check	accepted
+language/shadow	PASS	check	accepted
+language/shared	PASS	check	accepted
+language/short_and	PASS	check	accepted
+language/short_or	PASS	check	accepted
+language/signature	PASS	check	rejected with diagnostic
+language/signed_overflow	PASS	check	rejected with diagnostic
+language/splice_line	FAIL	check	valid rejected
+language/static_functor	PASS	check	accepted
+language/stray_break	PASS	check	rejected with diagnostic
+language/stray_continue	PASS	check	rejected with diagnostic
+language/string_op	PASS	check	accepted
+language/surrogate	PASS	check	rejected with diagnostic
+language/temporary	PASS	check	rejected with diagnostic
+language/tie	PASS	check	rejected with diagnostic
+language/trivial_copy	PASS	check	accepted
+language/type_alias	PASS	check	accepted
+language/unicode_nfc	PASS	check	accepted
+language/using_enum	PASS	check	accepted
+language/utf16_surrogate	PASS	check	accepted
+language/weaker_override	PASS	check	rejected with diagnostic
+link/c_linkage	PASS	execute	ran
+link/external	PASS	execute	ran
+link/global	PASS	execute	ran
+link/inline_object	PASS	execute	ran
+link/internal	PASS	execute	ran
+link/local_static	PASS	execute	ran
+link/template	PASS	execute	ran
+luna_meta/access	PASS	check	accepted
+luna_meta/aggregate	PASS	check	accepted
+luna_meta/alias	PASS	check	accepted
+luna_meta/annotation	PASS	check	accepted
+luna_meta/base_splice	PASS	check	accepted
+luna_meta/bases	PASS	check	accepted
+luna_meta/bitfield	PASS	check	accepted
+luna_meta/class_template	PASS	check	accepted
+luna_meta/classify_bounded_negative	PASS	check	accepted
+luna_meta/classify_bounded_positive	PASS	check	accepted
+luna_meta/classify_class_negative	PASS	check	accepted
+luna_meta/classify_class_positive	PASS	check	accepted
+luna_meta/classify_cv_negative	PASS	check	accepted
+luna_meta/classify_cv_positive	PASS	check	accepted
+luna_meta/classify_enum_negative	PASS	check	accepted
+luna_meta/classify_enum_positive	PASS	check	accepted
+luna_meta/classify_function_negative	PASS	check	accepted
+luna_meta/classify_function_positive	PASS	check	accepted
+luna_meta/classify_lref_negative	PASS	check	accepted
+luna_meta/classify_lref_positive	PASS	check	accepted
+luna_meta/classify_null_negative	PASS	check	accepted
+luna_meta/classify_null_positive	PASS	check	accepted
+luna_meta/classify_pm_negative	PASS	check	accepted
+luna_meta/classify_pm_positive	PASS	check	accepted
+luna_meta/classify_pmf_negative	PASS	check	accepted
+luna_meta/classify_pmf_positive	PASS	check	accepted
+luna_meta/classify_pointer_negative	PASS	check	accepted
+luna_meta/classify_pointer_positive	PASS	check	accepted
+luna_meta/classify_real_negative	PASS	check	accepted
+luna_meta/classify_real_positive	PASS	check	accepted
+luna_meta/classify_rref_negative	PASS	check	accepted
+luna_meta/classify_rref_positive	PASS	check	accepted
+luna_meta/classify_sint_negative	PASS	check	accepted
+luna_meta/classify_sint_positive	PASS	check	accepted
+luna_meta/classify_uint_negative	PASS	check	accepted
+luna_meta/classify_uint_positive	PASS	check	accepted
+luna_meta/classify_unbounded_negative	PASS	check	accepted
+luna_meta/classify_unbounded_positive	PASS	check	accepted
+luna_meta/classify_union_negative	PASS	check	accepted
+luna_meta/classify_union_positive	PASS	check	accepted
+luna_meta/classify_void_negative	PASS	check	accepted
+luna_meta/classify_void_positive	PASS	check	accepted
+luna_meta/constant	PASS	check	accepted
+luna_meta/constness	PASS	check	accepted
+luna_meta/ctor	PASS	check	accepted
+luna_meta/default_arg	PASS	check	accepted
+luna_meta/derived	PASS	check	accepted
+luna_meta/dtor	PASS	check	accepted
+luna_meta/enum_order	PASS	check	accepted
+luna_meta/enum_trait	PASS	check	accepted
+luna_meta/function	PASS	check	accepted
+luna_meta/identifier	PASS	check	accepted
+luna_meta/member_init	PASS	check	accepted
+luna_meta/member_type	PASS	check	accepted
+luna_meta/members	PASS	check	accepted
+luna_meta/mutable_member	PASS	check	accepted
+luna_meta/negative_private	PASS	check	accepted
+luna_meta/negative_protected	PASS	check	accepted
+luna_meta/ns	PASS	check	accepted
+luna_meta/offset	PASS	check	accepted
+luna_meta/parameter	PASS	check	accepted
+luna_meta/parent	PASS	check	accepted
+luna_meta/private_access	PASS	check	accepted
+luna_meta/query_has_default_member_initializer	PASS	check	accepted
+luna_meta/query_has_identifier	PASS	check	accepted
+luna_meta/query_has_template_arguments	PASS	check	accepted
+luna_meta/query_has_virtual_destructor	PASS	check	accepted
+luna_meta/query_is_abstract_type	PASS	check	accepted
+luna_meta/query_is_aggregate_type	PASS	check	accepted
+luna_meta/query_is_arithmetic_type	PASS	check	accepted
+luna_meta/query_is_array_type	PASS	check	accepted
+luna_meta/query_is_base	PASS	check	accepted
+luna_meta/query_is_bounded_array_type	PASS	check	accepted
+luna_meta/query_is_class_member	PASS	check	accepted
+luna_meta/query_is_class_template	PASS	check	accepted
+luna_meta/query_is_class_type	PASS	check	accepted
+luna_meta/query_is_complete_type	PASS	check	accepted
+luna_meta/query_is_compound_type	PASS	check	accepted
+luna_meta/query_is_concept	PASS	check	accepted
+luna_meta/query_is_const_type	PASS	check	accepted
+luna_meta/query_is_empty_type	PASS	check	accepted
+luna_meta/query_is_enum_type	PASS	check	accepted
+luna_meta/query_is_enumerator	PASS	check	accepted
+luna_meta/query_is_final	PASS	check	accepted
+luna_meta/query_is_floating_point_type	PASS	check	accepted
+luna_meta/query_is_function	PASS	check	accepted
+luna_meta/query_is_function_template	PASS	check	accepted
+luna_meta/query_is_function_type	PASS	check	accepted
+luna_meta/query_is_fundamental_type	PASS	check	accepted
+luna_meta/query_is_integral_type	PASS	check	accepted
+luna_meta/query_is_lvalue_reference_type	PASS	check	accepted
+luna_meta/query_is_member_function_pointer_type	PASS	check	accepted
+luna_meta/query_is_member_object_pointer_type	PASS	check	accepted
+luna_meta/query_is_member_pointer_type	PASS	check	accepted
+luna_meta/query_is_namespace	PASS	check	accepted
+luna_meta/query_is_namespace_alias	PASS	check	accepted
+luna_meta/query_is_nonstatic_data_member	PASS	check	accepted
+luna_meta/query_is_null_pointer_type	PASS	check	accepted
+luna_meta/query_is_object_type	PASS	check	accepted
+luna_meta/query_is_override	PASS	check	accepted
+luna_meta/query_is_pointer_type	PASS	check	accepted
+luna_meta/query_is_polymorphic_type	PASS	check	accepted
+luna_meta/query_is_public	PASS	check	accepted
+luna_meta/query_is_reference_type	PASS	check	accepted
+luna_meta/query_is_reflection_type	PASS	check	accepted
+luna_meta/query_is_rvalue_reference_type	PASS	check	accepted
+luna_meta/query_is_scalar_type	PASS	check	accepted
+luna_meta/query_is_scoped_enum_type	PASS	check	accepted
+luna_meta/query_is_signed_type	PASS	check	accepted
+luna_meta/query_is_template	PASS	check	accepted
+luna_meta/query_is_type	PASS	check	accepted
+luna_meta/query_is_type_alias	PASS	check	accepted
+luna_meta/query_is_unbounded_array_type	PASS	check	accepted
+luna_meta/query_is_union_type	PASS	check	accepted
+luna_meta/query_is_unsigned_type	PASS	check	accepted
+luna_meta/query_is_variable	PASS	check	accepted
+luna_meta/query_is_variable_template	PASS	check	accepted
+luna_meta/query_is_virtual	PASS	check	accepted
+luna_meta/query_is_void_type	PASS	check	accepted
+luna_meta/query_is_volatile_type	PASS	check	accepted
+luna_meta/result	PASS	check	accepted
+luna_meta/size	PASS	check	accepted
+luna_meta/static_array	PASS	check	accepted
+luna_meta/static_members	PASS	check	accepted
+luna_meta/static_object	PASS	check	accepted
+luna_meta/static_string	PASS	check	accepted
+luna_meta/structural	PASS	check	accepted
+luna_meta/substitute	PASS	check	accepted
+luna_meta/transform_add_const	PASS	check	accepted
+luna_meta/transform_add_cv	PASS	check	accepted
+luna_meta/transform_add_lvalue_reference	PASS	check	accepted
+luna_meta/transform_add_pointer	PASS	check	accepted
+luna_meta/transform_add_rvalue_reference	PASS	check	accepted
+luna_meta/transform_add_volatile	PASS	check	accepted
+luna_meta/transform_decay	PASS	check	accepted
+luna_meta/transform_make_signed	PASS	check	accepted
+luna_meta/transform_make_unsigned	PASS	check	accepted
+luna_meta/transform_remove_all_extents	PASS	check	accepted
+luna_meta/transform_remove_const	PASS	check	accepted
+luna_meta/transform_remove_cv	PASS	check	accepted
+luna_meta/transform_remove_cvref	PASS	check	accepted
+luna_meta/transform_remove_extent	PASS	check	accepted
+luna_meta/transform_remove_pointer	PASS	check	accepted
+luna_meta/transform_remove_reference	PASS	check	accepted
+luna_meta/transform_remove_volatile	PASS	check	accepted
+luna_meta/var_template	PASS	check	accepted
+luna_meta/varargs	PASS	check	accepted
+luna_std/array	PASS	execute	ran
+luna_std/clamp	PASS	check	accepted
+luna_std/exchange	PASS	execute	ran
+luna_std/floor	PASS	check	accepted
+luna_std/gcd	PASS	check	accepted
+luna_std/inplace	PASS	execute	ran
+luna_std/optional	PASS	execute	ran
+luna_std/popcount	PASS	check	accepted
+luna_std/rotate	PASS	check	accepted
+luna_std/shared	PASS	execute	ran
+luna_std/string	PASS	execute	ran
+luna_std/traits	PASS	check	accepted
+luna_std/tuple	PASS	execute	ran
+luna_std/vector	PASS	execute	ran
+luna_std/width	PASS	check	accepted
+modules/export_template	PASS	execute	ran
+modules/global_fragment	FAIL	build	build failed
+modules/hidden_friend	PASS	execute	ran
+modules/interface	PASS	execute	ran
+modules/private_fragment	PASS	execute	ran
+modules/reexport	PASS	execute	ran
+packs/expr_11_0	PASS	check	accepted
+packs/expr_11_10	PASS	check	accepted
+packs/expr_11_5	PASS	check	accepted
+packs/expr_16_0	PASS	check	accepted
+packs/expr_16_15	PASS	check	accepted
+packs/expr_16_8	PASS	check	accepted
+packs/expr_17_0	PASS	check	accepted
+packs/expr_17_16	PASS	check	accepted
+packs/expr_17_8	PASS	check	accepted
+packs/expr_1_0	PASS	check	accepted
+packs/expr_23_0	PASS	check	accepted
+packs/expr_23_11	PASS	check	accepted
+packs/expr_23_22	PASS	check	accepted
+packs/expr_2_0	PASS	check	accepted
+packs/expr_2_1	PASS	check	accepted
+packs/expr_32_0	PASS	check	accepted
+packs/expr_32_16	PASS	check	accepted
+packs/expr_32_31	PASS	check	accepted
+packs/expr_3_0	PASS	check	accepted
+packs/expr_3_1	PASS	check	accepted
+packs/expr_3_2	PASS	check	accepted
+packs/expr_4_0	PASS	check	accepted
+packs/expr_4_2	PASS	check	accepted
+packs/expr_4_3	PASS	check	accepted
+packs/expr_5_0	PASS	check	accepted
+packs/expr_5_2	PASS	check	accepted
+packs/expr_5_4	PASS	check	accepted
+packs/expr_7_0	PASS	check	accepted
+packs/expr_7_3	PASS	check	accepted
+packs/expr_7_6	PASS	check	accepted
+packs/expr_8_0	PASS	check	accepted
+packs/expr_8_4	PASS	check	accepted
+packs/expr_8_7	PASS	check	accepted
+packs/fold_1	PASS	check	accepted
+packs/fold_11	PASS	check	accepted
+packs/fold_16	PASS	check	accepted
+packs/fold_17	PASS	check	accepted
+packs/fold_2	PASS	check	accepted
+packs/fold_23	PASS	check	accepted
+packs/fold_3	PASS	check	accepted
+packs/fold_32	PASS	check	accepted
+packs/fold_4	PASS	check	accepted
+packs/fold_5	PASS	check	accepted
+packs/fold_7	PASS	check	accepted
+packs/fold_8	PASS	check	accepted
+packs/last_00	PASS	check	accepted
+packs/last_01	PASS	check	accepted
+packs/last_02	PASS	check	accepted
+packs/last_03	PASS	check	accepted
+packs/last_04	PASS	check	accepted
+packs/last_06	PASS	check	accepted
+packs/last_08	PASS	check	accepted
+packs/last_15	PASS	check	accepted
+packs/last_32	PASS	check	accepted
+packs/past_end_1	PASS	check	rejected with diagnostic
+packs/past_end_11	PASS	check	rejected with diagnostic
+packs/past_end_16	PASS	check	rejected with diagnostic
+packs/past_end_17	PASS	check	rejected with diagnostic
+packs/past_end_2	PASS	check	rejected with diagnostic
+packs/past_end_23	PASS	check	rejected with diagnostic
+packs/past_end_3	PASS	check	rejected with diagnostic
+packs/past_end_32	PASS	check	rejected with diagnostic
+packs/past_end_4	PASS	check	rejected with diagnostic
+packs/past_end_5	PASS	check	rejected with diagnostic
+packs/past_end_7	PASS	check	rejected with diagnostic
+packs/past_end_8	PASS	check	rejected with diagnostic
+packs/type_11_0	PASS	check	accepted
+packs/type_11_10	PASS	check	accepted
+packs/type_11_5	PASS	check	accepted
+packs/type_16_0	PASS	check	accepted
+packs/type_16_15	PASS	check	accepted
+packs/type_16_8	PASS	check	accepted
+packs/type_17_0	PASS	check	accepted
+packs/type_17_16	PASS	check	accepted
+packs/type_17_8	PASS	check	accepted
+packs/type_1_0	PASS	check	accepted
+packs/type_23_0	PASS	check	accepted
+packs/type_23_11	PASS	check	accepted
+packs/type_23_22	PASS	check	accepted
+packs/type_2_0	PASS	check	accepted
+packs/type_2_1	PASS	check	accepted
+packs/type_32_0	PASS	check	accepted
+packs/type_32_16	PASS	check	accepted
+packs/type_32_31	PASS	check	accepted
+packs/type_3_0	PASS	check	accepted
+packs/type_3_1	PASS	check	accepted
+packs/type_3_2	PASS	check	accepted
+packs/type_4_0	PASS	check	accepted
+packs/type_4_2	PASS	check	accepted
+packs/type_4_3	PASS	check	accepted
+packs/type_5_0	PASS	check	accepted
+packs/type_5_2	PASS	check	accepted
+packs/type_5_4	PASS	check	accepted
+packs/type_7_0	PASS	check	accepted
+packs/type_7_3	PASS	check	accepted
+packs/type_7_6	PASS	check	accepted
+packs/type_8_0	PASS	check	accepted
+packs/type_8_4	PASS	check	accepted
+packs/type_8_7	PASS	check	accepted
+ref_errors/drop_const_00	PASS	check	rejected with diagnostic
+ref_errors/drop_const_01	PASS	check	rejected with diagnostic
+ref_errors/drop_const_02	PASS	check	rejected with diagnostic
+ref_errors/drop_const_03	PASS	check	rejected with diagnostic
+ref_errors/drop_const_04	PASS	check	rejected with diagnostic
+ref_errors/drop_const_05	PASS	check	rejected with diagnostic
+ref_errors/drop_const_06	PASS	check	rejected with diagnostic
+ref_errors/drop_const_07	PASS	check	rejected with diagnostic
+ref_errors/drop_const_08	PASS	check	rejected with diagnostic
+ref_errors/drop_const_09	PASS	check	rejected with diagnostic
+ref_errors/drop_const_10	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_00	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_01	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_02	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_03	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_04	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_05	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_06	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_07	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_08	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_09	PASS	check	rejected with diagnostic
+ref_errors/drop_volatile_10	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_00	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_01	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_02	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_03	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_04	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_05	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_06	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_07	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_08	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_09	PASS	check	rejected with diagnostic
+ref_errors/lref_prvalue_10	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_00	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_01	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_02	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_03	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_04	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_05	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_06	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_07	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_08	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_09	PASS	check	rejected with diagnostic
+ref_errors/rref_lvalue_10	PASS	check	rejected with diagnostic
+references/collapse_00	PASS	check	accepted
+references/collapse_01	PASS	check	accepted
+references/collapse_02	PASS	check	accepted
+references/collapse_03	PASS	check	accepted
+references/collapse_04	PASS	check	accepted
+references/collapse_05	PASS	check	accepted
+references/collapse_06	PASS	check	accepted
+references/collapse_07	PASS	check	accepted
+references/collapse_08	PASS	check	accepted
+references/collapse_09	PASS	check	accepted
+references/collapse_10	PASS	check	accepted
+references/collapse_11	PASS	check	accepted
+references/collapse_12	PASS	check	accepted
+references/collapse_13	PASS	check	accepted
+references/collapse_14	PASS	check	accepted
+references/collapse_15	PASS	check	accepted
+references/collapse_16	PASS	check	accepted
+references/collapse_17	PASS	check	accepted
+references/collapse_18	PASS	check	accepted
+references/collapse_19	PASS	check	accepted
+references/collapse_20	PASS	check	accepted
+references/collapse_21	PASS	check	accepted
+references/collapse_22	PASS	check	accepted
+references/collapse_23	PASS	check	accepted
+references/collapse_24	PASS	check	accepted
+references/collapse_25	PASS	check	accepted
+references/collapse_26	PASS	check	accepted
+references/collapse_27	PASS	check	accepted
+references/collapse_28	PASS	check	accepted
+references/collapse_29	PASS	check	accepted
+references/collapse_30	PASS	check	accepted
+references/collapse_31	PASS	check	accepted
+references/collapse_32	PASS	check	accepted
+references/collapse_33	PASS	check	accepted
+references/collapse_34	PASS	check	accepted
+references/collapse_35	PASS	check	accepted
+references/collapse_36	PASS	check	accepted
+references/collapse_37	PASS	check	accepted
+references/collapse_38	PASS	check	accepted
+references/collapse_39	PASS	check	accepted
+references/collapse_40	PASS	check	accepted
+references/collapse_41	PASS	check	accepted
+references/collapse_42	PASS	check	accepted
+references/collapse_43	PASS	check	accepted
+references/collapse_44	PASS	check	accepted
+references/collapse_45	PASS	check	accepted
+references/collapse_46	PASS	check	accepted
+references/collapse_47	PASS	check	accepted
+references/collapse_48	PASS	check	accepted
+references/collapse_49	PASS	check	accepted
+references/collapse_50	PASS	check	accepted
+references/collapse_51	PASS	check	accepted
+references/collapse_52	PASS	check	accepted
+references/collapse_53	PASS	check	accepted
+references/collapse_54	PASS	check	accepted
+references/collapse_55	PASS	check	accepted
+references/collapse_56	PASS	check	accepted
+references/collapse_57	PASS	check	accepted
+references/collapse_58	PASS	check	accepted
+references/collapse_59	PASS	check	accepted
+references/collapse_60	PASS	check	accepted
+references/collapse_61	PASS	check	accepted
+references/collapse_62	PASS	check	accepted
+references/collapse_63	PASS	check	accepted
+reflection/choose_type	PASS	check	accepted
+reflection/class_template	PASS	check	accepted
+reflection/cv_identity	PASS	check	accepted
+reflection/enumerator	PASS	check	accepted
+reflection/identity	PASS	check	accepted
+reflection/incomplete	PASS	check	accepted
+reflection/member	PASS	check	accepted
+reflection/member_ptr	PASS	check	accepted
+reflection/named_function	PASS	check	accepted
+reflection/namespace	PASS	check	accepted
+reflection/non_transparent	PASS	check	rejected with diagnostic
+reflection/not_info	PASS	check	rejected with diagnostic
+reflection/overload	PASS	check	rejected with diagnostic
+reflection/splice_const	PASS	check	rejected with diagnostic
+reflection/tag	PASS	check	accepted
+reflection/template_value	PASS	check	accepted
+reflection/transparent	PASS	check	accepted
+reflection/type_alias	PASS	check	accepted
+reflection/type_not_value	PASS	check	rejected with diagnostic
+reflection/variable	PASS	check	accepted
+runtime/adjust_this	PASS	execute	ran
+runtime/aliasing	PASS	execute	ran
+runtime/array_lifetime	PASS	execute	ran
+runtime/assignment	PASS	execute	ran
+runtime/capture_ref	PASS	execute	ran
+runtime/catch_base	PASS	execute	ran
+runtime/consteval_branch	PASS	execute	ran
+runtime/copy_capture	PASS	execute	ran
+runtime/ctor_dispatch	PASS	execute	ran
+runtime/dispatch	PASS	execute	ran
+runtime/entry	PASS	execute	ran
+runtime/global_ctor	PASS	execute	ran
+runtime/indirect	PASS	execute	ran
+runtime/init_order	PASS	execute	ran
+runtime/jump	PASS	execute	ran
+runtime/jump_table	PASS	execute	ran
+runtime/lifetime_extended	PASS	execute	ran
+runtime/local_static	PASS	execute	ran
+runtime/loops	PASS	execute	ran
+runtime/mixed_call	PASS	execute	ran
+runtime/partial_ctor	PASS	execute	ran
+runtime/pointer_member	PASS	execute	ran
+runtime/recursion	PASS	execute	ran
+runtime/rethrow	PASS	execute	ran
+runtime/reverse_cleanup	PASS	execute	ran
+runtime/rtti	PASS	execute	ran
+runtime/sequenced	PASS	execute	ran
+runtime/struct_return	PASS	execute	ran
+runtime/unwind	PASS	execute	ran
+runtime/virtual_delete	PASS	execute	ran
+runtime/virtual_diamond	PASS	execute	ran
+runtime/wide_call	PASS	execute	ran
+stress/bind_many_1	PASS	check	accepted
+stress/bind_many_127	PASS	check	accepted
+stress/bind_many_16	PASS	check	accepted
+stress/bind_many_2	PASS	check	accepted
+stress/bind_many_256	PASS	check	accepted
+stress/bind_many_31	PASS	check	accepted
+stress/bind_many_4	PASS	check	accepted
+stress/bind_many_64	PASS	check	accepted
+stress/bind_many_7	PASS	check	accepted
+stress/bind_many_8	PASS	check	accepted
+stress/constexpr_steps_1	PASS	check	accepted
+stress/constexpr_steps_127	PASS	check	accepted
+stress/constexpr_steps_16	PASS	check	accepted
+stress/constexpr_steps_2	PASS	check	accepted
+stress/constexpr_steps_256	PASS	check	accepted
+stress/constexpr_steps_31	PASS	check	accepted
+stress/constexpr_steps_4	PASS	check	accepted
+stress/constexpr_steps_64	PASS	check	accepted
+stress/constexpr_steps_7	PASS	check	accepted
+stress/constexpr_steps_8	PASS	check	accepted
+stress/template_depth_1	PASS	check	accepted
+stress/template_depth_127	PASS	check	accepted
+stress/template_depth_16	PASS	check	accepted
+stress/template_depth_2	PASS	check	accepted
+stress/template_depth_256	PASS	check	accepted
+stress/template_depth_31	PASS	check	accepted
+stress/template_depth_4	PASS	check	accepted
+stress/template_depth_64	PASS	check	accepted
+stress/template_depth_7	PASS	check	accepted
+stress/template_depth_8	PASS	check	accepted
+templates/adl_friend	PASS	check	accepted
+templates/conflict	PASS	check	rejected with diagnostic
+templates/deduction_guide	PASS	check	accepted
+templates/default_arg	PASS	check	accepted
+templates/dependent_base	PASS	check	accepted
+templates/dependent_template	PASS	check	accepted
+templates/discarded_assert	PASS	check	accepted
+templates/duplicate_default	PASS	check	rejected with diagnostic
+templates/float_arg	PASS	check	accepted
+templates/instantiate	PASS	check	accepted
+templates/literal_pointer	PASS	check	rejected with diagnostic
+templates/member_type	PASS	check	accepted
+templates/mismatched_packs	PASS	check	rejected with diagnostic
+templates/mutable_parameter	PASS	check	rejected with diagnostic
+templates/nested_expansion	PASS	check	accepted
+templates/non_deduced	PASS	check	rejected with diagnostic
+templates/ordered	PASS	check	accepted
+templates/overload	PASS	check	accepted
+templates/pack_capture	PASS	check	accepted
+templates/partial_order	PASS	check	accepted
+templates/recursive	PASS	check	accepted
+templates/rejects	PASS	check	rejected with diagnostic
+templates/sfinae	PASS	check	accepted
+templates/short_circuit	PASS	check	accepted
+templates/specialization	PASS	check	accepted
+templates/structural	PASS	check	accepted
+templates/template_template	PASS	check	accepted
+templates/two_phase	PASS	check	accepted
+units/dotted	PASS	check	accepted
+units/export_set	PASS	check	accepted
+units/global	PASS	check	accepted
+units/global_main	PASS	check	accepted
+units/partition	PASS	check	accepted
+units/private	PASS	check	accepted
+units/simple	PASS	check	accepted

@@ -44,6 +44,7 @@ Exit status 0 means the call returned 42. To produce a relocatable object, use `
 - `--std=26` selects the default LBMI profile. Use `--std=29` throughout the build for the C++29 profile. Profile and platform checks do not imply complete standard coverage.
 - Native writes LBMI v3. Full archives include interface source text and dependencies. Treat them as source distributions. With `--bmi-thin`, external archives are referenced by name and SHA-256. Place dependencies beside the parent as `Name.bmi` files or map them explicitly with `-fmodule-file`.
 - Native validates the format and digest of LBMI v2 and v3 inputs. Declaration-only archives can supply executable scalar functions in the supported x86-64 subset of LMIR v1. Clang PCM and LBMI are separate formats.
-- `--check` examines declarations and ordinary free function bodies in the input file. Build and run the client to exercise templates and imported implementations. An uncaught throw terminates a freestanding program without an unwinder. Handling exceptions with `try` and `catch` requires an exception runtime.
+- `--check` checks the input and its dependencies. Build and run the client to exercise imported implementations. Catch Native exceptions before returning across a foreign interface.
+- The old LMIR v1 fence instruction has no memory order. Native rejects it. Rebuild this module from source for the selected target.
 
 Run `python3 -m Tools.check_lbmi` from the repository root. It constructs both archive versions and runs Native with no external compiler on its search path. Run `python3 -m Tools.check_native_sdk --all` to exercise all SDK modules and library examples.

@@ -17,9 +17,9 @@ Russian pages: [../ru/index.md](../ru/index.md).
 
 ## Language
 
-Luna compiles contemporary C++: **C++26** and the **C++29** draft. The philosophy, measured Native coverage and the recode sample tables are in [language.md](language.md).
+The self-hosted driver supports C++26 and selected features of the C++29 draft. See [language.md](language.md) for tested programs, limits and per-case results.
 
-Native reads modules, templates, classes and the modern compile-time forms that the self-hosted compiler itself uses. The C preprocessor stays outside this language. Foreign `.o` files are outside the Native image writer. The historical lunac/Skarn route is documented separately in the older `Documentations/*.md` notes.
+Luna uses named modules without a preprocessor. Use the same driver to [build and import LBMI](modules.md). For calls across languages, emit an object with `-c` and use the target linker.
 
 ## Targets
 
@@ -27,6 +27,7 @@ Native reads modules, templates, classes and the modern compile-time forms that 
 |---|---|---|
 | Linux x86-64 | ELF64 ET_EXEC | `Sources/Driver/Linux` |
 | Windows x86-64 | PE32+ | `Sources/Driver/Windows` |
+| NextOS x86-64 | Vela | `Sources/Driver/NextOS.cpp` |
 | macOS x86-64 | Mach-O | `Sources/Driver/MacOS` |
 
-The Linux driver also accepts `--target=linux|windows|macos`.
+The Linux driver also accepts `--target=linux|windows|macos|nextos`.
