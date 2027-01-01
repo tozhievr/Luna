@@ -39,8 +39,74 @@ def legacy(version, last=2, *, fence=False):
     return seal(header + directory + code)
 
 
+def implementations(folder, driver):
+    (folder / 'api').mkdir()
+    (folder / 'src').mkdir()
+    primary = folder / 'api/Export.cppm'
+    body = folder / 'src/Impl.cpp'
+    user = folder / 'Main.cpp'
+    api = 'export module Arith; int scale(){return 2;} export int Twice(int);'
+    impl = 'module Arith; int Twice(int n){return n*scale();}'
+    call = 'import Arith; int main(){return Twice(21);}'
+    units = ['Main.cpp', 'src/Impl.cpp', 'api/Export.cppm']
+
+    def run(*args, status=0):
+        return execute(folder, driver, f'--std={revision}', *args, status=status)
+
+    def program(*args):
+        run(*args, '-o', 'impl')
+        execute(folder, folder / 'impl', status=42)
+
+    for revision in (26, 29):
+        primary.write_text(api)
+        body.write_text(impl)
+        user.write_text(call)
+        program(*units)
+        program(*reversed(units))
+        run('--emit=bmi', units[-1], '-o', 'Arith.bmi')
+        primary.unlink()
+        mapping = '-fmodule-file=Arith=Arith.bmi'
+        program(mapping, *units[:2])
+        program(mapping, *reversed(units[:2]))
+        (folder / 'Arith.ixx').write_text(api)
+        program('-I', '.', *reversed(units[:2]))
+        (folder / 'Arith.ixx').unlink()
+        primary.write_text(api)
+        (folder / 'Other.cpp').write_text('int Twice(int n){return n;}')
+        program('Other.cpp', *units)
+        (folder / 'Other.cpp').write_text(impl)
+        assert b'duplicate external' in run('Other.cpp', *units, '-o', 'dup', status=1).stderr
+        user.write_text('import Arith; int main(){return scale();}')
+        assert b'unresolved' in run(*units, '-o', 'hidden', status=1).stderr
+        user.write_text(call)
+        primary.write_text(api.replace('int scale', 'static int scale'))
+        assert b'unresolved' in run(*units, '-o', 'local', status=1).stderr
+        primary.write_text(api + ' module :private; int i;')
+        assert b'private fragment' in run('--check', *units, status=1).stderr
+        primary.write_text(api)
+        for text, diagnostic in [
+            ('export import Arith;', b'cannot export'),
+            ('int f(); export int Twice(int);', b'cannot export'),
+            ('import Arith;', b'already imports'),
+            ('long Twice(int n){return n;}', b'incompatible'),
+            ('int Twice(int n) noexcept {return n;}', b'exception specification'),
+        ]:
+            body.write_text('module Arith; ' + text)
+            assert diagnostic in run('--check', *units, status=1).stderr
+        body.write_text(impl)
+        assert b'not an interface' in run(mapping, '--emit=bmi', units[1], '-o', 'bad.bmi', status=1).stderr
+        primary.write_text(api.replace('int scale(){return 2;}', 'extern int scale;'))
+        body.write_text('module; module Arith; int scale=2; int Twice(int n){return n*scale;}')
+        program(*units)
+        primary.write_text('export module Arith; export int Twice(int);')
+        body.write_text('module Arith; import :detail; int Twice(int n){return n*scale();}')
+        (folder / 'Part.ixx').write_text('export module Arith:detail; export int scale(){return 2;}')
+        program(*units, 'Part.ixx')
+
+
 def check(folder):
     driver = ROOT / 'build/luna'
+    implementations(folder, driver)
 
     def run(*args, status=0):
         return execute(folder, driver, '--std=29', *args, status=status)
@@ -134,4 +200,4 @@ def check(folder):
 if __name__ == '__main__':
     with TemporaryDirectory(prefix='luna-lbmi-') as tmp:
         check(Path(tmp))
-    print('Native LBMI v2/v3, LMIR, thin imports, integrity and NPABI passed')
+    print('Native implementation units, LBMI v2/v3, LMIR, thin imports, integrity and NPABI passed')

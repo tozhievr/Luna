@@ -33,11 +33,12 @@ export namespace luna::native
         Id stem = 0;
         if (!header && Take(w, ':'))
         {
-            if (!unit.Named || !unit.Stem) return Fail(w, "partition outside a named module");
-            stem = unit.Stem;
-            if (stem < unit.Prefix || length + (stem - unit.Prefix) >= 215)
+            const auto& owner = w.Files[unit.Primary ? unit.Primary : w.File];
+            if (!owner.Named || !owner.Stem) return Fail(w, "partition outside a named module");
+            stem = owner.Stem;
+            if (stem < owner.Prefix || length + (stem - owner.Prefix) >= 215)
                 return Limit(w, "partition path too long");
-            for (Id i = unit.Prefix; i < stem; ++i) path[length++] = unit.Path[i];
+            for (Id i = owner.Prefix; i < stem; ++i) path[length++] = owner.Path[i];
             path[length++] = '-';
         }
         for (;;)
@@ -65,12 +66,12 @@ export namespace luna::native
         path[length++] = 'i';
         path[length++] = 'x';
         path[length++] = 'x';
-        // Explicit inputs can live in different directories. Their
-        // declared names have priority over implicit file-based imports.
+        // RegisterInput gives explicit inputs priority. Once resolved, a
+        // named interface has one identity even across distinct import roots.
         for (Id i = 1; i <= w.Modules; ++i)
         {
             const auto& file = w.Files[i];
-            if (!file.Input || !file.Named || (primary && i == w.File)) continue;
+            if (!file.Named || (header && i == w.File)) continue;
             if (file.Length - file.Prefix != length - w.RootLength ||
                 !Same(file.Path + file.Prefix, path + w.RootLength, length - w.RootLength)) continue;
             if (primary) return Fail(w, "duplicate module interface");
@@ -94,8 +95,8 @@ export namespace luna::native
         if (At(w, "module") && w.Stream[w.Position + 1].Kind == ';')
         {
             w.Position += 2;
-            if (!At(w, "export") || !Is(w, w.Position + 1, "module"))
-                return Fail(w, "expected named interface after global module fragment");
+            if (!At(w, "module") && (!At(w, "export") || !Is(w, w.Position + 1, "module")))
+                return Fail(w, "expected named module after global module fragment");
         }
         return true;
     }
@@ -153,10 +154,30 @@ export namespace luna::native
             }
             else w.Position = first;
         }
+        else if (!imported && At(w, "module"))
+        {
+            // Implementation units name their interface; the body still
+            // belongs to this translation unit.
+            ++w.Position;
+            if (archives.Emit) return Fail(w, "a module implementation is not an interface");
+            Id primary = ImportName(w);
+            Id resume = w.Position;
+            if (!primary) return false;
+            if (w.Files[primary].Input) InputRoot(w, w.Files[primary]);
+            if (!Visit(w, primary, true)) return false;
+            if (w.Files[primary].Input) InputRoot(w, file);
+            w.File = id;
+            w.Position = resume;
+            if (!w.Files[primary].Named) return Fail(w, "expected a primary module interface");
+            file.Primary = primary;
+            for (Id i = 0; i < ModuleLimit / 64; ++i)
+                file.Visible[i] |= w.Files[primary].Exports[i];
+        }
         while (!w.Status)
         {
             Id start = w.Position;
             bool reexport = Eat(w, "export");
+            if (reexport && file.Primary) return Fail(w, "cannot export from a module implementation");
             if (file.Named && At(w, "module") && w.Stream[w.Position + 1].Kind == ':')
             {
                 w.Position = start;
@@ -171,6 +192,7 @@ export namespace luna::native
             Id dependency = ImportName(w);
             Id resume = w.Position;
             if (!dependency) return false;
+            if (dependency == file.Primary) return Fail(w, "implementation already imports its own module");
             if (w.Files[dependency].Input) InputRoot(w, w.Files[dependency]);
             if (!Visit(w, dependency, true)) return false;
             if (w.Files[dependency].Input) InputRoot(w, file);

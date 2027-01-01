@@ -22,6 +22,14 @@ export namespace luna::native
         return !fn.Owner && !fn.Origin && !Abbreviated(w, fn.SymbolId);
     }
 
+    // An implementation belongs to its primary interface for linkage.
+    // Ordinary translation units share the global module.
+    auto LinkageOwner(Workspace& w, Id id) noexcept -> Id
+    {
+        const auto& file = w.Files[id];
+        return file.Primary ? file.Primary : file.Named ? id : 0;
+    }
+
     // The substituted parameter types alone cannot distinguish f<1>()
     // from f<2>(). Compare the template arguments as well as the signature.
     auto BindInstantiation(Workspace& w, Function& fn) noexcept -> bool
@@ -36,8 +44,7 @@ export namespace luna::native
             const auto& other = w.Names[id];
             if (other.Scope != origin.Scope || other.Name != origin.Name || other.Kind != GenericFunction ||
                 !w.Files[other.ModuleId].Input || (other.Flags & Static)) continue;
-            if (other.ModuleId != origin.ModuleId &&
-                (w.Files[other.ModuleId].Named || w.Files[origin.ModuleId].Named)) continue;
+            if (LinkageOwner(w, other.ModuleId) != LinkageOwner(w, origin.ModuleId)) continue;
             const auto& primary = w.Patterns[other.Offset];
             if (primary.Count != pattern.Count || primary.Owner) continue;
             for (Id k = primary.First; k; k = w.Instances[k].Next)
@@ -62,6 +69,14 @@ export namespace luna::native
 
     auto BindUnits(Workspace& w) noexcept -> bool
     {
+        for (Id i = 1; i <= w.Modules; ++i)
+        {
+            const auto& file = w.Files[i];
+            if (!file.Primary || !w.Files[file.Primary].PrivateFragment) continue;
+            w.File = i;
+            w.Position = file.First;
+            return Fail(w, "module with a private fragment cannot have implementation units");
+        }
         Id main = 0;
         for (Id i = 1; i <= w.Symbols; ++i)
         {
@@ -92,9 +107,11 @@ export namespace luna::native
                 const auto& other = w.Names[j];
                 if (other.Scope != symbol.Scope || other.Name != symbol.Name ||
                     other.Kind != symbol.Kind || !UnitSymbol(w, other)) continue;
-                if (symbol.ModuleId != other.ModuleId &&
-                    (w.Files[symbol.ModuleId].Named || w.Files[other.ModuleId].Named)) continue;
+                if (LinkageOwner(w, symbol.ModuleId) != LinkageOwner(w, other.ModuleId)) continue;
                 if (symbol.Kind == Routine && !SameParameters(w, symbol.Offset, other.Offset)) continue;
+                if (symbol.Kind == Routine && (w.Files[symbol.ModuleId].Primary || w.Files[other.ModuleId].Primary) &&
+                    ((w.Routines[symbol.Offset].Flags ^ w.Routines[other.Offset].Flags) & NoThrow))
+                    return Fail(w, "conflicting exception specification");
                 if (symbol.TypeId != other.TypeId || ((symbol.Flags ^ other.Flags) & MsAbi))
                     return Fail(w, "incompatible external definition");
                 if (other.Kind == Routine ? !w.Routines[other.Offset].Body :

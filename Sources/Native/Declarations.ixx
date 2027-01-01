@@ -7380,6 +7380,11 @@ export namespace luna::native
                 file.PrivateFragment = true;
                 continue;
             }
+            if (file.Primary && At(w, "export"))
+            {
+                Fail(w, "cannot export from a module implementation");
+                return;
+            }
             if (file.PrivateFragment && At(w, "export"))
             {
                 Fail(w, "cannot export from a private module fragment");

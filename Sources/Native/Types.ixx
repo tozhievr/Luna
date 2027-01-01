@@ -399,6 +399,7 @@ export namespace luna::native
         const auto& item = w.Names[id];
         Id file = item.ModuleId;
         if (file == w.File || item.Kind == Namespace) return true;
+        if (file && w.Files[w.File].Primary == file && !(item.Flags & Static)) return true;
         // Member lookup follows the identity of an already resolved type.
         // Its declaring module need not be a direct import of the caller.
         if (w.Regions[item.Scope].Record) return true;
