@@ -687,7 +687,7 @@ export namespace luna::native
         return true;
     }
 
-    auto Instantiate(Workspace& w, Id index, const Word* keys) noexcept -> Id;
+    auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe = false) noexcept -> Id;
 
     // A later constraint may refer to members that only exist when its
     // predecessor succeeds. Never instantiate it just to find its end.
@@ -2810,7 +2810,7 @@ export namespace luna::native
 
     // A specialization gets a private lexical parent containing only its
     // template arguments. Siblings never mutate each other's type bindings.
-    auto Instantiate(Workspace& w, Id index, const Word* keys) noexcept -> Id
+    auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe) noexcept -> Id
     {
         Id instance = InstanceFor(w, index, keys);
         auto& item = w.Instances[instance];
@@ -2884,9 +2884,9 @@ export namespace luna::native
             allowed = Constraints(w);
             w.Position = pattern.Body;
         }
-        if (!allowed)
+        if (!allowed || probe)
         {
-            if (original.Kind != GenericFunction || w.Status)
+            if (!probe && (original.Kind != GenericFunction || w.Status))
                 Fail(w, "template constraint not satisfied");
             w.File = file;
             w.Position = pos;
@@ -2895,7 +2895,7 @@ export namespace luna::native
             w.HalfAngle = outerHalf;
             w.ActiveInstance = parentInstance;
             --w.Recursion;
-            return 0;
+            return allowed ? pattern.SymbolId : 0;
         }
         w.Specializing = pattern.Partial ? pattern.Arguments : 0;
         bool guide = original.Kind == GenericRecord && original.Offset != index;
@@ -3197,6 +3197,13 @@ export namespace luna::native
             }
         }
         valid = valid && Kind(w) == '>';
+        if (valid && pattern.Requires)
+        {
+            // Unsatisfied constraints remove this specialization before
+            // ranking. Do not instantiate its class body during the probe.
+            valid = Instantiate(w, index, keys, true) != 0;
+            if (valid) ++specificity;
+        }
         for (Id i = 0; i < pattern.Count && valid && !w.Status; ++i)
         {
             if (!pattern.Constraints[i]) continue;
@@ -3533,7 +3540,11 @@ export namespace luna::native
             }
             if (Eat(w, "typename"))
             {
-                if (!TypeName(w)) satisfied = false;
+                if (!TypeName(w))
+                {
+                    satisfied = false;
+                    while (Kind(w) && Kind(w) != ';' && Kind(w) != '}') Group(w);
+                }
                 Need(w, ';');
                 continue;
             }
