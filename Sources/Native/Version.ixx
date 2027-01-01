@@ -8,6 +8,6 @@ export namespace luna::native
 {
     auto CompilerVersion() noexcept -> const char*
     {
-        return "Luna Native 1.0.3";
+        return "Luna Native 1.0.4";
     }
 }
