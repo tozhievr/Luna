@@ -260,25 +260,8 @@ export namespace luna::native
                 for (Id i = 0; i < candidate.Count && extra; ++i) extra = w.Tree[extra].Next;
             if (!existing || ((candidate.Flags & Variadic) && extra))
             {
-                Id generic = BestTemplate(w, symbol, args);
-                if (generic)
-                {
-                    Id match = Deduce(w, generic, args);
-                    const auto& decl = w.Names[generic];
-                    for (Id id = symbol; id && !match && !w.Status; id = w.Names[id].Next)
-                    {
-                        const auto& other = w.Names[id];
-                        if (id == generic || other.Kind != GenericFunction ||
-                            other.Name != decl.Name || other.Scope != decl.Scope ||
-                            (other.ModuleId != decl.ModuleId && !Visible(w, id))) continue;
-                        Id file = w.File;
-                        w.File = other.ModuleId;
-                        Id rank = Candidate(w, id, args);
-                        w.File = file;
-                        if (rank) match = Deduce(w, id, args);
-                    }
-                    if (match) symbol = match;
-                }
+                Id match = DeduceCallable(w, symbol, args);
+                if (match) symbol = match;
             }
         }
         Id signature = w.Tree[target].TypeId;

@@ -2257,6 +2257,24 @@ def check(folder, driver):
         rejects('constexpr auto x = __builtin_bit_cast(void*, 0ull);', revision=revision)
         rejects('constexpr bool x = __builtin_bit_cast(bool, static_cast<char>(3));', revision=revision)
 
+    for revision in (26, 29):
+        program("""
+            template<class T> requires (__is_same(T,double))
+            constexpr int kind(T) { return 41; }
+            template<class T> requires (__is_same(T,int))
+            constexpr int kind(T) { return 1; }
+            static_assert(kind(0.0) == 41);
+            static_assert(kind(0) == 1);
+            int main(){return kind(1.0) + kind(1);}
+        """, status=42, revision=revision)
+        rejects("""
+            template<class T> requires (__is_same(T,double))
+            constexpr int kind(T) { return 41; }
+            template<class T> requires (__is_same(T,int))
+            constexpr int kind(T) { return 1; }
+            static_assert(kind(0.0f) == 1);
+        """, revision=revision)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -1977,6 +1977,8 @@ export namespace luna::native
 
     // Supply the same argument types to deduction as a runtime call. The
     // nodes are scratch storage, and no argument expression is replayed.
+    auto DeduceCallable(Workspace& w, Id symbol, Id args) noexcept -> Id;
+
     auto ConstDeduce(Workspace& w, Id symbol, const Id* types, Id count) noexcept -> Id
     {
         Id saved = w.Nodes;
@@ -1990,8 +1992,8 @@ export namespace luna::native
             node.Flags = node.TypeId != types[i] && !RValueReference(w, types[i]) ? LValue : 0;
             node.Next = i + 1 < count ? w.Nodes + 1 : 0;
         }
-        Id best = w.Names[symbol].Kind == GenericRecord ? symbol : BestTemplate(w, symbol, first);
-        Id result = best ? Deduce(w, best, first) : 0;
+        Id result = w.Names[symbol].Kind == GenericRecord ? Deduce(w, symbol, first)
+            : DeduceCallable(w, symbol, first);
         w.Nodes = saved;
         return result;
     }
@@ -2697,6 +2699,29 @@ export namespace luna::native
             }
         }
         return best;
+    }
+
+    // A structurally matching pattern can fail its requires-clause. Both
+    // constant evaluation and runtime calls must try the other overloads.
+    auto DeduceCallable(Workspace& w, Id symbol, Id args) noexcept -> Id
+    {
+        Id generic = BestTemplate(w, symbol, args);
+        if (!generic) return 0;
+        Id match = Deduce(w, generic, args);
+        const auto& decl = w.Names[generic];
+        for (Id id = symbol; id && !match && !w.Status; id = w.Names[id].Next)
+        {
+            const auto& other = w.Names[id];
+            if (id == generic || other.Kind != GenericFunction ||
+                other.Name != decl.Name || other.Scope != decl.Scope ||
+                (other.ModuleId != decl.ModuleId && !Visible(w, id))) continue;
+            Id file = w.File;
+            w.File = other.ModuleId;
+            Id rank = Candidate(w, id, args);
+            w.File = file;
+            if (rank) match = Deduce(w, id, args);
+        }
+        return match;
     }
 
     auto Deduce(Workspace& w, Id symbol, Id args) noexcept -> Id
