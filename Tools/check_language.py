@@ -110,7 +110,10 @@ def check(folder, driver):
     static_assert(sizeof(Select<true>) == 4);
     static_assert(^^int != ^^char);
     using Word = int;
-    static_assert(^^int == ^^Word);
+    static_assert(^^int != ^^Word);
+    static_assert(^^int == ^^int && ^^int != ^^long);
+    using Alias = [: ^^Word :];
+    static_assert(sizeof(Alias) == 4);
     int main(){Select<true> i=42;return i;}""", revision=26)
     program("""constexpr auto t=^^int; constexpr auto p=&t;
     static_assert(*p==^^int);
@@ -400,6 +403,15 @@ def check(folder, driver):
     int main(){Parts p{20,10,11};int n=total(p);return p.z==12 ? n:0;}""")
     rejects('struct A{int a,b;};int main(){A x{};auto [...a,...b]=x;}')
     rejects('constexpr int a[]={1,2};constexpr auto [x,y,...xs,z]=a;')
+
+    accepts("""namespace N { struct X{ int a,b; }; enum class E { a, b }; }
+    static_assert(^^N::X::a != ^^N::X::b && ^^N::E::a != ^^N::E::b);
+    static_assert(^^N::X == ^^::N::X && ^^N != ^^::);
+    static_assert(^^int[3] == ^^int[3] && ^^int[3] != ^^int[2]);
+    static_assert(^^decltype(nullptr) != ^^void*);
+    static_assert(^^int& != ^^int&&);""")
+    rejects('void f(int); void f(char); constexpr auto r = ^^f;')
+    rejects('int n; using Bad = [: ^^n :];')
 
     print('Native language checks passed')
 

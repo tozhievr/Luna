@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Constants;
+export import Native.Reflection;
 
 export namespace luna::native
 {
@@ -139,6 +139,9 @@ export namespace luna::native
     }
 
     auto TypeName(Workspace& w, bool preserve = false, Id* objectCv = nullptr) noexcept -> Id;
+    auto Dimensions(Workspace& w, Id type) noexcept -> Id;
+    auto SignatureType(Workspace& w, Id result) noexcept -> Id;
+    auto ReflectionOperand(Workspace& w) noexcept -> Id;
     auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
 
     // Use a one-based position for both implicit expansion and explicit
@@ -211,9 +214,8 @@ export namespace luna::native
             Word identity = ConstExpr(w, 2, false, &kind);
             Need(w, ':');
             Need(w, ']');
-            if (kind != ReflectionInfo || identity <= 1 || identity - 1 > w.Types)
-                return Fail(w, "type splice requires a reflected type");
-            type = static_cast<Id>(identity - 1);
+            type = kind == ReflectionInfo ? ReflectedType(w, identity) : 0;
+            if (!type) return Fail(w, "type splice requires a reflected type");
         }
         else if (Eat(w, "decltype"))
         {
@@ -232,9 +234,10 @@ export namespace luna::native
             else if ((At(w, "true") || At(w, "false")) && w.Stream[w.Position + 1].Kind == '?')
                 type = ConditionalType(w);
             else if (Eat(w, "auto")) type = Auto;
+            else if (Eat(w, "nullptr")) type = NullPointer;
             else if (Take(w, '^') && Take(w, '^'))
             {
-                if (!Take(w, Qualify) && !TypeName(w, true)) return Fail(w, "expected reflected type");
+                if (!ReflectionOperand(w)) return Fail(w, "invalid reflection operand");
                 if (w.Position != end) return Fail(w, "invalid reflection operand");
                 type = ReflectionInfo;
             }
@@ -404,6 +407,34 @@ export namespace luna::native
             return PointerTo(w, ArrayOf(w, type, 0));
         }
         return Declarator(w, type, preserve, objectCv);
+    }
+
+    auto ReflectionOperand(Workspace& w) noexcept -> Id
+    {
+        if (Kind(w) == Qualify && w.Stream[w.Position + 1].Kind != Identifier)
+        {
+            ++w.Position;
+            return 1;
+        }
+        Id start = w.Position;
+        Id id = Qualified(w);
+        if (id && w.Names[id].Kind != Alias) return ReflectDeclaration(w, id);
+        w.Position = start;
+        Id type = TypeName(w, true);
+        if (!type) return Fail(w, "expected a reflected name or type");
+        // In ^^T && expr, the operator belongs to the surrounding
+        // expression. Keep a trailing && in a type-id such as ^^T&&).
+        if (w.Shapes[type].Kind == ReferenceType && w.Position > start &&
+            (w.Stream[w.Position - 1].Kind == Both || w.Stream[w.Position - 1].Kind == '&') &&
+            (Kind(w) == Identifier || Kind(w) == '^' || Kind(w) == '!' || Kind(w) == '('))
+        {
+            --w.Position;
+            type = Plain(w, type);
+        }
+        if (Kind(w) == '[') type = Dimensions(w, type);
+        if (Kind(w) == '(') type = SignatureType(w, type);
+        if (id && type == w.Names[id].TypeId) return ReflectDeclaration(w, id);
+        return ReflectType(w, type);
     }
 
     // A nested specialization can refer to a pack owned by a different
@@ -1931,10 +1962,7 @@ export namespace luna::native
         {
             Need(w, '^');
             if (resultType) *resultType = ReflectionInfo;
-            if (Take(w, Qualify)) return 1;
-            Id reflected = TypeName(w, true);
-            if (!reflected) return Fail(w, "expected a type or the global namespace");
-            return reflected + 1;
+            return ReflectionOperand(w);
         }
         if (Take(w, '&'))
         {
@@ -2512,7 +2540,7 @@ export namespace luna::native
         }
         Id type = NewType(w, EnumType, w.Shapes[base].Size, w.Shapes[base].Align);
         w.Shapes[type].Base = base;
-        if (name) Declare(w, w.ScopeId, name, Alias, type, flags);
+        if (name) w.Shapes[type].Declaration = Declare(w, w.ScopeId, name, Alias, type, flags);
         Id parent = w.ScopeId;
         w.ScopeId = NewScope(w, parent);
         w.Shapes[type].Scope = w.ScopeId;
@@ -2748,6 +2776,7 @@ export namespace luna::native
                 Fail(w, "missing typedef name");
                 return;
             }
+            else if (Kind(w) == '(') type = SignatureType(w, type);
             type = Dimensions(w, type);
             Declare(w, w.ScopeId, name, Alias, type, flags);
         }
@@ -2775,6 +2804,7 @@ export namespace luna::native
                 Id unused = 0;
                 type = Callback(w, type, unused);
             }
+            else if (Kind(w) == '(') type = SignatureType(w, type);
             type = Dimensions(w, type);
             Declare(w, w.ScopeId, name, Alias, type, flags);
         }
@@ -3406,6 +3436,7 @@ export namespace luna::native
         {
             type = NewType(w, RecordType, 0, 1);
             symbol = Declare(w, w.ScopeId, name, Alias, type, flags);
+            w.Shapes[type].Declaration = symbol;
         }
         if (w.Specializing && Kind(w) == '<')
         {

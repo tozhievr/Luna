@@ -29,6 +29,7 @@ export namespace luna::native
     // with the same binary64 representation as double.
     constexpr Id LongDouble = 16;
     constexpr Id ReflectionInfo = 17;
+    constexpr Id NullPointer = 18;
     constexpr Id PointerType = 16;
     constexpr Id ReferenceType = 17;
     constexpr Id ArrayType = 18;
@@ -135,6 +136,8 @@ export namespace luna::native
         NewType(w, Auto, 0, 1);
         NewType(w, Double, 8, 8);
         NewType(w, ReflectionType, 8, 8);
+        NewType(w, PointerType, 8, 8);
+        w.Shapes[NullPointer].Base = VoidType;
         w.ScopeId = NewScope(w, 0);
     }
 
