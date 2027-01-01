@@ -166,6 +166,24 @@ export namespace luna::native
 
     auto ValueKey(Workspace& w, Id expected) noexcept -> Word
     {
+        if (expected < TypeLimit && (expected == Auto || w.Shapes[expected].Kind == PointerType))
+        {
+            if (Kind(w) == String) return Fail(w, "string literal cannot be a pointer template argument");
+            Id start = w.Position;
+            Id target = Qualified(w);
+            const auto& variable = w.Names[target];
+            const auto& array = w.Shapes[variable.TypeId];
+            if (variable.Kind == Global && array.Kind == ArrayType &&
+                (Kind(w) == ',' || Kind(w) == '>' || Kind(w) == ShiftRight))
+            {
+                Id pointer = PointerTo(w, array.Base);
+                Word address = ObjectPointer(target);
+                if (expected != Auto && Unqualified(w, w.Shapes[expected].Base) != Unqualified(w, array.Base))
+                    return Fail(w, "array element type does not match template parameter");
+                return expected == Auto ? TypedKey(w, pointer, address) : address;
+            }
+            w.Position = start;
+        }
         Id type = 0;
         Word value = ConstExpr(w, 2, true, &type);
         return expected == Auto ? TypedKey(w, type, value) : value;
@@ -6295,6 +6313,9 @@ export namespace luna::native
                     }
                     if (!pattern.Types[i]) pattern.Types[i] = TypeName(w);
                     if (!pattern.Types[i]) Fail(w, "unknown template parameter type");
+                    Id type = pattern.Types[i];
+                    if (type < TypeLimit && type != Auto && type != ReflectionInfo && !StructuralType(w, type))
+                        Fail(w, "non-type template parameter requires a structural type");
                     if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Qualify
                         && w.Stream[w.Position + 2].Kind == '*')
                     {
@@ -6313,7 +6334,12 @@ export namespace luna::native
                 pattern.Pack = i + 1;
                 pattern.Packs[i] = true;
             }
-            if (Kind(w) == Identifier) pattern.Names[i] = Name(w);
+            if (Kind(w) == Identifier)
+            {
+                pattern.Names[i] = DeclaredName(w);
+                for (Id j = 0; j < i; ++j)
+                    if (pattern.Names[j] == pattern.Names[i]) Fail(w, "duplicate template parameter");
+            }
             if (Take(w, '='))
             {
                 pattern.Defaults[i] = w.Position;

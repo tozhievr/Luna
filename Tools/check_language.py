@@ -1566,8 +1566,13 @@ def check(folder, driver):
     rejects("int f(){int for=0; return 1;}")
     accepts("int concept1=0; int final=0; int override=1;")
 
+    accepts("template<const char* p> struct S{};inline constexpr char name[]=\"ok\"; S<name> a;")
+    rejects("template<const char* p> struct S{}; S<\"ok\"> a;")
+    rejects("struct X{mutable int n;};template<X x> struct A{};")
+    rejects("template<class T,int T> struct A{};")
     rejects("namespace N{enum class E{v};using E::v;} constexpr auto r=^^N::v;")
     accepts("namespace N{enum class E{v};using E::v;} constexpr auto r=^^N::E::v;")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
