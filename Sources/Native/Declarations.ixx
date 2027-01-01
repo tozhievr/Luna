@@ -4625,6 +4625,7 @@ export namespace luna::native
         if (At(w, "__is_enum") || At(w, "__is_union") || At(w, "__is_class") ||
             At(w, "__is_function") || At(w, "__is_empty") || At(w, "__is_polymorphic") ||
             At(w, "__is_aggregate") || At(w, "__is_base_of") || At(w, "__is_member_pointer") ||
+            At(w, "__is_standard_layout") || At(w, "__builtin_is_virtual_base_of") ||
             At(w, "__is_destructible") || At(w, "__is_nothrow_destructible"))
         {
             Id property = w.Position++;
@@ -4632,17 +4633,23 @@ export namespace luna::native
             type = TypeName(w);
             if (!type) return Fail(w, "expected type trait operand");
             const auto& trait = w.Shapes[type];
-            if (Is(w, property, "__is_base_of"))
+            bool shared = Is(w, property, "__builtin_is_virtual_base_of");
+            if (shared || Is(w, property, "__is_base_of"))
             {
                 Need(w, ',');
                 Id child = TypeName(w);
+                if (!child) return Fail(w, "expected derived type");
                 Need(w, ')');
-                while (w.Shapes[child].Kind == RecordType)
-                {
-                    if (child == type) return 1;
-                    child = w.Shapes[child].Base;
-                }
-                return 0;
+                child = Unqualified(w, child);
+                type = Unqualified(w, type);
+                const auto& derived = w.Shapes[child];
+                if (trait.Kind != RecordType || derived.Kind != RecordType ||
+                    ((trait.Flags | derived.Flags) & UnionType)) return false;
+                if (type == child) return !shared;
+                Complete(w, child);
+                if (!derived.Size) return Fail(w, "expected complete derived class");
+                if (shared) return SharedSlot(w, child, type) != 0;
+                return LocateBase(w, child, type).Matches != 0;
             }
             Need(w, ')');
             if (Is(w, property, "__is_enum")) return trait.Kind == EnumType;
@@ -4653,12 +4660,10 @@ export namespace luna::native
             if (Is(w, property, "__is_function")) return trait.Kind == FunctionType;
             if (Is(w, property, "__is_member_pointer")) return trait.Kind == MemberPointerType;
             Complete(w, type);
-            if (Is(w, property, "__is_empty"))
-                return trait.Kind == RecordType && !trait.First && !trait.Base && !trait.DispatchCount;
+            if (Is(w, property, "__is_empty")) return EmptyClass(w, type);
+            if (Is(w, property, "__is_standard_layout")) return StandardLayout(w, type);
             if (Is(w, property, "__is_polymorphic")) return trait.DispatchCount != 0;
-            if (Is(w, property, "__is_aggregate"))
-                return trait.Kind == ArrayType || (trait.Kind == RecordType &&
-                    !trait.Constructor && !trait.DispatchCount && !trait.VirtualBases);
+            if (Is(w, property, "__is_aggregate")) return AggregateType(w, type);
             Id flags = w.Routines[trait.Destructor].Flags;
             return type != VoidType && !(flags & Deleted) &&
                 (!trait.Destructor || Is(w, property, "__is_destructible") ||

@@ -183,6 +183,31 @@ export namespace luna::native
         return Fail(w, "invalid reflection transformation");
     }
 
+    auto AggregateType(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& shape = w.Shapes[Unqualified(w, type)];
+        if (shape.Kind == ArrayType) return true;
+        if (shape.Kind != RecordType || shape.Constructor || shape.Inherited ||
+            shape.DispatchCount || shape.VirtualBases || (shape.Base && !shape.PublicBase)) return false;
+        for (Id i = shape.First; i; i = w.Names[i].Member)
+            if (w.Names[i].Flags & (PrivateMember | ProtectedMember)) return false;
+        return true;
+    }
+
+    auto EmptyClass(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& shape = w.Shapes[Unqualified(w, type)];
+        if (shape.Kind != RecordType || (shape.Flags & UnionType) ||
+            shape.DispatchCount || shape.VirtualBases) return false;
+        if (shape.Base && !EmptyClass(w, shape.Base)) return false;
+        for (Id i = shape.First; i; i = w.Names[i].Member)
+        {
+            const auto& field = w.Names[i];
+            if (!(field.Flags & SecondaryBase) || !EmptyClass(w, field.TypeId)) return false;
+        }
+        return true;
+    }
+
     auto MetaPredicate(Workspace& w, Id name, Id type) noexcept -> bool
     {
         Id plain = Unqualified(w, type);
@@ -229,12 +254,9 @@ export namespace luna::native
         if (Is(w, name, "is_bounded_array_type")) return array && shape.Count;
         if (Is(w, name, "is_unbounded_array_type")) return array && !shape.Count;
         if (Is(w, name, "is_complete_type")) return shape.Size != 0;
-        if (Is(w, name, "is_empty_type"))
-            return record && !(shape.Flags & UnionType) && !shape.First && !shape.Base && !shape.DispatchCount;
+        if (Is(w, name, "is_empty_type")) return EmptyClass(w, type);
         if (Is(w, name, "is_polymorphic_type")) return record && shape.DispatchCount;
-        if (Is(w, name, "is_aggregate_type"))
-            return array || (record && !(shape.Flags & NonPublic) && !shape.Constructor && !shape.DispatchCount &&
-                             !shape.VirtualBases);
+        if (Is(w, name, "is_aggregate_type")) return AggregateType(w, type);
         if (Is(w, name, "has_virtual_destructor"))
             return record && shape.Destructor && (w.Routines[shape.Destructor].Flags & Virtual);
         return Fail(w, "unsupported reflection query");

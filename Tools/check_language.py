@@ -1971,6 +1971,28 @@ def check(folder, driver):
         }
     """)
 
+    for revision in (26, 29):
+        accepts("import std.traits;" + diamond + """
+            struct Private : private C {};
+            struct Empty {};
+            struct Child : Empty {};
+            struct Hidden { private: int x; public: int y; };
+            struct User { User() {} int z; };
+            struct Owns { int z; ~Owns() {} };
+            union Union { int i; };
+            static_assert(std::is_base_of_v<C, D>);
+            static_assert(std::is_base_of_v<const A, Private>);
+            static_assert(!std::is_base_of_v<Union, Union>);
+            static_assert(std::is_virtual_base_of_v<const A, D>);
+            static_assert(std::is_virtual_base_of_v<A, Private>);
+            static_assert(!std::is_virtual_base_of_v<C, D>);
+            static_assert(!std::is_virtual_base_of_v<D, D>);
+            static_assert(!std::is_standard_layout_v<D> && !std::is_aggregate_v<B>);
+            static_assert(!std::is_standard_layout_v<Hidden> && !std::is_aggregate_v<Hidden>);
+            static_assert(std::is_standard_layout_v<Owns> && !std::is_trivially_copyable_v<Owns>);
+            static_assert(!std::is_aggregate_v<User> && std::is_empty_v<Child>);
+        """, revision)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

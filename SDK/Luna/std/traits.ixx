@@ -905,8 +905,7 @@ export namespace std
     inline constexpr bool is_final_v = is_final<t>::value;
 
     template <class t>
-    inline constexpr bool is_standard_layout_v =
-        is_scalar_v<remove_all_extents_t<t>> || is_trivially_copyable_v<t>;
+    inline constexpr bool is_standard_layout_v = __is_standard_layout(t);
 
     template <class t>
     struct is_standard_layout : bool_constant<is_standard_layout_v<t>>
@@ -914,7 +913,7 @@ export namespace std
     };
 
     template <class t>
-    inline constexpr bool is_aggregate_v = is_array_v<t> || (is_class_v<t> && !is_polymorphic_v<t>);
+    inline constexpr bool is_aggregate_v = __is_aggregate(t);
 
     template <class t>
     struct is_aggregate : bool_constant<is_aggregate_v<t>>
@@ -926,6 +925,14 @@ export namespace std
 
     template <class b, class d>
     struct is_base_of : bool_constant<is_base_of_v<b, d>>
+    {
+    };
+
+    template <class b, class d>
+    inline constexpr bool is_virtual_base_of_v = __builtin_is_virtual_base_of(b, d);
+
+    template <class b, class d>
+    struct is_virtual_base_of : bool_constant<is_virtual_base_of_v<b, d>>
     {
     };
 
@@ -3175,6 +3182,8 @@ export namespace luna
     using std::is_assignable_v;
     using std::is_base_of;
     using std::is_base_of_v;
+    using std::is_virtual_base_of;
+    using std::is_virtual_base_of_v;
     using std::is_class;
     using std::is_class_v;
     using std::is_compound;
