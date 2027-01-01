@@ -313,33 +313,33 @@ export namespace luna::native
             ScalarFold(w, fold);
             return;
         }
-        Id scalar = 0;
+        Id scalar = LabelId(w);
         Id width = w.VectorBits ? w.VectorBits / 32 : 4;
         Id lanes = fold.Output ? 8 : width * (w.Optimization >= 3 ? 4 : 2);
         if (fold.Output)
         {
-            scalar = LabelId(w);
             BlockEnd(w, lanes, scalar, true);
             OrderedFold(w, lanes);
         }
         else
         {
-            if (width != 16)
-            {
-                scalar = LabelId(w);
-                Emit(w, 0xfa8348, 3); // cmp rdx,width
-                One(w, static_cast<Byte>(width));
-                Emit(w, 0x820f, 2);
-                Relative(w, scalar);
-            }
+            // A mask and horizontal reduction cost more than a few
+            // scalar iterations. Start ZMM at half a register.
+            Emit(w, 0xfa8348, 3); // cmp rdx,minimum
+            One(w, width == 4 ? 4 : 8);
+            Emit(w, 0x820f, 2);
+            Relative(w, scalar);
             PackedFold(w, fold, width, lanes);
-            if (width == 16) return;
         }
-        Emit(w, 0xd13948, 3); // cmp rcx,rdx
-        Emit(w, 0x840f, 2);
         Id store = LabelId(w);
+        if (!fold.Output && width == 16) One(w, 0xe9);
+        else
+        {
+            Emit(w, 0xd13948, 3); // cmp rcx,rdx
+            Emit(w, 0x840f, 2);
+        }
         Relative(w, store);
-        if (scalar) Here(w, scalar);
+        Here(w, scalar);
         ScalarFold(w, fold);
         Here(w, store);
     }
