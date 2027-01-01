@@ -691,6 +691,15 @@ def check(folder, driver):
     program("""import std.concurrency;
     int main(){std::atomic<int> n(40); n.fetch_add(2);return n.load();}""")
 
+    program("""template<class... T> struct Joined:T...{};
+    struct A{int a;};
+    struct B{int b;};
+    static_assert(sizeof(Joined<>)==1);
+    static_assert(sizeof(Joined<A,B>)==8);
+    int main(){Joined<A,B> v;v.a=20;v.b=22;return v.a+v.b;}""")
+    rejects('struct A final{};struct B:A{};')
+    rejects('template<class... T> struct X:T...{};struct A{};X<A,A> v;static_assert(sizeof(v)>0);')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

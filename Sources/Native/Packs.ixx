@@ -63,4 +63,27 @@ export namespace luna::native
         }
         return 0;
     }
+
+    // Only an ellipsis at the outer argument level belongs to this
+    // pack. An inner template-id may expand an unrelated pack of its own.
+    auto ArgumentExpansion(Workspace& w, bool bases = false) noexcept -> Id
+    {
+        Id depth = 0;
+        for (Id at = w.Position; at <= w.Tokens; ++at)
+        {
+            Id op = w.Stream[at].Kind;
+            if (!op || op == ';' || op == ')' || op == '}') break;
+            if (!depth && (op == ',' || (bases && op == '{'))) break;
+            if (!depth && op == Dots && w.Stream[at + 1].Kind != '[') return at;
+            if (op == '(' || op == '[' || op == '{') at = w.Stream[at].Link;
+            else if (op == '<') ++depth;
+            else if (op == '>' || op == ShiftRight)
+            {
+                Id amount = op == ShiftRight ? 2 : 1;
+                if (depth < amount) break;
+                depth -= amount;
+            }
+        }
+        return 0;
+    }
 }

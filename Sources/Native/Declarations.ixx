@@ -3980,43 +3980,59 @@ export namespace luna::native
         return !(w.Shapes[type].Flags & NonPublic);
     }
 
-    auto BaseLayout(Workspace& w, Id type) noexcept -> bool
+    auto AddBase(Workspace& w, Id type, Id base, bool visible) noexcept -> bool
     {
         auto& shape = w.Shapes[type];
-        if (Take(w, ':'))
+        Complete(w, base);
+        const auto& parent = w.Shapes[base];
+        if (parent.Kind != RecordType || !parent.Size || base == type ||
+            (parent.Flags & UnionType) || (w.Names[parent.Declaration].Flags & FinalMember))
+            return Fail(w, "invalid base class");
+        if (!shape.Base)
         {
-            shape.PublicBase = PublicInheritance(w, type);
-            Id base = TypeName(w);
-            Complete(w, base);
-            if (w.Shapes[base].Kind != RecordType || !w.Shapes[base].Size || base == type)
-            {
-                Fail(w, "invalid base class");
-                return 0;
-            }
+            shape.PublicBase = visible;
             shape.Base = base;
-            shape.DispatchCount = w.Shapes[base].DispatchCount;
-            shape.Conversion = w.Shapes[base].Conversion;
-            shape.Size = w.Shapes[base].Size;
-            shape.Align = w.Shapes[base].Align;
-            // A non-virtual secondary base is an unnamed subobject. Use the
-            // same layout and lifetime order as for ordinary data members.
-            while (Take(w, ',') && !w.Status)
-            {
-                bool visible = PublicInheritance(w, type);
-                Id next = TypeName(w);
-                Complete(w, next);
-                if (next == type || next == base || !w.Shapes[next].Size ||
-                    w.Shapes[next].Kind != RecordType)
-                    return Fail(w, "invalid secondary base");
-                if (w.Shapes[next].DispatchCount)
-                    return Fail(w, "secondary base requires a second virtual table");
-                for (Id i = shape.First; i; i = w.Names[i].Member)
-                    if (w.Names[i].TypeId == next) return Fail(w, "duplicate base class");
-                Id field = Declare(w, w.ScopeId, 0, Field, next,
-                    visible ? SecondaryBase : SecondaryBase | PrivateMember);
-                Member(w, type, field, 0);
-            }
+            shape.DispatchCount = parent.DispatchCount;
+            shape.Conversion = parent.Conversion;
+            shape.Size = parent.Size;
+            shape.Align = parent.Align;
+            return true;
         }
+        if (base == shape.Base) return Fail(w, "duplicate base class");
+        if (parent.DispatchCount) return Fail(w, "secondary base requires a second virtual table");
+        // A non-virtual secondary base is an unnamed subobject. Use the
+        // same layout and lifetime order as for ordinary data members.
+        for (Id i = shape.First; i; i = w.Names[i].Member)
+            if (w.Names[i].TypeId == base) return Fail(w, "duplicate base class");
+        Id field = Declare(w, w.ScopeId, 0, Field, base,
+            visible ? SecondaryBase : SecondaryBase | PrivateMember);
+        Member(w, type, field, 0);
+        return !w.Status;
+    }
+
+    auto BaseLayout(Workspace& w, Id type) noexcept -> bool
+    {
+        if (!Take(w, ':')) return true;
+        do
+        {
+            bool visible = PublicInheritance(w, type);
+            Id start = w.Position;
+            Id end = ArgumentExpansion(w, true);
+            Id pack = end ? PackIn(w, start, end) : 0;
+            Id length = pack ? static_cast<Id>(w.Names[pack].Value) : 1;
+            Id saved = w.Expansion;
+            for (Id i = 0; i < length && !w.Status; ++i)
+            {
+                w.Position = start;
+                if (pack) w.Expansion = i + 1;
+                Id base = TypeName(w);
+                if (pack && w.Position != end) Fail(w, "invalid base pack");
+                if (!AddBase(w, type, base, visible)) break;
+            }
+            w.Expansion = saved;
+            if (end) w.Position = end + 1;
+        }
+        while (!w.Status && Take(w, ','));
         return !w.Status;
     }
 
@@ -5192,29 +5208,6 @@ export namespace luna::native
         w.File = file;
         w.HalfAngle = savedHalf;
         return valid;
-    }
-
-    // Only an ellipsis at the outer argument level belongs to this
-    // pack. An inner template-id may expand an unrelated pack of its own.
-    auto ArgumentExpansion(Workspace& w) noexcept -> Id
-    {
-        Id depth = 0;
-        for (Id at = w.Position; at <= w.Tokens; ++at)
-        {
-            Id op = w.Stream[at].Kind;
-            if (!op || op == ';' || op == ')' || op == '}') break;
-            if (!depth && op == ',') break;
-            if (!depth && op == Dots && w.Stream[at + 1].Kind != '[') return at;
-            if (op == '(' || op == '[' || op == '{') at = w.Stream[at].Link;
-            else if (op == '<') ++depth;
-            else if (op == '>' || op == ShiftRight)
-            {
-                Id amount = op == ShiftRight ? 2 : 1;
-                if (depth < amount) break;
-                depth -= amount;
-            }
-        }
-        return 0;
     }
 
     auto Specialize(Workspace& w, Id symbol, Id supplied) noexcept -> Id
