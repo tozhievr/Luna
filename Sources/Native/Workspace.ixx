@@ -306,6 +306,7 @@ export namespace luna::native
         Id File;
         Id Position;
         Id HalfAngle;
+        Id ArgumentListType;
         Id SourceBytes;
         Id Tokens;
         Id Modules;

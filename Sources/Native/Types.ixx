@@ -64,6 +64,7 @@ export namespace luna::native
     constexpr Id Enqueued = 64;
     constexpr Id MsAbi = 128;
     constexpr Id Inline = 256;
+    constexpr Id Variadic = 4194304;
     constexpr Id NoUniqueAddress = 2097152;
     constexpr Id ConstInit = 1048576;
     constexpr Id SecondaryBase = 524288;

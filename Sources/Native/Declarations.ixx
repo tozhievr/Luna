@@ -191,6 +191,14 @@ export namespace luna::native
             if (!type) return Fail(w, "unknown decltype operand");
             w.Position = end + 1;
         }
+        else if (Eat(w, "__builtin_va_list"))
+        {
+            // SysV x86-64 uses one 24-byte record, passed by address.
+            // Win64 advances a pointer over homed 8-byte argument slots.
+            if (!w.ArgumentListType) w.ArgumentListType = (w.Options & WindowsHost)
+                ? PointerTo(w, Char) : ArrayOf(w, ULong, 3);
+            type = w.ArgumentListType;
+        }
         else if (Eat(w, "void")) type = VoidType;
         else if (Eat(w, "bool")) type = Boolean;
         else if (Eat(w, "wchar_t")) type = Int;
@@ -1623,6 +1631,11 @@ export namespace luna::native
                 Id alignment = 0;
                 Decorators(w, flags, alignment);
             }
+            if (Take(w, Dots))
+            {
+                fn.Flags |= Variadic;
+                break;
+            }
             if (w.Parameters + 1 >= ParameterLimit || fn.Count + 2 >= ArgumentLimit)
             {
                 Limit(w, "parameter storage exhausted");
@@ -1938,6 +1951,11 @@ export namespace luna::native
         if (Take(w, Arrow))
         {
             type = TypeName(w);
+            if (type && Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
+            {
+                Id unused = 0;
+                type = Callback(w, type, unused);
+            }
             if (type && Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '&')
             {
                 ++w.Position;
@@ -1956,6 +1974,7 @@ export namespace luna::native
         if (Eat(w, "override")) flags |= Override;
         Eat(w, "final");
         if (w.Options & MsAbiHost) flags |= MsAbi;
+        flags |= fn.Flags & Variadic;
         fn.Flags = flags;
         Id symbol = Declare(w, w.ScopeId, name, Routine, type, flags);
         fn.SymbolId = symbol;
