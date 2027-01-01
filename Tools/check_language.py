@@ -1077,6 +1077,14 @@ def check(folder, driver):
     rejects('int f(); long f();')
     rejects('extern "unknown" int f();')
 
+    program("""template<class T> T twice(T x){return x+x;}
+               template int twice<int>(int); int main(){return twice(21);}""", status=42)
+    accepts('template<class T> struct Box{T x;}; template struct Box<int>;')
+    rejects('template<class T> T f(T); template int f<int>(int);')
+    rejects('template<class T> T f(T x){return x;} template long f<int>(int);')
+    rejects('template<class T> T f(T x){return x;} template int f<int>(long);')
+    rejects('template<class T> T f(T x){return x;} template int f(int); template int f(int);')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

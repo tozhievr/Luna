@@ -4783,6 +4783,58 @@ export namespace luna::native
 
     auto Template(Workspace& w, Id owner, Id flags) noexcept -> void;
 
+    // An explicit instantiation names a specialization in the surrounding
+    // namespace. It must not add a second, non-template overload there.
+    auto ExplicitInstantiation(Workspace& w, bool external) noexcept -> void
+    {
+        if (Eat(w, "class") || Eat(w, "struct"))
+        {
+            Id record = TypeName(w);
+            if (!record || !w.Shapes[record].Generic)
+                Fail(w, "expected class template specialization");
+            else if (!external) Complete(w, record);
+            Need(w, ';');
+            return;
+        }
+        Id result = TypeName(w);
+        Id symbol = Qualified(w);
+        if (!result || w.Names[symbol].Kind != GenericFunction)
+        {
+            Fail(w, "expected function template to instantiate");
+            return;
+        }
+        Id target = Kind(w) == '<' ? Specialize(w, symbol) : 0;
+        Function signature{};
+        Parameters(w, signature);
+        Eat(w, "noexcept");
+        Need(w, ';');
+        if (w.Status) return;
+        if (!target)
+        {
+            Id types[ArgumentLimit]{};
+            for (Id i = 0; i < signature.Count; ++i)
+                types[i] = w.Arguments[signature.First + i].TypeId;
+            target = ConstDeduce(w, symbol, types, signature.Count);
+        }
+        const auto& entity = w.Names[target];
+        if (entity.Kind != Routine || entity.TypeId != result)
+        {
+            Fail(w, "incompatible template instantiation");
+            return;
+        }
+        auto& fn = w.Routines[entity.Offset];
+        Id i = 0;
+        if (fn.Count == signature.Count)
+            while (i < fn.Count && w.Arguments[fn.First + i].TypeId ==
+                w.Arguments[signature.First + i].TypeId) ++i;
+        if (i != fn.Count || i != signature.Count || ((fn.Flags ^ signature.Flags) & Variadic))
+            Fail(w, "incompatible template parameter list");
+        else if (fn.ExplicitDefinition) Fail(w, "duplicate template instantiation");
+        else if (external) fn.ExplicitDeclaration = true;
+        else if (!fn.Body) Fail(w, "template instantiation needs a definition");
+        else fn.ExplicitDefinition = true;
+    }
+
     auto Declarations(Workspace& w, Id owner, Id flags) noexcept -> void
     {
         Id access = owner && (w.Shapes[owner].Flags & NonPublic) ? PrivateMember : 0;
@@ -4810,7 +4862,11 @@ export namespace luna::native
             Word annotations = 0;
             Decorators(w, modifiers, alignment, &annotations);
             Id first = w.Symbols + 1;
-            if (Eat(w, "template")) Template(w, owner, modifiers);
+            if (Eat(w, "template"))
+            {
+                if (!owner && Kind(w) != '<') ExplicitInstantiation(w, (modifiers & External) != 0);
+                else Template(w, owner, modifiers);
+            }
             else if (Eat(w, "__luna_consteval_context"))
             {
                 Need(w, '{');
@@ -5394,7 +5450,11 @@ export namespace luna::native
         if (!guide && original.Kind == GenericRecord) w.Shapes[w.Names[result].TypeId].Generic = instance;
         item.Result = result;
         if (original.Kind == GenericFunction)
-            w.Routines[w.Names[result].Offset].Origin = pattern.SymbolId;
+        {
+            auto& fn = w.Routines[w.Names[result].Offset];
+            fn.Origin = pattern.SymbolId;
+            fn.InstanceId = instance;
+        }
         w.File = file;
         w.Position = pos;
         w.ScopeId = scope;

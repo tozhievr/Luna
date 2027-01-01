@@ -185,6 +185,9 @@ export namespace luna::native
         Id Contracts;
         Id ContractFirst;
         Id Origin;
+        Id InstanceId;
+        bool ExplicitDeclaration;
+        bool ExplicitDefinition;
         Id Variants;
         Id ObjectName;
         Id PackName;

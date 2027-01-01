@@ -110,6 +110,23 @@ void bump(){++counter();}''')
         compile_source(*pair, '-o', 'linked')
         execute(root, './linked', status=42)
 
+    (root / 'TemplateUse.cpp').write_text('''
+template<class T> T twice(T);
+template<int I> int number();
+extern template int twice<int>(int);
+extern template int number<1>();
+extern template int number<2>();
+int main(){return twice(19)+2*number<1>()+number<2>();}''')
+    (root / 'TemplateBody.cpp').write_text('''
+template<class U> U twice(U x){return x+x;}
+template<int N> int number(){return N;}
+template int twice(int);
+template int number<2>();
+template int number<1>();''')
+    compile_source('TemplateUse.cpp', status=1)
+    compile_source('TemplateUse.cpp', 'TemplateBody.cpp', '-o', 'instantiated')
+    execute(root, './instantiated', status=42)
+
     for first, second in [
         ('int main(){return 0;}', 'int main(int,char**){return 1;}'),
         ('int f(){return 1;} int main(){return f();}', 'int f(){return 2;}'),

@@ -207,7 +207,8 @@ export namespace luna::native
         for (Id i = 1; i <= last && !w.Status; ++i)
         {
             const auto& fn = w.Routines[i];
-            if (!fn.Body || fn.Owner || fn.Origin || Abbreviated(w, fn.SymbolId)) continue;
+            if (!fn.Body || fn.Owner || (fn.Origin && !fn.ExplicitDefinition) ||
+                Abbreviated(w, fn.SymbolId)) continue;
             Id file = w.Names[fn.SymbolId].ModuleId;
             if (file && !w.Files[file].Input) continue;
             Schedule(w, i);

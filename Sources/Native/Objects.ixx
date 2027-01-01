@@ -13,6 +13,9 @@ export namespace luna::native
         auto& fn = w.Routines[index];
         Id linked = w.Names[fn.SymbolId].Linked;
         if (linked) return Schedule(w, w.Names[linked].Offset);
+        if (fn.ExplicitDeclaration && !fn.ExplicitDefinition &&
+            !(fn.Flags & (Inline | Immediate)) && !(w.Options & CheckBodies))
+            return Fail(w, "missing explicit template definition");
         if (fn.Label) return fn.Label;
         if (!fn.Body && !bitcode.Bound[index] && !((fn.Flags & Defaulted) && (fn.Flags & Destructor)))
         {

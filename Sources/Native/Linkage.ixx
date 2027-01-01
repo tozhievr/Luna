@@ -30,12 +30,61 @@ export namespace luna::native
         return true;
     }
 
+    // The substituted parameter types alone cannot distinguish f<1>()
+    // from f<2>(). Compare the template arguments as well as the signature.
+    auto BindInstantiation(Workspace& w, Function& fn) noexcept -> bool
+    {
+        const auto& origin = w.Names[fn.Origin];
+        const auto& instance = w.Instances[fn.InstanceId];
+        const auto& pattern = w.Patterns[instance.PatternId];
+        Id count = PackOffset(pattern, instance.Keys, pattern.Count);
+        Id definition = 0;
+        for (Id id = w.Buckets[Hash(origin.Scope, origin.Name)]; id; id = w.Names[id].Next)
+        {
+            const auto& other = w.Names[id];
+            if (other.Scope != origin.Scope || other.Name != origin.Name || other.Kind != GenericFunction ||
+                !w.Files[other.ModuleId].Input || (other.Flags & Static)) continue;
+            if (other.ModuleId != origin.ModuleId &&
+                (w.Files[other.ModuleId].Named || w.Files[origin.ModuleId].Named)) continue;
+            const auto& primary = w.Patterns[other.Offset];
+            if (primary.Count != pattern.Count || primary.Owner) continue;
+            for (Id k = primary.First; k; k = w.Instances[k].Next)
+            {
+                const auto& candidate = w.Instances[k];
+                const auto& entry = w.Names[candidate.Result];
+                if (entry.Kind != Routine || !w.Routines[entry.Offset].ExplicitDefinition ||
+                    PackOffset(primary, candidate.Keys, primary.Count) != count ||
+                    !SameParameters(w, w.Names[fn.SymbolId].Offset, entry.Offset)) continue;
+                Id i = 0;
+                while (i < count && instance.Keys[i] == candidate.Keys[i]) ++i;
+                if (i != count) continue;
+                if (entry.TypeId != w.Names[fn.SymbolId].TypeId)
+                    return Fail(w, "incompatible template definition");
+                if (definition) return Fail(w, "duplicate template definition");
+                definition = candidate.Result;
+            }
+        }
+        if (definition != fn.SymbolId) w.Names[fn.SymbolId].Linked = definition;
+        return true;
+    }
+
     auto BindUnits(Workspace& w) noexcept -> bool
     {
         Id main = 0;
         for (Id i = 1; i <= w.Symbols; ++i)
         {
             auto& symbol = w.Names[i];
+            if (symbol.Kind == Routine)
+            {
+                auto& fn = w.Routines[symbol.Offset];
+                if (fn.ExplicitDeclaration || fn.ExplicitDefinition)
+                {
+                    w.File = symbol.ModuleId;
+                    w.Position = symbol.TokenId;
+                    if (!BindInstantiation(w, fn)) return false;
+                    continue;
+                }
+            }
             if (!UnitSymbol(w, symbol)) continue;
             w.File = symbol.ModuleId;
             w.Position = symbol.TokenId;
