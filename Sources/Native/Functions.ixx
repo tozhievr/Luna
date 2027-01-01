@@ -89,6 +89,8 @@ export namespace luna::native
         {
             const auto& field = w.Names[id];
             Id position = field.Init;
+            Id selected = field.AnonymousUnion ? static_cast<Id>(field.Value) : id;
+            bool explicitUnion = false;
             if (fn.Initializers)
             {
                 w.Position = fn.Initializers;
@@ -105,11 +107,24 @@ export namespace luna::native
                         position = w.Position;
                         break;
                     }
+                    if (field.AnonymousUnion)
+                    {
+                        Id member = Find(w, field.Scope, name);
+                        if (w.Names[member].AnonymousUnion == id)
+                        {
+                            if (explicitUnion) Fail(w, "multiple union members in constructor");
+                            explicitUnion = true;
+                            selected = member;
+                            position = w.Position;
+                        }
+                    }
                     Group(w);
                 }
                 while (Take(w, ','));
             }
-            if (!position && w.Shapes[field.TypeId].Kind != RecordType && !NeedsInitialization(w, field.TypeId))
+            if (!selected) continue;
+            Id type = w.Names[selected].TypeId;
+            if (!position && w.Shapes[type].Kind != RecordType && !NeedsInitialization(w, type))
                 continue;
             Id init = 0;
             if (position)
@@ -119,8 +134,8 @@ export namespace luna::native
                 else init = Expression(w, 1);
             }
             Generate(w, Variable(w, w.Self));
-            Offset(w, field.Offset);
-            Initialize(w, field.TypeId, init, true);
+            Offset(w, w.Names[selected].Offset);
+            Initialize(w, type, init, true);
             w.ConstructedField = id;
             FinishExpression(w);
         }

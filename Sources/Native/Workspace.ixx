@@ -143,6 +143,7 @@ export namespace luna::native
         Id TokenId;
         Id Next;
         Id Member;
+        Id AnonymousUnion;
         Id Previous;
         Id InitFunction;
         Id ObjectCv;

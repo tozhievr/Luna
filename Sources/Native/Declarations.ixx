@@ -4015,6 +4015,37 @@ export namespace luna::native
         w.Position = position;
     }
 
+    // The anonymous union occupies one subobject. Its injected field
+    // names share that storage, but each keeps its own initializer and type.
+    auto AnonymousUnion(Workspace& w, Id owner, Id type, Id flags, Id alignment) noexcept -> void
+    {
+        Id storage = Declare(w, w.ScopeId, 0, Field, type, flags);
+        Member(w, owner, storage, alignment);
+        auto& object = w.Names[storage];
+        object.AnonymousUnion = storage;
+        for (Id i = w.Shapes[type].First; i; i = w.Names[i].Member)
+        {
+            const auto& field = w.Names[i];
+            Id prior = Find(w, w.ScopeId, field.Name);
+            if (prior && w.Names[prior].Scope == w.ScopeId)
+            {
+                Fail(w, "duplicate anonymous union member");
+                return;
+            }
+            Id alias = Declare(w, w.ScopeId, field.Name, Field, field.TypeId, flags | field.Flags);
+            auto& item = w.Names[alias];
+            item.AnonymousUnion = storage;
+            item.Offset = object.Offset + field.Offset;
+            item.Init = field.Init;
+            if (field.Init)
+            {
+                if (object.Init) Fail(w, "multiple anonymous union initializers");
+                object.Init = field.Init;
+                object.Value = alias;
+            }
+        }
+    }
+
     auto Record(Workspace& w, Id flags, Id alignment) noexcept -> Id
     {
         bool shared = At(w, "union");
@@ -4090,8 +4121,12 @@ export namespace luna::native
         // Naming a class template in a using-declaration does not require
         // its members. Instantiate them on the first layout or lookup.
         if (!shape.Base && !shape.Generic) Complete(w, type);
-        if (Take(w, ';')) return 0;
         Id owner = w.Regions[parent].Record;
+        if (Take(w, ';'))
+        {
+            if (owner && !name && shared) AnonymousUnion(w, owner, type, flags, alignment);
+            return 0;
+        }
         if (w.Current && !owner && !w.Specializing) return type;
         do
         {

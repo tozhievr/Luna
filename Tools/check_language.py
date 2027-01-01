@@ -556,6 +556,16 @@ def check(folder, driver):
     int main(){S s; return s.f()+S{}.f();}""")
     rejects('struct S{int f() && {return 42;}}; int main(){S s;return s.f();}')
 
+    program("""struct Data {
+        int tag;
+        union { int number; unsigned long long wide; };
+        int tail;
+        Data(int n):tag(1),number(n),tail(1){}
+    };
+    static_assert(sizeof(Data)==24);
+    int main(){Data d{40};return d.tag + d.number + d.tail;}""")
+    rejects('struct S{union{int i;char c;};S():i(1),c(2){}}; int main(){S s;}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
