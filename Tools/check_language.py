@@ -1591,6 +1591,11 @@ def check(folder, driver):
     rejects("const int x=1; int& y=x;")
     accepts("constexpr const int& x=42;static_assert(x==42);")
 
+    rejects("void f(long);void f(double);void g(){f(1);}")
+    rejects("int f(double){return 0;}int f(long){return 1;}int main(){return f(1);}")
+    program("""int f(int){return 42;}int f(double){return 0;}
+        int main(){short x=0;return f(x);}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

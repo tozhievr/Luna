@@ -4701,6 +4701,16 @@ export namespace luna::native
         return w.Shapes[a.TypeId].Kind != ReferenceType || a.ObjectCv == b.ObjectCv;
     }
 
+    auto SameParameters(Workspace& w, Id a, Id b) noexcept -> bool
+    {
+        const auto& left = w.Routines[a];
+        const auto& right = w.Routines[b];
+        if (left.Count != right.Count || ((left.Flags ^ right.Flags) & Variadic)) return false;
+        for (Id p = 0; p < left.Count; ++p)
+            if (!SameParameter(w, w.Arguments[left.First + p], w.Arguments[right.First + p])) return false;
+        return true;
+    }
+
     // Deduced T can itself be a cv-qualified reference. Keep those
     // qualifiers in the same place as in a spelled-out parameter, so that
     // forwarding never creates a temporary just to add const.

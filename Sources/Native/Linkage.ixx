@@ -22,16 +22,6 @@ export namespace luna::native
         return !fn.Owner && !fn.Origin && !Abbreviated(w, fn.SymbolId);
     }
 
-    auto SameParameters(Workspace& w, Id a, Id b) noexcept -> bool
-    {
-        const auto& left = w.Routines[a];
-        const auto& right = w.Routines[b];
-        if (left.Count != right.Count || ((left.Flags ^ right.Flags) & Variadic)) return false;
-        for (Id p = 0; p < left.Count; ++p)
-            if (!SameParameter(w, w.Arguments[left.First + p], w.Arguments[right.First + p])) return false;
-        return true;
-    }
-
     // The substituted parameter types alone cannot distinguish f<1>()
     // from f<2>(). Compare the template arguments as well as the signature.
     auto BindInstantiation(Workspace& w, Function& fn) noexcept -> bool

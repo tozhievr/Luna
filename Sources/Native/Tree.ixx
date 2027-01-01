@@ -334,6 +334,7 @@ export namespace luna::native
         const auto& decl = w.Names[symbol];
         Id best = 0;
         Id score = 0xffffffffu;
+        bool ambiguous = false;
         Id arity = 0;
         for (Id value = args; value; value = w.Tree[value].Next) ++arity;
         for (Id id = symbol; id; id = w.Names[id].Next)
@@ -345,7 +346,7 @@ export namespace luna::native
             if ((fn.Flags & Deleted) && !fn.DeleteToken) continue;
             if ((fn.Count < arity && !(fn.Flags & Variadic)) ||
                 (arity < fn.Count && !w.Arguments[fn.First + arity].Init)) continue;
-            Id rank = fn.Body ? 0 : 1;
+            Id rank = fn.Origin ? 1 : 0;
             if (arity > fn.Count) rank += 1024;
             if (receiver && fn.Owner && !(fn.Flags & Static))
             {
@@ -422,14 +423,23 @@ export namespace luna::native
                     if (w.Shapes[b].Kind == PointerType && w.Shapes[a].Kind != PointerType &&
                         w.Shapes[a].Kind != FunctionType && w.Shapes[a].Kind != RecordType &&
                         a != Boolean) break;
-                    rank += 4;
+                    bool promotion = (b >= Boolean && b < Int && a == Int) || (b == Float && a == Double);
+                    rank += promotion ? 2 : 4;
                 }
                 value = w.Tree[value].Next;
             }
-            if ((value && !(fn.Flags & Variadic)) || i != fn.Count || rank >= score) continue;
+            if ((value && !(fn.Flags & Variadic)) || i != fn.Count || rank > score) continue;
+            if (rank == score)
+            {
+                if (!SameParameters(w, best, item.Offset)) ambiguous = true;
+                else if (fn.Body && !w.Routines[best].Body) best = item.Offset;
+                continue;
+            }
+            ambiguous = false;
             best = item.Offset;
             score = rank;
         }
+        if (ambiguous) return required ? Fail(w, "ambiguous overloaded call") : 0;
         if (best && (w.Routines[best].Flags & Deleted))
             return required ? DeletedCall(w, w.Routines[best]) : 0;
         if (!best && required && !w.Status)
