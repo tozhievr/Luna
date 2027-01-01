@@ -3201,6 +3201,13 @@ export namespace luna::native
         Need(w, ';');
     }
 
+    auto CallbackDeclarator(Workspace& w) noexcept -> bool
+    {
+        return Kind(w) == '(' && (w.Stream[w.Position + 1].Kind == '*' ||
+            (w.Stream[w.Position + 1].Kind == Identifier && w.Stream[w.Position + 2].Kind == Qualify &&
+             w.Stream[w.Position + 3].Kind == '*'));
+    }
+
     auto Callback(Workspace& w, Id result, Id& name) noexcept -> Id;
 
     auto Parameters(Workspace& w, Function& fn) noexcept -> void
@@ -3280,7 +3287,7 @@ export namespace luna::native
             }
             Id argument = TypeName(w, false, &parameter.ObjectCv, &parameter.PointedCv);
             if (!argument) Fail(w, "unknown parameter type");
-            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
+            if (CallbackDeclarator(w))
                 argument = Callback(w, argument, parameter.Name);
             else if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '&')
             {
@@ -3360,7 +3367,8 @@ export namespace luna::native
     auto Callback(Workspace& w, Id result, Id& name) noexcept -> Id
     {
         Need(w, '(');
-        Need(w, '*');
+        Id owner = Kind(w) == Identifier ? MemberOwner(w) : 0;
+        if (!owner) Need(w, '*');
         Qualifiers(w);
         if (Kind(w) == Identifier) name = Name(w);
         Id dimensions = w.Position;
@@ -3368,6 +3376,7 @@ export namespace luna::native
         bool array = dimensions != w.Position;
         Need(w, ')');
         Id type = SignatureType(w, result);
+        if (owner) type = MemberPointerTo(w, owner, type);
         if (!array) return type;
         Id resume = w.Position;
         w.Position = dimensions;
@@ -3390,20 +3399,12 @@ export namespace luna::native
         {
             Id type = Declarator(w, base);
             Id name = 0;
-            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*') type = Callback(w, type, name);
+            if (CallbackDeclarator(w)) type = Callback(w, type, name);
             else name = Name(w);
             if (!name || w.Status)
             {
                 Fail(w, "missing typedef name");
                 return;
-            }
-            else if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == Identifier &&
-                     w.Stream[w.Position + 2].Kind == Qualify && w.Stream[w.Position + 3].Kind == '*')
-            {
-                ++w.Position;
-                Id owner = MemberOwner(w);
-                Need(w, ')');
-                type = MemberPointerTo(w, owner, SignatureType(w, type));
             }
             else if (Kind(w) == '(') type = SignatureType(w, type);
             type = Dimensions(w, type);
@@ -3428,18 +3429,10 @@ export namespace luna::native
             Need(w, '=');
             Id type = TypeName(w, true);
             if (!type) Fail(w, "unknown alias target");
-            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
+            if (CallbackDeclarator(w))
             {
                 Id unused = 0;
                 type = Callback(w, type, unused);
-            }
-            else if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == Identifier &&
-                     w.Stream[w.Position + 2].Kind == Qualify && w.Stream[w.Position + 3].Kind == '*')
-            {
-                ++w.Position;
-                Id owner = MemberOwner(w);
-                Need(w, ')');
-                type = MemberPointerTo(w, owner, SignatureType(w, type));
             }
             else if (Kind(w) == '(') type = SignatureType(w, type);
             type = Dimensions(w, type);
@@ -3602,7 +3595,7 @@ export namespace luna::native
         if (Take(w, Arrow))
         {
             type = TypeName(w);
-            if (type && Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
+            if (type && CallbackDeclarator(w))
             {
                 Id unused = 0;
                 type = Callback(w, type, unused);
@@ -3971,7 +3964,7 @@ export namespace luna::native
         {
             Id type = Declarator(w, base);
             Id name = 0;
-            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*') type = Callback(w, type, name);
+            if (CallbackDeclarator(w)) type = Callback(w, type, name);
             else name = Eat(w, "operator") ? OperatorName(w) : Name(w);
             if (w.Specializing && Kind(w) == '<') w.Position = w.Specializing;
             if (!owner && Kind(w) == '<')

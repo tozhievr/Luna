@@ -781,6 +781,33 @@ def check(folder, driver):
     rejects("struct a {}; int main(){const a a1{}; auto p=&a1; dynamic_cast<a*>(p);}")
     accepts("struct a {}; int main(){const a *p=nullptr; dynamic_cast<const a*>(p);}")
 
+    program("""
+        struct calculator { int k; int run(int n) const { return k*n; } };
+        using action = int (calculator::*)(int) const;
+        int invoke(const calculator* p, action f) { return (p->*f)(6); }
+        int main() {
+            calculator x{8};
+            auto m = &calculator::k;
+            auto f = &calculator::run;
+            x.*m = 7;
+            if ((x.*f)(2) != 14) return 1;
+            return invoke(&x, f);
+        }
+    """, status=42)
+    program("""
+        struct a { virtual int read(int x) const = 0; };
+        struct b : a { int read(int n) const override { return n + 2; } };
+        int main() { b v; a* p = &v; auto f = &a::read; return (p->*f)(40); }
+    """, status=42)
+    rejects("struct a{void f(){}}; int main(){const a x{}; auto f=&a::f; (x.*f)();}")
+
+    program("""
+        struct s { int f(int n) { return 2*n; } int f() { return 0; } };
+        int call(s& x, int (s::*fn)(int)) { return (x.*fn)(21); }
+        int main(){ s x; int (s::*p)(int) = &s::f; return call(x, p); }
+    """, status=42)
+    rejects("struct a{int f(){return 1;}}; int main(){int (a::*f)(int)=&a::f;}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

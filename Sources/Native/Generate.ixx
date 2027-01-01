@@ -1157,8 +1157,14 @@ export namespace luna::native
         else if (op == ImmediateNode) LoadValue(w, node.Value);
         else if (op == FunctionNode)
         {
-            w.Routines[node.Left].AddressTaken = true;
-            StaticAddress(w, Schedule(w, node.Left));
+            auto& fn = w.Routines[node.Left];
+            fn.AddressTaken = true;
+            if (fn.VirtualSlot)
+            {
+                if (!fn.VirtualThunk) fn.VirtualThunk = LabelId(w);
+                StaticAddress(w, fn.VirtualThunk);
+            }
+            else StaticAddress(w, Schedule(w, node.Left));
         }
         else if (op == AddressNode) Location(w, node.Left);
         else if (op == ListNode || op == TemporaryNode) Location(w, id);

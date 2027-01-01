@@ -72,15 +72,16 @@ export namespace luna::native
         return result;
     }
 
-    auto FunctionValue(Workspace& w, Id symbol) noexcept -> Id
+    auto FunctionValue(Workspace& w, Id symbol, bool member = false) noexcept -> Id
     {
         const auto& item = w.Names[symbol];
         const auto& fn = w.Routines[item.Offset];
-        if (fn.Owner) return Fail(w, "expected a static function");
+        if (fn.Owner && !member) return Fail(w, "expected a static function");
         Id type = NewType(w, FunctionType, 8, 8);
         w.Shapes[type].Base = item.TypeId;
         w.Shapes[type].Count = item.Offset;
         w.Shapes[type].Flags = fn.Flags;
+        if (fn.Owner) type = MemberPointerTo(w, fn.Owner, type);
         return Make(w, FunctionNode, type, item.Offset);
     }
 
@@ -90,13 +91,16 @@ export namespace luna::native
     // conversions. Match the exact target type, including the result.
     auto FitsCallback(Workspace& w, Id type, Id symbol) noexcept -> bool
     {
-        const auto& shape = w.Shapes[type];
+        Id owner = w.Shapes[type].Kind == MemberPointerType ? w.Shapes[type].Enclosing : 0;
+        const auto& shape = w.Shapes[owner ? w.Shapes[type].Base : type];
         const auto& requested = w.Routines[shape.Count];
         const auto& item = w.Names[symbol];
         if (item.Kind != Routine) return false;
         const auto& fn = w.Routines[item.Offset];
-        if (fn.Owner || (fn.Flags & Deleted) || fn.Count != requested.Count ||
+        if (fn.Owner != owner || (fn.Flags & Deleted) || fn.Count != requested.Count ||
             ((fn.Flags ^ requested.Flags) & MsAbi)) return false;
+        if (owner && (((fn.Flags ^ requested.Flags) & ReadOnly) ||
+            (requested.Flags & ~fn.Flags & NoThrow))) return false;
         for (Id i = 0; i < fn.Count; ++i)
             if (w.Arguments[fn.First + i].TypeId != w.Arguments[requested.First + i].TypeId) return false;
         if (item.TypeId == Auto) InferResult(w, symbol);
@@ -126,7 +130,8 @@ export namespace luna::native
         }
         if (!match)
         {
-            const auto& requested = w.Routines[w.Shapes[type].Count];
+            Id signature = w.Shapes[type].Kind == MemberPointerType ? w.Shapes[type].Base : type;
+            const auto& requested = w.Routines[w.Shapes[signature].Count];
             Id first = 0;
             Id last = 0;
             for (Id i = 0; i < requested.Count; ++i)
@@ -259,6 +264,7 @@ export namespace luna::native
         Id result = Make(w, CallNode, type, index, first);
         w.Tree[result].Value = target;
         if (fn.Owner) w.Tree[result].Third = AdjustPointer(w, receiver, fn.Owner);
+        else if (target && receiver) w.Tree[result].Third = receiver;
         if (w.Shapes[type].Kind == RecordType)
             w.Tree[result].Slot = FrameSpace(w, type);
         return result;
@@ -1201,7 +1207,9 @@ export namespace luna::native
                 Complete(w, type);
                 Id fn = Find(w, w.Shapes[type].Scope, OperatorBase + '(');
                 Id args = Arguments(w, ')');
-                if (w.Shapes[type].Kind == FunctionType) base = Call(w, 0, 0, args, base);
+                if (w.Tree[base].Op == BoundMethodNode)
+                    base = Call(w, 0, w.Tree[base].Left, args, w.Tree[base].Right);
+                else if (w.Shapes[type].Kind == FunctionType) base = Call(w, 0, 0, args, base);
                 else base = Call(w, fn, AddressOf(w, base), args);
             }
             else if (Take(w, '['))
@@ -1234,9 +1242,18 @@ export namespace luna::native
                 {
                     Id offset = Unary(w);
                     const auto& member = w.Shapes[w.Tree[offset].TypeId];
-                    if (member.Kind != MemberPointerType || BasePosition(w, type, member.Enclosing) == 0xffffffffu ||
-                        w.Shapes[member.Base].Kind == FunctionType) return Fail(w, "expected a related data member");
-                    Id address = Convert(w, ULong, AdjustPointer(w, pointer, member.Enclosing));
+                    if (member.Kind != MemberPointerType || BasePosition(w, type, member.Enclosing) == 0xffffffffu)
+                        return Fail(w, "expected a related member pointer");
+                    Id receiver = AdjustPointer(w, pointer, member.Enclosing);
+                    if (w.Shapes[member.Base].Kind == FunctionType)
+                    {
+                        if ((PointedQualifiers(w, pointer) & 1) && !(w.Shapes[member.Base].Flags & ReadOnly))
+                            return Fail(w, "non-const method requires a mutable object");
+                        Id address = Make(w, ReinterpretNode, member.Base, offset);
+                        base = Make(w, BoundMethodNode, member.Base, receiver, address);
+                        continue;
+                    }
+                    Id address = Convert(w, ULong, receiver);
                     Id delta = Binary(w, '-', Convert(w, ULong, offset), Value(w, ULong, 1));
                     base = Dereference(w, Convert(w, PointerTo(w, member.Base), Binary(w, '+', address, delta)));
                     continue;
@@ -1300,6 +1317,8 @@ export namespace luna::native
                 Id start = w.Position;
                 Id symbol = Qualified(w);
                 const auto& field = w.Names[symbol];
+                if (field.Kind == Routine && w.Routines[field.Offset].Owner)
+                    return FunctionValue(w, symbol, true);
                 if (field.Kind == Field)
                 {
                     Id owner = w.Regions[field.Scope].Record;

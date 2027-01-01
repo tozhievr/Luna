@@ -183,6 +183,7 @@ export namespace luna::native
         Id PackStart;
         Id PackCount;
         Id VirtualSlot;
+        Id VirtualThunk;
         Id NextMethod;
         Id Initializers;
         Id Flags;

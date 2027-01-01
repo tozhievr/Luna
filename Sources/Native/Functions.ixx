@@ -304,6 +304,23 @@ export namespace luna::native
         return 0;
     }
 
+    // A method pointer has a single address even for a virtual call. Load
+    // its slot from the live receiver and keep the caller's arguments intact.
+    auto VirtualThunks(Workspace& w) noexcept -> void
+    {
+        for (Id i = 1; i <= w.Functions && !w.Status; ++i)
+        {
+            const auto& fn = w.Routines[i];
+            if (!fn.VirtualThunk) continue;
+            Here(w, fn.VirtualThunk);
+            bool result = w.Shapes[w.Names[fn.SymbolId].TypeId].Kind == RecordType;
+            if (fn.Flags & MsAbi) Emit(w, result ? 0x1a8b4c : 0x198b4c, 3); // rdx or rcx
+            else Emit(w, result ? 0x1e8b4c : 0x1f8b4c, 3); // rsi or rdi
+            Emit(w, 0xa3ff41, 3); // jmp [r11+slot]
+            Emit(w, (fn.VirtualSlot - 1) * 8, 4);
+        }
+    }
+
     // Each emitted table identifies one concrete type in the linked image.
     // Share one lookup per pair of static types, including null preservation.
     auto CastMatchers(Workspace& w) noexcept -> void
@@ -441,6 +458,7 @@ export namespace luna::native
             }
             else InitializeGlobal(w, w.Initializers[w.Initialized++]);
         }
+        if (!w.Status) VirtualThunks(w);
         if (!w.Status) CastMatchers(w);
         if (!w.Status) ExceptionFrames(w);
         if (!w.Status) Startup(w);

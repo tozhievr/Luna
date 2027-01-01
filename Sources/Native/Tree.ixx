@@ -46,6 +46,7 @@ export namespace luna::native
     constexpr Id LoadGsNode = 1066;
     constexpr Id HostCallNode = 1067;
     constexpr Id DynamicCastNode = 1068;
+    constexpr Id BoundMethodNode = 1069;
     constexpr Id MoveBytesNode = 1055;
     constexpr Id AwaitNode = 1053;
     constexpr Id NoopNode = 1054;
