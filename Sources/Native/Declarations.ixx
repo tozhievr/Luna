@@ -523,6 +523,15 @@ export namespace luna::native
         for (Id at = begin; at < end; ++at)
         {
             if (w.Stream[at].Kind != Identifier) continue;
+            if (w.Stream[at + 1].Kind == Dots)
+            {
+                if (Is(w, at, "sizeof") && w.Stream[at + 2].Kind == '(')
+                {
+                    at = w.Stream[at + 2].Link;
+                    continue;
+                }
+                if (w.Stream[at + 2].Kind == '[') continue;
+            }
             Id name = Lookup(w, w.ScopeId, w.Stream[at].Link);
             if (w.Names[name].Kind != PackArgument) continue;
             if (pack && w.Names[pack].Value != w.Names[name].Value)

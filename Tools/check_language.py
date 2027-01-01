@@ -725,6 +725,13 @@ def check(folder, driver):
     program("""import std;
     int main(){auto t=std::make_tuple(20,22);return std::get<0>(t)+std::get<1>(t);}""")
 
+    program("""import std;
+    static_assert(std::is_same_v<std::make_index_sequence<5>,std::index_sequence<0,1,2,3,4>>);
+    int main(){
+        auto t=std::make_tuple(7,12L,23);
+        return std::get<0>(t)+int(std::get<long>(t))+std::get<2>(t);
+    }""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
