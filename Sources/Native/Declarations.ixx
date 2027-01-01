@@ -3280,7 +3280,7 @@ export namespace luna::native
     }
 
 
-    auto Decorators(Workspace& w, Id& flags, Id& alignment) noexcept -> void
+    auto Decorators(Workspace& w, Id& flags, Id& alignment, Word* annotations = nullptr) noexcept -> void
     {
         while (!w.Status)
         {
@@ -3311,6 +3311,21 @@ export namespace luna::native
             }
             else if (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[')
             {
+                if (w.Stream[w.Position + 2].Kind == '=')
+                {
+                    w.Position += 2;
+                    do
+                    {
+                        Need(w, '=');
+                        Id type = 0;
+                        Word value = ConstExpr(w, 2, false, &type);
+                        if (annotations && !w.Status) AppendAnnotation(w, *annotations, type, value);
+                    }
+                    while (Take(w, ',') && Kind(w) != ']');
+                    Need(w, ']');
+                    Need(w, ']');
+                    continue;
+                }
                 Id last = w.Stream[w.Position].Link;
                 for (Id i = w.Position + 2; i < last; ++i)
                 {
@@ -4390,7 +4405,8 @@ export namespace luna::native
         bool shared = At(w, "union");
         bool hidden = At(w, "class");
         ++w.Position;
-        Decorators(w, flags, alignment);
+        Word annotations = 0;
+        Decorators(w, flags, alignment, &annotations);
         Id name = Kind(w) == '{' ? 0 : Name(w);
         Id symbol = name ? Find(w, w.ScopeId, name) : 0;
         Id type = 0;
@@ -4409,6 +4425,7 @@ export namespace luna::native
             symbol = Declare(w, w.ScopeId, name, Alias, type, flags);
             w.Shapes[type].Declaration = symbol;
         }
+        if (annotations) w.Names[symbol].Annotations = annotations;
         if (w.Specializing && Kind(w) == '<')
         {
             w.Position = w.Specializing;
@@ -4547,7 +4564,9 @@ export namespace luna::native
             }
             Id modifiers = flags;
             Id alignment = 0;
-            Decorators(w, modifiers, alignment);
+            Word annotations = 0;
+            Decorators(w, modifiers, alignment, &annotations);
+            Id first = w.Symbols + 1;
             if (Eat(w, "template")) Template(w, owner, modifiers);
             else if (Eat(w, "__luna_consteval_context"))
             {
@@ -4619,6 +4638,14 @@ export namespace luna::native
                 Need(w, '}');
             }
             else Declarators(w, owner, modifiers | access, alignment);
+            if (annotations)
+            {
+                for (Id i = first; i <= w.Symbols; ++i)
+                {
+                    auto& entity = w.Names[i];
+                    if (entity.Name && entity.Scope == w.ScopeId) entity.Annotations = annotations;
+                }
+            }
         }
     }
 

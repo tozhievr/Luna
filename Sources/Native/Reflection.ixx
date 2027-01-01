@@ -16,6 +16,7 @@ export namespace luna::native
     constexpr Id ReflectedSecondary = 0x21000000;
     constexpr Id ReflectedParameter = 0x30000000;
     constexpr Id ReflectedConstant = 0x40000000;
+    constexpr Id ReflectedAnnotation = 0x41000000;
 
     // Anonymous constant symbols carry both bits and type. Interning keeps
     // repeated reflection and template specialization identities stable.
@@ -34,8 +35,9 @@ export namespace luna::native
 
     auto ReflectedValue(Workspace& w, Word info) noexcept -> Id
     {
-        if (info <= ReflectedConstant || info - ReflectedConstant > w.Symbols) return 0;
-        Id id = static_cast<Id>(info - ReflectedConstant);
+        Id tag = info >= ReflectedAnnotation ? ReflectedAnnotation : ReflectedConstant;
+        if (info <= tag || info - tag > w.Symbols) return 0;
+        Id id = static_cast<Id>(info - tag);
         const auto& item = w.Names[id];
         return !item.Name && !item.Scope && item.Kind == Constant ? id : 0;
     }
@@ -323,7 +325,8 @@ export namespace luna::native
         Id genericId = w.Shapes[Unqualified(w, type)].Generic;
         handled = true;
         Id constant = ReflectedValue(w, info);
-        if (Is(w, name, "is_value")) return constant != 0;
+        if (Is(w, name, "is_value")) return constant && info < ReflectedAnnotation;
+        if (Is(w, name, "is_annotation")) return constant && info > ReflectedAnnotation;
         if (Is(w, name, "is_object")) return variable && w.Shapes[item.TypeId].Kind != ReferenceType;
         if (constant && Is(w, name, "type_of")) return ReflectType(w, w.Names[constant].TypeId);
         if (info > ReflectedParameter && info - ReflectedParameter <= w.Parameters)
@@ -509,6 +512,21 @@ export namespace luna::native
         w.Reflections[w.ReflectionCount++] = value;
     }
 
+    auto AppendAnnotation(Workspace& w, Word& annotations, Id type, Word value) noexcept -> void
+    {
+        Id count = static_cast<Id>(annotations);
+        Id first = count ? static_cast<Id>(annotations >> 32) : w.ReflectionCount;
+        // Nested queries can have allocated another span between attributes.
+        if (first + count != w.ReflectionCount)
+        {
+            Id copy = w.ReflectionCount;
+            for (Id i = 0; i < count && !w.Status; ++i) AppendReflection(w, w.Reflections[first + i]);
+            first = copy;
+        }
+        AppendReflection(w, ReflectedAnnotation + ConstantSymbol(w, type, value));
+        annotations = (static_cast<Word>(first) << 32) | (count + 1);
+    }
+
     // A span refers to a contiguous slice of the immutable reflection pool.
     // Nested queries may append more slices without moving previous ones.
     auto MetaRange(Workspace& w, Id name, Word info, Id type, Id access) noexcept -> Word
@@ -517,6 +535,7 @@ export namespace luna::native
         Id symbol = ReflectedSymbol(w, info);
         const auto& item = w.Names[symbol];
         const auto& shape = w.Shapes[type];
+        if (Is(w, name, "annotations_of")) return item.Annotations;
         if (Is(w, name, "parameters_of"))
         {
             if (item.Kind != Routine) return Fail(w, "expected a reflected function");

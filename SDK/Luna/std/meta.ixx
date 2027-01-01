@@ -44,6 +44,7 @@ export namespace std::meta
     consteval bool is_alias_template(info);
     consteval bool is_concept(info);
     consteval bool is_value(info);
+    consteval bool is_annotation(info);
     consteval bool is_object(info);
     consteval bool is_base(info);
     consteval bool is_bit_field(info);
@@ -173,6 +174,7 @@ export namespace std::meta
     consteval info_span nonstatic_data_members_of(info, access_context = access_context::current());
     consteval info_span member_functions_of(info, access_context = access_context::current());
     consteval info_span enumerators_of(info);
+    consteval info_span annotations_of(info);
     consteval info_span template_arguments_of(info);
     consteval info_span parameters_of(info);
 

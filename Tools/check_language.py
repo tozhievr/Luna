@@ -994,6 +994,18 @@ def check(folder, driver):
     rejects("import std.meta; constexpr auto a=std::define_static_array(std::initializer_list<int>{}); "
             "static_assert(a[0]);")
 
+    program("""
+        import std.meta;
+        using namespace std::meta;
+        struct [[=37]] [[=2+3]] tagged { [[=true]] int x; };
+        static_assert(annotations_of(^^tagged).size() == 2);
+        static_assert(is_annotation(annotations_of(^^tagged::x)[0]));
+        static_assert(extract<bool>(annotations_of(^^tagged::x)[0]));
+        int main(){ return extract<int>(annotations_of(^^tagged)[0]) +
+                           extract<int>(annotations_of(^^tagged)[1]); }
+    """)
+    rejects("import std.meta; int n; struct [[=n]] A {};")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

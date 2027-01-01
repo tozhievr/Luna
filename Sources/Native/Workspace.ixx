@@ -147,6 +147,7 @@ export namespace luna::native
         Id Next;
         Id Member;
         Id AnonymousUnion;
+        Word Annotations;
         Id Previous;
         Id InitFunction;
         Id ObjectCv;
