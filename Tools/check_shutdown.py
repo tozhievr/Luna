@@ -1,4 +1,4 @@
-"""Observe destructor order at normal Linux program termination."""
+"""Verify static destruction and explicit termination on Linux and Windows."""
 from argparse import ArgumentParser
 from pathlib import Path
 import subprocess
@@ -97,7 +97,7 @@ extern "C" int run()
 CASES = ((GLOBALS, b'CBA'), (LOCALS, b'CXYBA'), (NESTED, b'BXJA'), (ZERO, b'42'))
 
 
-def explicit_exit(folder, driver, sdk):
+def explicit_exit(folder, driver, sdk, wine):
     source = r'''import std;
 void finish() { std::println("complete"); }
 int main()
@@ -116,10 +116,19 @@ int main()
         with out.open('wb') as writer:
             result = subprocess.run([exe], stdout=writer, timeout=10)
         assert result.returncode == 42 and out.read_bytes() == expected, terminate
+        if wine:
+            win = folder / 'exit.exe'
+            execute(folder, driver, '--target=windows', '-O3', f'--stdlib-dir={sdk}/Luna', '-e',
+                    source.replace('TERMINATE', terminate), '-o', win)
+            # Windows stdout is unbuffered. _Exit preserves the prefix
+            # already written and must skip the registered callback.
+            output = b'started ' if '_Exit' in terminate else expected
+            result = subprocess.run(['wine', win], cwd=folder, stdout=subprocess.PIPE, timeout=45)
+            assert (result.returncode, result.stdout) == (42, output), (terminate, result)
 
 
-def check(folder, driver, sdk):
-    explicit_exit(folder, driver, sdk)
+def check(folder, driver, sdk, wine=False):
+    explicit_exit(folder, driver, sdk, wine)
     caller = folder / 'caller.c'
     caller.write_text('int run(void); int main(void) { return run(); }\n')
     options = (driver, '-I', sdk / 'Linux')
@@ -136,13 +145,19 @@ def check(folder, driver, sdk):
             execute(folder, *options, opt, '-e', code + main, '-o', exe)
             result = execute(folder, exe, status=42)
             assert result.stdout == expected, (opt, 'standalone', result.stdout)
-    print('Static destruction and exit status passed on Linux O0..O3')
+            if wine:
+                win = folder / 'test.exe'
+                execute(folder, driver, '--target=windows', '-I', sdk / 'Windows', opt, '-e', code + main, '-o', win)
+                result = subprocess.run(['wine', win], cwd=folder, stdout=subprocess.PIPE, timeout=45)
+                assert (result.returncode, result.stdout) == (42, expected), (opt, 'Win64', result)
+    print(f'Static destruction and exit status passed on Linux O0..O3, Wine={wine}')
 
 
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--driver', type=Path, default=ROOT / 'build/luna')
     parser.add_argument('--sdk', type=Path, default=ROOT / 'SDK')
+    parser.add_argument('--wine', action='store_true')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='luna-shutdown-') as output:
-        check(Path(output), args.driver.resolve(), args.sdk.resolve())
+        check(Path(output), args.driver.resolve(), args.sdk.resolve(), args.wine)
