@@ -196,7 +196,7 @@ namespace luna::pal::posix::detail
     {
         while (__atomic_exchange_n(&mtx, 1u, __ATOMIC_ACQUIRE) != 0u)
         {
-            __atomic_thread_fence(__ATOMIC_ACQUIRE);
+            __builtin_ia32_pause();
         }
     }
 
@@ -490,7 +490,7 @@ export namespace luna::pal::posix
 
     inline void cpu_pause() noexcept
     {
-        __atomic_thread_fence(__ATOMIC_RELAXED);
+        __builtin_ia32_pause();
     }
 
     [[nodiscard]] inline auto thread_id() noexcept -> u64

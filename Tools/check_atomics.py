@@ -42,6 +42,8 @@ def check(folder, driver):
         asm = code('extern "C" int load(int* p){return __atomic_load_n(p,5);}'
                    'extern "C" void store(int* p,int n){__atomic_store_n(p,n,5);}', level)
         assert not re.search(r'\b[mls]fence\b', asm) and re.search(r'\bxchg\w*\b', asm), asm
+        asm = code('import pal.sync; extern "C" void spin(){luna::pal::cpu_pause();}', level)
+        assert re.search(r'\bpause\b', asm) and not re.search(r'\b[mls]fence\b', asm), asm
     print(f'Native atomic codegen passed {count} constant fences, dynamic orders and load/store at O0..O3')
 
 
