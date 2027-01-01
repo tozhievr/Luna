@@ -18,7 +18,8 @@ namespace luna::native
         if (result >= 0) return result;
         bool ready = job.Object ? LinuxObject(w, job.Runtime) : job.Target == 1 ? WindowsProgram(w)
             : job.Target == 2 ? DarwinProgram(w) : LinuxProgram(w);
-        Id bytes = !ready ? 0 : job.Object ? (job.Target == 1 ? CoffObject(w) : ElfObject(w))
+        Id bytes = !ready ? 0 : job.Object ? (job.Target == 1 ? CoffObject(w)
+            : job.Target == 2 ? MachObject(w) : ElfObject(w))
             : job.Target == 1 ? PeImage(w) : job.Target == 2 ? MachImage(w) : LinuxImage(w);
         return FinishCommand(w, job, ready, bytes);
     }

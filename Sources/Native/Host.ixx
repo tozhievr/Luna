@@ -4,7 +4,7 @@
 */
 
 export import Native.PE;
-export import Native.MachO;
+export import Native.MachObject;
 
 export namespace luna::native
 {

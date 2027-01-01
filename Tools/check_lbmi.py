@@ -110,6 +110,15 @@ def check(folder):
         user.write_text('import Old; int main(){return Twice(21);}')
         assert b'LMIR' in run(old, '--check', 'Use.cpp', status=1).stderr
 
+    user.write_text('extern "C" int Answer(); int main(){return Answer();}')
+    run('--target=macos', '-c', 'Use.cpp', '-o', 'Use.o')
+    obj = (folder / 'Use.o').read_bytes()
+    assert unpack_from('<4I', obj) == (0xfeedfacf, 0x01000007, 3, 1)
+    assert b'_Answer\0' in obj and b'_main\0' in obj
+    relocations, count = unpack_from('<2I', obj, 32 + 72 + 56)
+    assert count and any(unpack_from('<I', obj, relocations + 8 * i + 4)[0] >> 28 == 2
+                         for i in range(count))
+
     user.write_text('extern "C" int Answer(){return 42;}')
     for target, magic in [('linux', b'\x7fELF'), ('windows', b'\x64\x86')]:
         run('--target=' + target, '--emit=obj', '--npabi', 'Use.cpp', '-o', 'Use.o')

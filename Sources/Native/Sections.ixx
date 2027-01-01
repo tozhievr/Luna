@@ -44,16 +44,18 @@ export namespace luna::native
         for (Id i = 0; i < n; ++i) dest[i] = static_cast<Byte>(text[i]);
     }
 
-    auto PrepareSections(Workspace& w, Sections& plan, bool coff) noexcept -> void
+    auto PrepareSections(Workspace& w, Sections& plan, bool coff, Id header = ObjectStart) noexcept -> void
     {
-        plan.End = w.CodeSize;
-        plan.Starts[TextSection] = ObjectStart;
+        bool mach = header != ObjectStart;
+        Id alignment = mach ? 4096 : 16;
+        plan.End = w.CodeSize + header - ObjectStart;
+        plan.Starts[TextSection] = header;
         plan.Sizes[TextSection] = w.CodeSize - ObjectStart;
         plan.Sizes[ConstSection] = w.ReadOnlySize;
         plan.Sizes[DataSection] = Align(w.DataSize, 4096);
         plan.Sizes[ZeroSection] = w.ZeroSize;
-        plan.Starts[ConstSection] = Reserve(w, plan, w.ReadOnlySize, 16);
-        plan.Starts[DataSection] = Reserve(w, plan, plan.Sizes[DataSection], 16);
+        plan.Starts[ConstSection] = Reserve(w, plan, w.ReadOnlySize, alignment);
+        plan.Starts[DataSection] = Reserve(w, plan, plan.Sizes[DataSection], alignment);
         if (w.Status) return;
         for (Id i = 0; i < w.ReadOnlySize; ++i)
             w.Image[plan.Starts[ConstSection] + i] = w.Data[i];
@@ -92,7 +94,7 @@ export namespace luna::native
         {
             Id count = plan.Counts[i];
             if (coff && count > 65535) Fail(w, "too many COFF relocations");
-            plan.Relocations[i] = Reserve(w, plan, count * (coff ? 10 : 24), 8);
+            plan.Relocations[i] = Reserve(w, plan, count * (coff ? 10 : mach ? 8 : 24), 8);
         }
     }
 
