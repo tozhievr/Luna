@@ -274,6 +274,7 @@ export namespace luna::pal::nextos
         static_assert(sizeof(gate_op7_list) == 16u);
 
         using os_gate_fn = u32 (*)(gate_request_v1*) noexcept;
+        using stdin_fn = u64 (*)(void*, u64) noexcept;
         using stdout_fn = u64 (*)(void const*, u64) noexcept;
         using ray_invoke_fn = u32 (*)(call_v1*) noexcept;
     }
@@ -435,6 +436,7 @@ namespace luna::pal::nextos::detail
         vela::launch_v1 launch;
         bool has_launch = false;
         vela::os_gate_fn gate_override = nullptr;
+        vela::stdin_fn stdin_reader = nullptr;
         vela::stdout_fn stdout_writer = nullptr;
         vela::completion_v1 pending_completions[vela::max_pending_gate_ops];
         bool pending_used[vela::max_pending_gate_ops];
@@ -1302,8 +1304,15 @@ export namespace luna::pal::nextos
         return 0;
     }
 
-    // The Vela consent gate has no console opcode. The host SDK can
-    // install its capability-backed writer during process startup.
+    // The Vela consent gate has no console opcode. Startup code installs
+    // the console handlers for this process. An absent reader denotes EOF.
+    inline void vela_set_stdin_handler(vela::stdin_fn reader) noexcept
+    {
+        detail::spin_lock(detail::g_kernel.lock);
+        detail::g_kernel.stdin_reader = reader;
+        detail::spin_unlock(detail::g_kernel.lock);
+    }
+
     inline void vela_set_stdout_handler(vela::stdout_fn writer) noexcept
     {
         detail::spin_lock(detail::g_kernel.lock);
@@ -1358,11 +1367,24 @@ export namespace luna::pal::nextos
     }
 
     inline auto console_read_stdin(
-        void* /*dst*/,
-        unsigned long long /*cap*/
+        void* dst,
+        unsigned long long cap
     ) noexcept -> unsigned long long
     {
-        return 0ull;
+        if (!dst || cap == 0ull)
+        {
+            return 0ull;
+        }
+        detail::spin_lock(detail::g_kernel.lock);
+        auto reader = detail::g_kernel.stdin_reader;
+        detail::spin_unlock(detail::g_kernel.lock);
+        // The reader may itself perform console I/O.
+        if (!reader)
+        {
+            return 0ull;
+        }
+        u64 count = reader(dst, cap);
+        return count <= cap ? count : 0ull;
     }
 
     [[nodiscard]] inline auto open_file(
