@@ -5705,14 +5705,15 @@ export namespace luna::native
 
     auto Declarations(Workspace& w, Id owner, Id flags) noexcept -> void;
 
-    auto PublicInheritance(Workspace& w, Id type) noexcept -> bool
+    auto InheritanceAccess(Workspace& w, Id type) noexcept -> Id
     {
-        if (Eat(w, "public")) return true;
-        if (Eat(w, "protected") || Eat(w, "private")) return false;
-        return !(w.Shapes[type].Flags & NonPublic);
+        if (Eat(w, "public")) return 0;
+        if (Eat(w, "protected")) return ProtectedMember;
+        if (Eat(w, "private")) return PrivateMember;
+        return (w.Shapes[type].Flags & NonPublic) ? PrivateMember : 0;
     }
 
-    auto AddBase(Workspace& w, Id type, Id base, bool visible) noexcept -> bool
+    auto AddBase(Workspace& w, Id type, Id base, Id access) noexcept -> bool
     {
         auto& shape = w.Shapes[type];
         Complete(w, base);
@@ -5722,7 +5723,8 @@ export namespace luna::native
             return Fail(w, "invalid base class");
         if (!shape.Base)
         {
-            shape.PublicBase = visible;
+            shape.PublicBase = access == 0;
+            shape.ProtectedBase = access == ProtectedMember;
             shape.Base = base;
             shape.DispatchCount = parent.DispatchCount;
             shape.Conversion = parent.Conversion;
@@ -5736,8 +5738,7 @@ export namespace luna::native
         // same layout and lifetime order as for ordinary data members.
         for (Id i = shape.First; i; i = w.Names[i].Member)
             if (w.Names[i].TypeId == base) return Fail(w, "duplicate base class");
-        Id field = Declare(w, w.ScopeId, 0, Field, base,
-            visible ? SecondaryBase : SecondaryBase | PrivateMember);
+        Id field = Declare(w, w.ScopeId, 0, Field, base, SecondaryBase | access);
         Member(w, type, field, 0);
         return !w.Status;
     }
@@ -5747,7 +5748,7 @@ export namespace luna::native
         if (!Take(w, ':')) return true;
         do
         {
-            bool visible = PublicInheritance(w, type);
+            Id access = InheritanceAccess(w, type);
             Id start = w.Position;
             Id end = ArgumentExpansion(w, true);
             Id pack = end ? PackIn(w, start, end) : 0;
@@ -5759,7 +5760,7 @@ export namespace luna::native
                 if (pack) w.Expansion = i + 1;
                 Id base = TypeName(w);
                 if (pack && w.Position != end) Fail(w, "invalid base pack");
-                if (!AddBase(w, type, base, visible)) break;
+                if (!AddBase(w, type, base, access)) break;
             }
             w.Expansion = saved;
             if (end) w.Position = end + 1;

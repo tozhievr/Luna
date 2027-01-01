@@ -160,6 +160,13 @@ export namespace luna::native
             Fail(w, "reflection pointers must remain constant expressions");
         if (ScopedEnumeration(w, source) && (type <= ULong || Floating(type)))
             Fail(w, "scoped enumeration requires an explicit conversion");
+        if (w.Shapes[type].Kind == PointerType && w.Shapes[source].Kind == PointerType)
+        {
+            Id from = Unqualified(w, w.Shapes[source].Base);
+            Id to = Unqualified(w, w.Shapes[type].Base);
+            if (w.Shapes[from].Kind == RecordType && w.Shapes[to].Kind == RecordType &&
+                from != to && DerivedFrom(w, from, to)) CheckBasePath(w, from, to);
+        }
         if (list) CheckList(w, type, node.Left, true);
     }
 }

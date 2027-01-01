@@ -1553,6 +1553,13 @@ def check(folder, driver):
     accepts("int** p=nullptr; const int* const* q=p;")
     accepts("void f(int*** p){const int* const* const* q=p;}")
 
+    rejects("struct A{};class B:A{};void test(B* b){A* a=b;}")
+    accepts("struct A{};class B:A{A* get(){return this;}};")
+    accepts("struct A{};struct B:protected A{};struct C:B{A* get(){return this;}};")
+    rejects("struct A{int n;};struct B:A{};struct C:A{};struct D:B,C{};int f(D d){return d.n;}")
+    program("""struct A{int n;};struct B:A{};struct C:A{};struct D:B,C{};
+        int main(){D d;d.B::n=40;d.C::n=2;return d.B::n+d.C::n;}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

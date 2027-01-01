@@ -1421,6 +1421,16 @@ export namespace luna::native
                 Eat(w, "template");
                 Id point = w.Position;
                 Complete(w, type);
+                while (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Qualify)
+                {
+                    Id target = Lookup(w, w.ScopeId, Name(w));
+                    if (w.Names[target].Kind != Alias) return Fail(w, "expected a base class name");
+                    Id baseType = w.Names[target].TypeId;
+                    if (!CheckBasePath(w, type, baseType)) return 0;
+                    pointer = AdjustPointer(w, pointer, baseType);
+                    type = baseType;
+                    Need(w, Qualify);
+                }
                 Id symbol = Splice(w) ? SpliceName(w, type) : Find(w, w.Shapes[type].Scope, Name(w));
                 Id name = w.Names[symbol].Name;
                 if (w.Names[symbol].Kind == GenericFunction && Kind(w) == '<')
@@ -1444,8 +1454,11 @@ export namespace luna::native
 
                 }
                 else if (member.Kind == Field)
-                    base = Direct(w, MemberNode, member.TypeId,
-                        AdjustPointer(w, pointer, w.Regions[member.Scope].Record), symbol);
+                {
+                    Id owner = w.Regions[member.Scope].Record;
+                    if (owner && type != owner && !CheckBasePath(w, type, owner)) return 0;
+                    base = Direct(w, MemberNode, member.TypeId, AdjustPointer(w, pointer, owner), symbol);
+                }
                 else base = Variable(w, symbol);
             }
             else if (Take(w, PlusPlus) || Take(w, MinusMinus))

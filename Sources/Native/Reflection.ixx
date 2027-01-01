@@ -452,11 +452,10 @@ export namespace luna::native
         return left == end && right == limit;
     }
 
-    auto CanAccess(Workspace& w, Id symbol) noexcept -> bool
+    auto AccessScope(Workspace& w, Id target, Id flags) noexcept -> bool
     {
-        const auto& member = w.Names[symbol];
-        if (!(member.Flags & (PrivateMember | ProtectedMember))) return true;
-        const auto& owner = w.Regions[member.Scope];
+        if (!(flags & (PrivateMember | ProtectedMember))) return true;
+        const auto& owner = w.Regions[target];
         if (!owner.Record) return true;
         Id function = w.ConstantFunction ? w.ConstantFunction : w.Current;
         for (Id grant = owner.FirstFriend; grant; grant = w.Names[grant].Member)
@@ -476,11 +475,17 @@ export namespace luna::native
                     FriendTemplate(w, permission, w.Patterns[w.Instances[instance].PatternId].SymbolId))
                     return true;
             }
-            if (member.Flags & ProtectedMember)
+            if (flags & ProtectedMember)
                 for (Id base = w.Shapes[record].Base; base; base = w.Shapes[base].Base)
                     if (base == owner.Record) return true;
         }
         return false;
+    }
+
+    auto CanAccess(Workspace& w, Id symbol) noexcept -> bool
+    {
+        const auto& member = w.Names[symbol];
+        return AccessScope(w, member.Scope, member.Flags);
     }
 
     constexpr Id CurrentAccess = 0;

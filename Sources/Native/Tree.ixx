@@ -69,7 +69,8 @@ export namespace luna::native
 
     // Count every subobject, including inaccessible paths. A conversion to
     // a base must select exactly one subobject through public inheritance.
-    auto PublicBasePosition(Workspace& w, Id actual, Id expected, bool visible, Id& matches) noexcept -> Id
+    auto PublicBasePosition(Workspace& w, Id actual, Id expected, bool visible, Id& matches,
+        bool contextual = false) noexcept -> Id
     {
         if (matches > 1) return 0xffffffffu;
         if (actual == expected)
@@ -80,14 +81,32 @@ export namespace luna::native
         const auto& shape = w.Shapes[actual];
         Id offset = 0xffffffffu;
         if (shape.Base)
-            offset = PublicBasePosition(w, shape.Base, expected, visible && shape.PublicBase, matches);
+        {
+            Id access = shape.ProtectedBase ? ProtectedMember : PrivateMember;
+            bool path = shape.PublicBase || (contextual && AccessScope(w, shape.Scope, access));
+            offset = PublicBasePosition(w, shape.Base, expected, visible && path, matches, contextual);
+        }
         for (Id i = shape.First; i && (w.Names[i].Flags & SecondaryBase); i = w.Names[i].Member)
         {
             const auto& field = w.Names[i];
-            Id base = PublicBasePosition(w, field.TypeId, expected, visible && !(field.Flags & PrivateMember), matches);
+            bool path = !(field.Flags & (PrivateMember | ProtectedMember)) ||
+                (contextual && AccessScope(w, shape.Scope, field.Flags));
+            Id base = PublicBasePosition(w, field.TypeId, expected, visible && path, matches, contextual);
             if (base != 0xffffffffu) offset = field.Offset + base;
         }
         return offset;
+    }
+
+    auto CheckBasePath(Workspace& w, Id actual, Id expected) noexcept -> bool
+    {
+        actual = Unqualified(w, actual);
+        expected = Unqualified(w, expected);
+        if (actual == expected) return true;
+        Id matches = 0;
+        Id offset = PublicBasePosition(w, actual, expected, true, matches, true);
+        if (matches > 1) return Fail(w, "ambiguous base class subobject");
+        if (offset == 0xffffffffu) return Fail(w, "base class is inaccessible in this context");
+        return true;
     }
 
     // Preserve null pointers during both upcasts and CRTP downcasts.

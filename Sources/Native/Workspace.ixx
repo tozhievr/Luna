@@ -127,6 +127,7 @@ export namespace luna::native
         Id CatchMatch;
         bool Thrown;
         bool PublicBase;
+        bool ProtectedBase;
         Id InitialState;
         Id Conversion;
         Id Enclosing;
