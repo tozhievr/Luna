@@ -314,6 +314,19 @@ def check(folder, driver):
     struct Full : Base {Good a; Bad b; Good c; Full(){} ~Full(){n=200;}};
     int main(){try {Full v;}catch(int e){return e==7 ? n:3;}return 2;}""")
 
+    program("""consteval int sum(int n) {
+        int s=0;
+        for(int i=0;i<n;++i) s+=i*i;
+        for(int i=0;i<0;++i) if(i) ++s; else --s;
+        return s;
+    }
+    static_assert(sum(5)==30);
+    constexpr int mode(){if consteval {return 3;}else{return 7;}}
+    constexpr int alt(){if !consteval {return 6;}else{return 5;}}
+    static_assert(mode()==3 && alt()==5);
+    int main(){return mode()*alt();}""",revision=26)
+    rejects('consteval int f(){int x=0;for(int i=0;i<4;++i) x+=i;return x;} static_assert(f()==7);')
+
     print('Native language checks passed')
 
 

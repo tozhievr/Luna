@@ -698,11 +698,9 @@ export namespace luna::native
                 Need(w, ';');
                 Id test = w.Position;
                 Id body = end + 1;
-                if (w.Stream[body].Kind != '{')
-                {
-                    Fail(w, "constant loop needs a block");
-                    return false;
-                }
+                w.Position = body;
+                Discard(w);
+                Id after = w.Position;
                 while (!w.Status)
                 {
                     if (!fuel--)
@@ -724,15 +722,24 @@ export namespace luna::native
                     if (Kind(w) != ')') ConstUpdate(w);
                     Need(w, ')');
                 }
-                w.Position = w.Stream[body].Link + 1;
+                w.Position = after;
                 w.ScopeId = loop;
             }
             else if (Eat(w, "if"))
             {
-                Eat(w, "constexpr");
-                Need(w, '(');
-                bool run = ConstExpr(w, 2) != 0;
-                Need(w, ')');
+                bool run = false;
+                if (At(w, "consteval") || (Kind(w) == '!' && Is(w, w.Position + 1, "consteval")))
+                {
+                    run = !Take(w, '!');
+                    Eat(w, "consteval");
+                }
+                else
+                {
+                    Eat(w, "constexpr");
+                    Need(w, '(');
+                    run = ConstExpr(w, 2) != 0;
+                    Need(w, ')');
+                }
                 for (Id i = 0; i < 2 && !w.Status; ++i)
                 {
                     if (run)
