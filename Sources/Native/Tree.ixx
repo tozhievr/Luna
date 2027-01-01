@@ -144,6 +144,14 @@ export namespace luna::native
                 if (w.Regions[scope].ClosureScope)
                     return Fail(w, "use of an uncaptured local");
         }
+        if (item.Kind == GlobalBinding)
+        {
+            Id object = item.Member;
+            Id type = w.Names[object].TypeId;
+            Id storage = Direct(w, VariableNode, type, object);
+            Id pointer = Make(w, AddressNode, PointerTo(w, type), storage);
+            return Direct(w, MemberNode, item.TypeId, pointer, symbol);
+        }
         if (item.Kind == Global || item.Kind == Local)
             return Direct(w, VariableNode, item.TypeId, symbol);
         if (item.Kind == Field && w.Self)

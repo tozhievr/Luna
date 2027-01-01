@@ -2271,6 +2271,7 @@ export namespace luna::native
             }
             bool pack = Take(w, Dots);
             Id name = Name(w);
+            while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[') Group(w);
             if (Find(w, w.ScopeId, name)) Fail(w, "duplicate structured binding");
             for (Id i = 0; i < bindings.Count; ++i)
                 if (bindings.Names[i] == name) Fail(w, "duplicate structured binding");
@@ -2323,6 +2324,51 @@ export namespace luna::native
         Id pack = Declare(w, w.ScopeId, bindings.Pack, PackArgument, 0, 0);
         w.Names[pack].Offset = first + bindings.First;
         w.Names[pack].Value = bindings.Length;
+    }
+
+    // Namespace bindings name subobjects. Value decomposition owns a
+    // single hidden copy, while reference decomposition aliases the source.
+    auto GlobalBindings(Workspace& w, Id flags, Id cv, bool reference) noexcept -> void
+    {
+        BindingList names{};
+        BindingNames(w, names);
+        Need(w, '=');
+        Id start = w.Position;
+        Id source = Qualified(w);
+        Id type = w.Names[source].TypeId;
+        const auto& shape = w.Shapes[type];
+        Complete(w, type);
+        if (w.Names[source].Kind != Global || (shape.Kind != ArrayType && shape.Kind != RecordType) ||
+            (shape.Flags & UnionType))
+        {
+            Fail(w, "expected a global array or record in structured binding");
+            return;
+        }
+        ExpandBindings(w, names, type);
+        Id object = source;
+        if (reference) cv |= w.Names[source].ObjectCv;
+        else
+        {
+            object = Declare(w, w.ScopeId, 0, Global, type, flags & Static);
+            w.Names[object].Init = start;
+            w.Names[object].ObjectCv = cv;
+        }
+        Id field = shape.First;
+        Id first = w.Symbols + 1;
+        for (Id i = 0; i < names.Count && !w.Status; ++i)
+        {
+            Id element = field ? w.Names[field].TypeId : shape.Base;
+            Id binding = Declare(w, w.ScopeId, names.Names[i], GlobalBinding, element, flags);
+            auto& entry = w.Names[binding];
+            entry.Member = object;
+            entry.Offset = field ? w.Names[field].Offset : i * w.Shapes[element].Size;
+            entry.BitWidth = w.Names[field].BitWidth;
+            entry.BitShift = w.Names[field].BitShift;
+            entry.ObjectCv = cv | w.Names[field].ObjectCv;
+            entry.PointedCv = w.Names[field].PointedCv;
+            if (field) field = w.Names[field].Member;
+        }
+        FinishBindings(w, names, first);
     }
 
     // Decompose the initialized object before introducing any of the
@@ -4800,9 +4846,12 @@ export namespace luna::native
             return;
         }
         Decorators(w, flags, alignment);
-        if (!owner && (flags & Immediate) && base == Auto && Kind(w) == '[')
+        if (!owner && base == Auto && (Kind(w) == '[' ||
+            ((Kind(w) == '&' || Kind(w) == Both) && w.Stream[w.Position + 1].Kind == '[')))
         {
-            ConstBindings(w, flags);
+            bool ref = Take(w, '&') || Take(w, Both);
+            if (flags & Immediate) ConstBindings(w, flags);
+            else GlobalBindings(w, flags, baseCv, ref);
             Need(w, ';');
             return;
         }

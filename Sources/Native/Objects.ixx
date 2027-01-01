@@ -409,7 +409,8 @@ export namespace luna::native
         Id alignment = symbol.Alignment > type.Align ? symbol.Alignment : type.Align;
         bool empty = EmptyInitializer(w, symbol.Init);
         bool dynamic = !(symbol.Flags & Immediate) && (RuntimeScalar(w, symbol) || NeedsInitialization(w, symbol.TypeId)
-            || (!empty && (type.Kind == RecordType || type.Kind == FunctionType)));
+            || (!empty && (type.Kind == RecordType || type.Kind == FunctionType ||
+                (!symbol.Name && type.Kind == ArrayType))));
         if (!empty && (symbol.Flags & Immediate) &&
             (type.Kind == RecordType || type.Kind == ArrayType))
         {

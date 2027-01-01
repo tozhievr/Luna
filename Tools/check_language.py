@@ -1331,6 +1331,15 @@ def check(folder, driver):
         static_assert(B{42}); static_assert(!B{2} && B{42});""")
     rejects("struct X{};static_assert(X{});")
 
+    program("""int a[]{19,20}; auto [x [[maybe_unused]], y]=a;
+        auto& [one,two]=a;
+        int main(){x+=3; one++; return a[0]+x;}""")
+    program("""struct S{int a,b;}; S s{11,20};
+        auto [u,v]=s; auto& [p,q]=s;
+        int main(){p=30;v++; return s.a+u+(v-q);}""")
+    rejects('int a[2]{}; auto [x]=a;')
+    rejects('int a[2]{}; const auto& [x,y]=a; void f(){++x;}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

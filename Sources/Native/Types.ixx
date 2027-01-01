@@ -43,6 +43,7 @@ export namespace luna::native
     constexpr Id NonPublic = 4;
     constexpr Id ScopedEnum = 8;
 
+    constexpr Id GlobalBinding = 16;
     constexpr Id ObjectAlias = 15;
     constexpr Id GenericAlias = 14;
     constexpr Id GenericRecord = 9;
