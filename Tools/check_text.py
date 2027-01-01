@@ -438,7 +438,19 @@ int main()
 }
 """
 
+SYNC = """import std;
+int main()
+{
+    if (!std::ios_base::sync_with_stdio(false)) return 1;
+    if (std::ios_base::sync_with_stdio(false)) return 2;
+    if (std::ios_base::sync_with_stdio()) return 3;
+    if (!std::ios_base::sync_with_stdio(true)) return 4;
+    return 0;
+}
+"""
+
 CASES = (
+    ('Sync', SYNC, b'', b''),
     ('AtExit', ATEXIT, b"", b"0231"),
     ('Mixed', MIXED, b"", b"plain\nABC\n\n\n{42} last"),
     ('FlushFile', FLUSHFILE, b"", b""),
@@ -528,13 +540,15 @@ def shared_input(folder, options):
     parts = []
     for index in (1, 2):
         obj = folder / f'input-{index}.o'
-        source = 'import std.text;\nextern "C" int read' + str(index) + '''()
+        source = 'import std;\nextern "C" int read' + str(index) + '''()
 {
+    if (std::ios_base::sync_with_stdio(PART == 2) != (PART == 1)) return -2;
     auto v = std::input<int>();
     if (!v) return -1;
     return v->value();
 }
 '''
+        source = source.replace('PART', str(index))
         execute(folder, *options, '-O3', '--runtime=linux', '-c', '-e', source, '-o', obj)
         parts.append(obj)
     main = folder / 'main.c'

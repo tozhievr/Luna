@@ -1433,6 +1433,14 @@ export namespace std
 
 namespace luna::io_detail
 {
+    // Zero initialization represents the default synchronized state.
+    extern "C" inline unsigned luna_stdio_independent{};
+
+    [[nodiscard]] inline auto synchronized() noexcept -> bool
+    {
+        return __atomic_load_n(&luna_stdio_independent, __ATOMIC_ACQUIRE) == 0;
+    }
+
     inline std::FILE g_stdin_file(std::FILE::kind::stdin_k);
     inline std::FILE g_stdout_file(std::FILE::kind::stdout_k);
     inline std::FILE g_stderr_file(std::FILE::kind::stderr_k);
@@ -2503,9 +2511,11 @@ export namespace std
             return loc_;
         }
 
-        static auto sync_with_stdio(bool = true) noexcept -> bool
+        static auto sync_with_stdio(bool enabled = true) noexcept -> bool
         {
-            return true;
+            return __atomic_exchange_n(
+                &luna::io_detail::luna_stdio_independent, enabled ? 0u : 1u, __ATOMIC_ACQ_REL
+            ) == 0;
         }
 
       protected:
@@ -5386,6 +5396,8 @@ namespace luna::io_detail
             }
             if (!has_ch_)
             {
+                // A synchronized peek must leave the byte visible to getchar.
+                if (synchronized()) return std::ungetc(std::getchar(), std::stdin);
                 char c = 0;
                 if (std::scan_detail::luna_stdin_buffer.read(&c, 1u) != 1ull)
                 {
@@ -5399,12 +5411,23 @@ namespace luna::io_detail
 
         auto uflow() -> int_type override
         {
+            if (fd_ == 0 && !has_ch_ && synchronized()) return std::getchar();
             int_type const ch = underflow();
             if (!traits_type::eq_int_type(ch, traits_type::eof()))
             {
                 has_ch_ = false;
             }
             return ch;
+        }
+
+        auto pbackfail(int_type c = traits_type::eof()) -> int_type override
+        {
+            if (fd_ != 0 || has_ch_ || traits_type::eq_int_type(c, traits_type::eof()))
+                return traits_type::eof();
+            if (synchronized()) return std::ungetc(c, std::stdin);
+            ch_ = traits_type::to_char_type(c);
+            has_ch_ = true;
+            return c;
         }
 
         auto overflow(int_type c = traits_type::eof()) -> int_type override
@@ -5414,15 +5437,14 @@ namespace luna::io_detail
                 return 0;
             }
             char const ch = traits_type::to_char_type(c);
-            if (fd_ == 1)
-            {
-                if (std::detail::console_output.write(&ch, 1u) != 1u) return traits_type::eof();
-            }
-            else if (fd_ == 2)
-            {
-                (void)luna::pal::console_write_stderr(&ch, 1ull);
-            }
-            return c;
+            return xsputn(&ch, 1) == 1 ? c : traits_type::eof();
+        }
+
+        auto sync() -> int override
+        {
+            if (fd_ != 1) return 0;
+            if (synchronized()) return std::fflush(std::stdout);
+            return std::detail::console_output.flush() ? 0 : -1;
         }
 
         auto xsputn(char const* s, std::streamsize count) -> std::streamsize override
@@ -5430,6 +5452,11 @@ namespace luna::io_detail
             if (!s || count <= 0)
             {
                 return 0;
+            }
+            if ((fd_ == 1 || fd_ == 2) && synchronized())
+            {
+                auto* file = fd_ == 1 ? std::stdout : std::stderr;
+                return static_cast<std::streamsize>(std::fwrite(s, 1, static_cast<std::size_t>(count), file));
             }
             if (fd_ == 1)
             {
