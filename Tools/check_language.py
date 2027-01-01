@@ -1246,6 +1246,12 @@ def check(folder, driver):
                     'int f(); auto n=sizeof(f);', 'int f(); static_assert(sizeof(f));'):
         rejects(invalid)
 
+    accepts('struct A{int d; A operator-(); A operator++(int); ~A();}; A operator+(A,int);')
+    rejects('struct A{int x; double x;};')
+    rejects('struct A{}; A operator+(A,A,A);')
+    rejects('int operator+(int,int);')
+    rejects('struct X{X operator++(long);};')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

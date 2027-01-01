@@ -3633,6 +3633,16 @@ export namespace luna::native
     {
         auto& record = w.Shapes[owner];
         auto& item = w.Names[symbol];
+        for (Id id = item.Next; item.Name && id; id = w.Names[id].Next)
+        {
+            const auto& prior = w.Names[id];
+            if (prior.Name == item.Name && prior.Scope == item.Scope && prior.Kind == Field &&
+                !Is(w, item.Name, "_"))
+            {
+                Fail(w, "duplicate data member");
+                return;
+            }
+        }
         const auto& type = w.Shapes[item.TypeId];
         Complete(w, item.TypeId);
         if (!type.Size) Fail(w, "incomplete member type");
@@ -4164,6 +4174,37 @@ export namespace luna::native
         return Fail(w, "invalid constructor initializer");
     }
 
+    auto OperatorSignature(Workspace& w, const Function& fn, Id name, Id owner) noexcept -> void
+    {
+        if (name < OperatorBase || name >= ConversionBase) return;
+        Id op = name - OperatorBase;
+        if (op == '{' || (op == '~' && (fn.Flags & Destructor)) || (op >= 2100 && op <= 2103)) return;
+        if (op == '(' || op == '[')
+        {
+            if (!owner) Fail(w, "call and subscript operators must be members");
+            return;
+        }
+        if ((op == '=' || op == Arrow) && !fn.Owner) Fail(w, "operator requires a non-static method");
+        bool userType = fn.Owner != 0;
+        Id operands = fn.Count + (fn.Owner ? 1 : 0);
+        for (Id i = 0; i < fn.Count; ++i)
+        {
+            const auto& arg = w.Arguments[fn.First + i];
+            Id type = Plain(w, arg.TypeId);
+            Id kind = w.Shapes[type].Kind;
+            if (kind == RecordType || kind == EnumType || type == Auto) userType = true;
+            if (arg.Init) Fail(w, "default argument on operator");
+        }
+        if (!userType) Fail(w, "an operator requires a class or enum operand");
+        bool unary = op == '!' || op == '~' || op == Arrow || op == 2105;
+        bool both = op == '+' || op == '-' || op == '*' || op == '&' || op == PlusPlus || op == MinusMinus;
+        if (!operands || operands > 2 || (!both && operands != (unary ? 1 : 2)) || (fn.Flags & Variadic))
+            Fail(w, "invalid number of operator operands");
+        if ((op == PlusPlus || op == MinusMinus) && operands == 2 &&
+            w.Arguments[fn.First + fn.Count - 1].TypeId != Int)
+            Fail(w, "postfix operator requires an int parameter");
+    }
+
     auto Signature(Workspace& w, Id owner, Id name, Id type, Id flags) noexcept -> void
     {
         if (w.Functions + 1 >= FunctionLimit)
@@ -4258,6 +4299,7 @@ export namespace luna::native
         if (flags & CppLinkage) flags &= ~(External | CppLinkage);
         flags |= fn.Flags & Variadic;
         fn.Flags = flags;
+        OperatorSignature(w, fn, name, owner);
         Id symbol = Declare(w, w.ScopeId, name, Routine, type, flags);
         fn.SymbolId = symbol;
         w.Names[symbol].Offset = index;
