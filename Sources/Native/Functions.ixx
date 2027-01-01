@@ -453,7 +453,7 @@ export namespace luna::native
                     break;
                 }
         }
-        while ((w.Compiled < w.Pending || w.Initialized < w.InitCount) && !w.Status)
+        while ((w.Compiled < w.Pending || w.Initialized < w.InitCount || w.DestructionCount) && !w.Status)
         {
             if (w.Compiled < w.Pending)
             {
@@ -461,7 +461,19 @@ export namespace luna::native
                 CompileFunction(w, index);
                 if (!(w.Compiled & 127u)) Cooperate(w);
             }
-            else InitializeGlobal(w, w.Initializers[w.Initialized++]);
+            else if (w.Initialized < w.InitCount) InitializeGlobal(w, w.Initializers[w.Initialized++]);
+            else
+            {
+                // An internal call uses RAX for both the object and result.
+                // Destroy can itself schedule further member functions.
+                Id type = w.Destructions[--w.DestructionCount];
+                Here(w, w.Shapes[type].CompleteDestructor);
+                Id depth = w.Depth;
+                w.Depth = 1;
+                Destroy(w, type);
+                w.Depth = depth;
+                One(w, 0xc3);
+            }
         }
         if (!w.Status) VirtualThunks(w);
         if (!w.Status) CastMatchers(w);

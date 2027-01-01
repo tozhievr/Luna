@@ -847,6 +847,20 @@ def check(folder, driver):
     """, status=42)
     rejects("int main(){ auto p=new int; delete p; std::bad_alloc x; }")
 
+    program("""
+        int result = 0;
+        struct base { virtual ~base() { result = 10*result + 2; } };
+        struct derived : base { ~derived() override { result = 4; } };
+        int main(){ base* p = new derived; delete p; return result; }
+    """)
+    program("""
+        int result = 0;
+        struct base { virtual ~base() = default; };
+        struct member { ~member() { result += 42; } };
+        struct derived : base { member value; };
+        int main(){ base* p = new derived; delete p; p=nullptr; delete p; return result; }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

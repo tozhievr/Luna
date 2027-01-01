@@ -8,6 +8,19 @@ export import Native.Atomics;
 
 export namespace luna::native
 {
+    // A destructor or deallocator receives the object as its first
+    // argument. Windows also reserves four home slots for the callee.
+    auto CallWithObject(Workspace& w, Id target) noexcept -> void
+    {
+        bool ms = w.Routines[target].Flags & MsAbi;
+        Id slots = (w.Depth & 1) + (ms ? 4 : 0);
+        Emit(w, ms ? 0xc18948 : 0xc78948, 3);
+        AdjustStack(w, slots, true);
+        One(w, 0xe8);
+        Relative(w, Schedule(w, target));
+        AdjustStack(w, slots, false);
+    }
+
     // Preserve the original address across a destructor call. Destruction
     // proceeds from the most derived object to members and then the base.
     auto Destroy(Workspace& w, Id type) noexcept -> void
@@ -30,14 +43,7 @@ export namespace luna::native
         else
         {
             if (t.Destructor && !(w.Routines[t.Destructor].Flags & Defaulted))
-            {
-                Id pad = w.Depth & 1;
-                Emit(w, 0xc78948, 3);
-                AdjustStack(w, pad, true);
-                One(w, 0xe8);
-                Relative(w, Schedule(w, t.Destructor));
-                AdjustStack(w, pad, false);
-            }
+                CallWithObject(w, t.Destructor);
             if (!(t.Flags & UnionType))
             {
                 for (Id i = t.Last; i && !w.Status; i = w.Names[i].Previous)

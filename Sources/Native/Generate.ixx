@@ -184,13 +184,17 @@ export namespace luna::native
             Emit(w, 0x2d48, 2);
             Emit(w, prefix, 4);
         }
+        else if (!node.Third && VirtualDestructor(w, type))
+        {
+            if (w.FrameStates) Fail(w, "virtual deletion requires a CFI signature");
+            Id pad = w.Depth & 1;
+            AdjustStack(w, pad, true);
+            Emit(w, 0x108b48, 3); // mov rdx,[rax]
+            Emit(w, 0xe852ff, 3); // call [rdx-24]
+            AdjustStack(w, pad, false);
+        }
         else if (!node.Third) Destroy(w, type);
-        Id pad = w.Depth & 1;
-        Emit(w, 0xc78948, 3);
-        AdjustStack(w, pad, true);
-        One(w, 0xe8);
-        Relative(w, Schedule(w, node.Right));
-        AdjustStack(w, pad, false);
+        CallWithObject(w, node.Right);
         Here(w, end);
     }
 

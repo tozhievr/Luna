@@ -104,6 +104,7 @@ export namespace luna::native
         Id VTable;
         Id TypeInfo;
         Id ExceptionDestructor;
+        Id CompleteDestructor;
         Id CatchMatch;
         bool Thrown;
         bool PublicBase;
@@ -388,6 +389,8 @@ export namespace luna::native
         Id Entry;
         Id Gate;
         Id Pending;
+        Id DestructionCount;
+        Id Destructions[TypeLimit];
         Id Compiled;
         Id JumpCount;
         Id JumpObjects;

@@ -170,15 +170,32 @@ export namespace luna::native
         fixup.Section = fixup.Site < w.ReadOnlySize ? ConstSection : DataSection;
     }
 
+    auto VirtualDestructor(Workspace& w, Id type) noexcept -> bool
+    {
+        for (; w.Shapes[type].Kind == RecordType; type = w.Shapes[type].Base)
+            if (w.Routines[w.Shapes[type].Destructor].Flags & Virtual) return true;
+        return false;
+    }
+
     auto DispatchTable(Workspace& w, Id type) noexcept -> Id
     {
         auto& shape = w.Shapes[type];
         if (shape.VTable) return shape.VTable;
         // Reserve the offset-to-top and type-info words before the
         // virtual dispatch address point used by freestanding RTTI.
-        Id offset = TableBytes(w, 16 + shape.DispatchCount * 8, 8) + 16;
+        // A private word before both ABI entries points at the complete
+        // destruction sequence, including implicit member destructors.
+        bool destroy = VirtualDestructor(w, type);
+        Id prefix = destroy ? 24 : 16;
+        Id offset = TableBytes(w, prefix + shape.DispatchCount * 8, 8) + prefix;
         shape.VTable = LabelId(w);
         Bind(w, shape.VTable, TableSection(w), offset);
+        if (destroy && !w.Status)
+        {
+            shape.CompleteDestructor = LabelId(w);
+            RelocateAddress(w, w.Data + offset - 24, shape.CompleteDestructor);
+            w.Destructions[w.DestructionCount++] = type;
+        }
         for (Id i = 1; i <= shape.DispatchCount && !w.Status; ++i)
         {
             Id method = VirtualMethod(w, type, i);
