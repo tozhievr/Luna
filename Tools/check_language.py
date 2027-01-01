@@ -2275,6 +2275,24 @@ def check(folder, driver):
             static_assert(kind(0.0f) == 1);
         """, revision=revision)
 
+    for revision in (26, 29):
+        program("""
+            static_assert(__builtin_isinf(__builtin_huge_val()));
+            static_assert(__builtin_isnan(__builtin_nanf("")));
+            static_assert(__builtin_signbit(-0.0));
+            static_assert(__builtin_isnormal(1.0f) && !__builtin_isnormal(0.0));
+            static_assert(__builtin_isfinite(__builtin_copysign(-0.0, 0.0)));
+            static_assert(__builtin_fabsl(-5.0L) == 5.0L);
+            int main(){
+                double value[] = { -0.0, 1.5, __builtin_huge_val() };
+                int i = 0;
+                bool ok = __builtin_signbit(value[i++]) && __builtin_isnormal(value[i++])
+                    && !__builtin_isfinite(value[i++]) && __builtin_copysignf(2.f, -0.f) == -2.f;
+                return ok && i == 3 ? 42 : 1;
+            }
+        """, status=42, revision=revision)
+        rejects('static_assert(__builtin_isnan(0));', revision=revision)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -4697,8 +4697,40 @@ export namespace luna::native
         return ConstField(w, type, 0, resultType);
     }
 
+    auto ConstantRealBuiltin(Workspace& w, Id op, Id type, Id* resultType) noexcept -> Word
+    {
+        Need(w, '(');
+        if (resultType) *resultType = op <= RealSign ? Boolean : type;
+        if (op >= RealInfinityValue) return NonFinite(w, op, type);
+        Id source = 0;
+        Word x = ConstExpr(w, 2, false, &source);
+        if (op <= RealSign) type = source;
+        if (!Floating(type)) return Fail(w, "expected floating-point argument");
+        Word sign = type == Float ? 0x80000000ull : 0x8000000000000000ull;
+        Word limit = type == Float ? 0x7f800000ull : 0x7ff0000000000000ull;
+        Word minimum = type == Float ? 0x00800000ull : 0x0010000000000000ull;
+        Word value = ConstantCast(w, x, source, type);
+        Word magnitude = value & (sign - 1);
+        if (op == RealCopySign)
+        {
+            Need(w, ',');
+            Word y = ConstExpr(w, 2, false, &source);
+            magnitude |= ConstantCast(w, y, source, type) & sign;
+        }
+        Need(w, ')');
+        if (op == RealNan) return magnitude > limit;
+        if (op == RealInfinite) return magnitude == limit;
+        if (op == RealFinite) return magnitude < limit;
+        if (op == RealNormal) return magnitude >= minimum && magnitude < limit;
+        if (op == RealSign) return (value & sign) != 0;
+        return magnitude;
+    }
+
     auto ConstAtom(Workspace& w, Id* resultType) noexcept -> Word
     {
+        Id realType = 0;
+        Id real = RealBuiltin(w, realType);
+        if (real) return ConstantRealBuiltin(w, real, realType, resultType);
         if (resultType) *resultType = Int;
         Id kind = Kind(w);
         Id type = 0;

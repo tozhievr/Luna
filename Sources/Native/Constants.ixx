@@ -45,6 +45,51 @@ export namespace luna::native
         return w.Options & DarwinHost ? 3 : 2;
     }
 
+    constexpr Id RealNan = 1;
+    constexpr Id RealInfinite = 2;
+    constexpr Id RealFinite = 3;
+    constexpr Id RealNormal = 4;
+    constexpr Id RealSign = 5;
+    constexpr Id RealAbs = 6;
+    constexpr Id RealCopySign = 7;
+    constexpr Id RealInfinityValue = 8;
+    constexpr Id RealNanValue = 9;
+
+    auto RealBuiltin(Workspace& w, Id& type) noexcept -> Id
+    {
+        if (Kind(w) != Identifier || w.Source[w.Stream[w.Position].Begin] != '_') return 0;
+        if (Eat(w, "__builtin_isnan")) return RealNan;
+        if (Eat(w, "__builtin_isinf")) return RealInfinite;
+        if (Eat(w, "__builtin_isfinite")) return RealFinite;
+        if (Eat(w, "__builtin_isnormal")) return RealNormal;
+        if (Eat(w, "__builtin_signbit")) return RealSign;
+        type = Double;
+        if (Eat(w, "__builtin_fabs")) return RealAbs;
+        if (Eat(w, "__builtin_copysign")) return RealCopySign;
+        if (Eat(w, "__builtin_huge_val") || Eat(w, "__builtin_inf")) return RealInfinityValue;
+        if (Eat(w, "__builtin_nan")) return RealNanValue;
+        type = Float;
+        if (Eat(w, "__builtin_fabsf")) return RealAbs;
+        if (Eat(w, "__builtin_copysignf")) return RealCopySign;
+        if (Eat(w, "__builtin_huge_valf") || Eat(w, "__builtin_inff")) return RealInfinityValue;
+        if (Eat(w, "__builtin_nanf")) return RealNanValue;
+        type = LongDouble;
+        if (Eat(w, "__builtin_fabsl")) return RealAbs;
+        if (Eat(w, "__builtin_copysignl")) return RealCopySign;
+        if (Eat(w, "__builtin_huge_vall") || Eat(w, "__builtin_infl")) return RealInfinityValue;
+        if (Eat(w, "__builtin_nanl")) return RealNanValue;
+        return 0;
+    }
+
+    auto NonFinite(Workspace& w, Id op, Id type) noexcept -> Word
+    {
+        bool nan = op == RealNanValue;
+        if (nan && Kind(w) == String && w.Stream[w.Position].Length == 2) ++w.Position;
+        Need(w, ')');
+        if (type == Float) return nan ? 0x7fc00000u : 0x7f800000u;
+        return nan ? 0x7ff8000000000000ull : 0x7ff0000000000000ull;
+    }
+
     // Constant evaluation uses symbolic pointers. Their targets acquire
     // an address in the read-only section only if runtime code needs one.
     constexpr Word StaticPointerTag = 0x5354415400000000ull;
@@ -130,11 +175,15 @@ export namespace luna::native
             power += negative ? -exponent : exponent;
         }
         else if (hex) return Fail(w, "hexadecimal floating literal requires a binary exponent");
-        else if (hex) return Fail(w, "missing binary exponent");
         type = Double;
         if (first < end && (w.Source[first] == 'f' || w.Source[first] == 'F'))
         {
             type = Float;
+            ++first;
+        }
+        else if (first < end && (w.Source[first] == 'l' || w.Source[first] == 'L'))
+        {
+            type = LongDouble;
             ++first;
         }
         if (first != end || power < -4096 || power > 4096) return Fail(w, "invalid floating literal");

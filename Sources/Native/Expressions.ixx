@@ -1039,6 +1039,38 @@ export namespace luna::native
         return Make(w, DynamicCastNode, type, value, source);
     }
 
+    auto RealBuiltinExpression(Workspace& w, Id op, Id type) noexcept -> Id
+    {
+        Need(w, '(');
+        if (op >= RealInfinityValue) return Value(w, type, NonFinite(w, op, type));
+        Id operand = Expression(w, 2);
+        if (op <= RealSign) type = Decay(w, w.Tree[operand].TypeId);
+        if (!Floating(type)) return Fail(w, "expected floating-point argument");
+        Id bits = Make(w, ReinterpretNode, ULong, Convert(w, type, operand));
+        Word sign = type == Float ? 0x80000000ull : 0x8000000000000000ull;
+        Id magnitude = Binary(w, '&', bits, Value(w, ULong, sign - 1));
+        if (op == RealCopySign)
+        {
+            Need(w, ',');
+            Id other = Make(w, ReinterpretNode, ULong, Convert(w, type, Expression(w, 2)));
+            magnitude = Binary(w, '|', magnitude, Binary(w, '&', other, Value(w, ULong, sign)));
+        }
+        Need(w, ')');
+        if (op == RealSign)
+            return Binary(w, Different, Binary(w, '&', bits, Value(w, ULong, sign)), Value(w, ULong, 0));
+        if (op >= RealAbs) return Make(w, ReinterpretNode, type, magnitude);
+        Word limit = type == Float ? 0x7f800000ull : 0x7ff0000000000000ull;
+        if (op == RealNormal)
+        {
+            // Test both exponent boundaries with a single unsigned compare.
+            Word minimum = type == Float ? 0x00800000ull : 0x0010000000000000ull;
+            magnitude = Binary(w, '-', magnitude, Value(w, ULong, minimum));
+            limit -= minimum;
+        }
+        return Binary(w, op == RealNan ? '>' : op == RealInfinite ? Equal : '<',
+            magnitude, Value(w, ULong, limit));
+    }
+
     auto Primary(Workspace& w) noexcept -> Id
     {
         Id op = Kind(w);
@@ -1085,30 +1117,9 @@ export namespace luna::native
             Need(w, ')');
             return Make(w, SquareRootNode, type, value);
         }
-        if (At(w, "__builtin_fabsf") || At(w, "__builtin_fabs"))
-        {
-            bool single = At(w, "__builtin_fabsf");
-            ++w.Position;
-            Need(w, '(');
-            Id type = single ? Float : Double;
-            Id value = Convert(w, type, Expression(w, 1));
-            Need(w, ')');
-            Id bits = Make(w, ReinterpretNode, ULong, value);
-            Id mask = Value(w, ULong, single ? 0x7fffffffull : 0x7fffffffffffffffull);
-            return Make(w, ReinterpretNode, type, Binary(w, '&', bits, mask));
-        }
-        if (At(w, "__builtin_huge_val") || At(w, "__builtin_huge_valf")
-            || At(w, "__builtin_nan") || At(w, "__builtin_nanf"))
-        {
-            bool single = At(w, "__builtin_huge_valf") || At(w, "__builtin_nanf");
-            bool nan = At(w, "__builtin_nan") || At(w, "__builtin_nanf");
-            ++w.Position;
-            Need(w, '(');
-            if (nan && Kind(w) == String && w.Stream[w.Position].Length == 2) ++w.Position;
-            Need(w, ')');
-            if (single) return Value(w, Float, nan ? 0x7fc00000u : 0x7f800000u);
-            return Value(w, Double, nan ? 0x7ff8000000000000ull : 0x7ff0000000000000ull);
-        }
+        Id realType = 0;
+        Id real = RealBuiltin(w, realType);
+        if (real) return RealBuiltinExpression(w, real, realType);
         if (op == '[' && !Splice(w))
         {
             Id lambda = Closure(w, Expression);
