@@ -2112,6 +2112,39 @@ def check(folder, driver):
     rejects("void read(int const*& p) {} int main(){int n; int* p=&n; read(p);}")
     rejects("using Ptr = int const*; void write(int*& p) {} int main(){Ptr p=nullptr; write(p);}")
 
+    program("""
+        import std.vocab;
+        int main() {
+            std::tuple<int, int, int> t(1, 13, 19);
+            auto& [a, b, c] = t;
+            static_assert(__is_same(decltype(a), int));
+            a = 10;
+            auto [head, ...tail] = t;
+            a = 1;
+            return head + (tail + ...);
+        }
+    """)
+    program("""
+        import std.text;
+        int main() {
+            auto result = std::scan<int, char, int>("17+25", "{}{}{}");
+            if (!result) return 1;
+            auto [a, op, b] = result->values();
+            return op == '+' ? a + b : 2;
+        }
+    """)
+    program("""
+        import std.utility;
+        struct Point {
+            int x; int y;
+            template<unsigned I> int& get() { if constexpr(I == 0) return y; else return x; }
+        };
+        namespace std { template<> struct tuple_size<Point> { static constexpr unsigned value=2; }; }
+        int main() { Point p{1, 42}; auto& [a, b] = p; return a; }
+    """)
+    rejects("import std.vocab; int main(){std::tuple<int,int> t(1,2);auto [a]=t;}")
+    rejects("import std.vocab; int main(){std::tuple<int,int> t(1,2);const auto& [x,y]=t;x=4;}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

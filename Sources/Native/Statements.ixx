@@ -104,6 +104,80 @@ export namespace luna::native
 
     auto InitializeLocal(Workspace& w, Id local, Id value) noexcept -> void;
 
+    // A tuple-like object can have private storage unrelated to its
+    // logical elements. Decompose it using tuple_size and get<I> found
+    // on the object or in its associated namespace.
+    auto TupleBindings(Workspace& w, BindingList& bindings, Id type, Id object) noexcept -> bool
+    {
+        Id file = w.File;
+        const auto& shape = w.Shapes[type];
+        Id declaration = shape.Declaration;
+        if (!declaration) return false;
+        w.File = w.Names[declaration].ModuleId;
+        Id standard = Named(w, 1, "std");
+        Id sizes = standard ? Named(w, Region(w, standard), "tuple_size") : 0;
+        Id member = MemberNamed(w, type, "get");
+        if (member && (w.Names[member].Kind != GenericFunction ||
+            !w.Patterns[w.Names[member].Offset].Owner)) member = 0;
+        Id scope = w.Names[declaration].Scope;
+        if (shape.Generic)
+        {
+            Id pattern = w.Instances[shape.Generic].PatternId;
+            scope = w.Names[w.Patterns[pattern].SymbolId].Scope;
+        }
+        Id accessor = member ? member : Named(w, scope, "get");
+        if (!sizes || !accessor || w.Names[sizes].Kind != GenericRecord)
+        {
+            w.File = file;
+            return false;
+        }
+        ReflectedArguments keys{};
+        keys.Count = 1;
+        keys.Values[0] = ReflectType(w, type);
+        Id trait = w.Names[Specialize(w, sizes, 0, &keys)].TypeId;
+        Complete(w, trait);
+        Id count = MemberNamed(w, trait, "value");
+        if (!count)
+        {
+            w.File = file;
+            return false;
+        }
+        w.File = file;
+        SizeBindings(w, bindings, static_cast<Id>(w.Names[count].Value));
+        w.File = w.Names[declaration].ModuleId;
+        Id values[GenericLimit]{};
+        for (Id i = 0; i < bindings.Count && !w.Status; ++i)
+        {
+            Id arg = Variable(w, object);
+            Id args = member ? 0 : arg;
+            Id receiver = member ? AddressOf(w, arg) : 0;
+            Id candidate = BestTemplate(w, accessor, args, Constant);
+            if (!candidate)
+            {
+                Fail(w, "missing indexed accessor for structured binding");
+                break;
+            }
+            Id key = w.Patterns[w.Names[candidate].Offset].Types[0];
+            keys.Values[0] = TypedKey(w, key == Auto ? ULong : key, i);
+            Id instance = Specialize(w, candidate, args, &keys);
+            values[i] = Call(w, instance, receiver, args);
+        }
+        w.File = file;
+        Id first = w.Symbols + 1;
+        for (Id i = 0; i < bindings.Count && !w.Status; ++i)
+        {
+            Id value = values[i];
+            Id element = w.Tree[value].TypeId;
+            if (w.Tree[value].Flags & LValue) element = ReferenceTo(w, element);
+            Id alias = BindLocal(w, bindings.Names[i], element);
+            w.Names[alias].ObjectCv = w.Names[object].ObjectCv | ObjectQualifiers(w, value);
+            w.Names[alias].IndirectValue = w.Shapes[element].Kind == ReferenceType;
+            InitializeLocal(w, alias, value);
+        }
+        FinishBindings(w, bindings, first);
+        return true;
+    }
+
     // Keep the hidden object alive for the whole scope. Each binding is
     // an alias to a member, even for a decomposition by value.
     auto BindMembers(Workspace& w, Id begin, Id object) noexcept -> void
@@ -120,6 +194,11 @@ export namespace luna::native
         w.Position = begin;
         BindingList bindings{};
         BindingNames(w, bindings);
+        if (!array && TupleBindings(w, bindings, Unqualified(w, type), object))
+        {
+            w.Position = resume;
+            return;
+        }
         ExpandBindings(w, bindings, type);
         Id field = record.First;
         Id first = w.Symbols + 1;
@@ -136,6 +215,12 @@ export namespace luna::native
                 field = w.Names[field].Member;
             }
             Id alias = BindLocal(w, bindings.Names[i], ReferenceTo(w, Plain(w, element)));
+            w.Names[alias].ObjectCv = ObjectQualifiers(w, value);
+            if (w.Shapes[element].Kind != ReferenceType)
+            {
+                w.Names[alias].IndirectValue = true;
+                w.Names[alias].ObjectCv |= w.Names[object].ObjectCv;
+            }
             InitializeLocal(w, alias, value);
         }
         FinishBindings(w, bindings, first);

@@ -525,9 +525,10 @@ export namespace luna::native
             if (id)
             {
                 type = w.Names[id].TypeId;
-                // The ABI stores the address of the private parameter
-                // copy. decltype still sees the declared value type.
-                if (w.Names[id].IndirectValue) type = Plain(w, type);
+                // Parameter copies and structured bindings use private
+                // addresses. decltype still sees the declared value type.
+                if (w.Names[id].IndirectValue)
+                    type = WithQualifiers(w, Plain(w, type), w.Names[id].ObjectCv);
             }
             else type = BaseType(w, true);
             if (safe && Kind(w) == '(' && w.Names[id].Kind == Routine)
@@ -3378,11 +3379,8 @@ export namespace luna::native
 
     // Keep the prefix and suffix fixed around the binding pack. Unnamed
     // contiguous locals in between are accessed by ordinary pack expansion.
-    auto ExpandBindings(Workspace& w, BindingList& bindings, Id type) noexcept -> void
+    auto SizeBindings(Workspace& w, BindingList& bindings, Id size) noexcept -> void
     {
-        const auto& shape = w.Shapes[type];
-        Id size = shape.Kind == ArrayType ? shape.Count : 0;
-        for (Id field = shape.First; field; field = w.Names[field].Member) ++size;
         if (!bindings.Pack)
         {
             if (size != bindings.Count) Fail(w, "wrong number of structured bindings");
@@ -3405,6 +3403,14 @@ export namespace luna::native
             for (Id i = bindings.First; i < size; ++i) bindings.Names[i] = bindings.Names[i + 1];
         }
         bindings.Count = size;
+    }
+
+    auto ExpandBindings(Workspace& w, BindingList& bindings, Id type) noexcept -> void
+    {
+        const auto& shape = w.Shapes[type];
+        Id size = shape.Kind == ArrayType ? shape.Count : 0;
+        for (Id field = shape.First; field; field = w.Names[field].Member) ++size;
+        SizeBindings(w, bindings, size);
     }
 
     auto FinishBindings(Workspace& w, const BindingList& bindings, Id first) noexcept -> void
@@ -8319,7 +8325,7 @@ export namespace luna::native
             return probe ? 0 : Fail(w, "too many template arguments");
         for (Id i = 0; i < pattern.Count && !w.Status; ++i)
         {
-            if (reflected && pattern.Pack == i + 1)
+            if (reflected && pattern.Pack == i + 1 && (!supplied || reflected->Count > i))
             {
                 Id length = reflected->Count > i ? reflected->Count - i : 0;
                 if (pattern.Count + length > KeyLimit) return Limit(w, "template argument pack too large");
@@ -8339,7 +8345,7 @@ export namespace luna::native
             {
                 Id n = 0;
                 bool separator = i != 0;
-                while (Kind(w) && Kind(w) != '>' && Kind(w) != ShiftRight && !w.Status)
+                while (!reflected && Kind(w) && Kind(w) != '>' && Kind(w) != ShiftRight && !w.Status)
                 {
                     if (separator) Need(w, ',');
                     separator = true;
