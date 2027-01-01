@@ -1080,9 +1080,16 @@ export namespace luna::native
         if (!after)
         {
             Need(w, '(');
+            if (counted && w.Leaf.Phase == LeafEntry && w.Leaf.Count == 1) w.Leaf.Phase = LeafHeader;
+            else w.Leaf.Phase = LeafRejected;
+            if (counted && HeaderHas(w, ';')) Simple(w);
+            w.BreakCleanup = w.CleanupCount;
+            w.ContinueCleanup = w.CleanupCount;
             if (counted && !HeaderHas(w, ';') && HeaderHas(w, ':'))
             {
+                w.Leaf.Phase = LeafRejected;
                 RangeLoop(w, top, label);
+                Cleanup(w, depth, true);
                 w.BreakCleanup = exitDepth;
                 w.ContinueCleanup = nextDepth;
                 w.ScopeId = outer;
@@ -1090,11 +1097,6 @@ export namespace luna::native
                 w.ContinueLabel = savedContinue;
                 return;
             }
-            if (counted && w.Leaf.Phase == LeafEntry && w.Leaf.Count == 1) w.Leaf.Phase = LeafHeader;
-            else w.Leaf.Phase = LeafRejected;
-            if (counted) Simple(w);
-            w.BreakCleanup = w.CleanupCount;
-            w.ContinueCleanup = w.CleanupCount;
         }
         Here(w, top);
         if (!after)

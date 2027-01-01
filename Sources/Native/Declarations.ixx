@@ -799,6 +799,7 @@ export namespace luna::native
     // only compound bodies, with no semicolon before the next function.
     auto Discard(Workspace& w) noexcept -> void
     {
+        while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[') Group(w);
         if (Kind(w) == '{') Group(w);
         else if (Eat(w, "if"))
         {
@@ -936,7 +937,13 @@ export namespace luna::native
         return returned;
     }
 
-    auto ConstRange(Workspace& w, Id end, Word& result, Id& fuel) noexcept -> bool
+    constexpr Id ConstBreak = 1;
+    constexpr Id ConstContinue = 2;
+    constexpr Id ConstThrow = 3;
+
+    auto ConsumeFlow(Workspace& w, Id flow, Id label) noexcept -> bool;
+
+    auto ConstRange(Workspace& w, Id end, Word& result, Id& fuel, Id label) noexcept -> bool
     {
         Id elementType = TypeName(w);
         if (!elementType) return Fail(w, "expected a range variable");
@@ -945,7 +952,8 @@ export namespace luna::native
         Id id = Qualified(w);
         const auto& array = w.Names[id];
         const auto& shape = w.Shapes[array.TypeId];
-        if (array.Kind != Global || !(array.Flags & Immediate) || shape.Kind != ArrayType)
+        bool local = array.Kind == Constant && array.Offset;
+        if ((!local && (array.Kind != Global || !(array.Flags & Immediate))) || shape.Kind != ArrayType)
             return Fail(w, "constant range requires an array");
         Need(w, ')');
         Id start = end + 1;
@@ -956,24 +964,42 @@ export namespace luna::native
             Need(w, ';');
         }
         Id after = w.Position;
-        Id value = Declare(w, array.Scope, 0, Global, shape.Base, Immediate);
+        Id value = local ? Declare(w, w.ScopeId, 0, Constant, shape.Base, 0)
+                         : Declare(w, array.Scope, 0, Global, shape.Base, Immediate);
         w.Names[value].ModuleId = array.ModuleId;
         Id alias = Declare(w, w.ScopeId, key, ObjectAlias, shape.Base, 0);
         w.Names[alias].Offset = value;
         Id position = array.Init + 1;
         for (Id index = 0; index < shape.Count && !w.Status; ++index)
         {
-            w.Position = position;
-            w.Names[value].Init = 0;
-            if (Kind(w) != '}')
+            if (local)
             {
-                w.Names[value].Init = position;
-                SkipValue(w);
-                Take(w, ',');
-                position = w.Position;
+                Id element = array.Offset + index;
+                if (w.Shapes[elementType].Kind == ReferenceType) w.Names[alias].Offset = element;
+                else
+                {
+                    if (w.Names[element].Uninitialized) return Fail(w, "read of uninitialized range element");
+                    w.Names[value].Value = w.Names[element].Value;
+                }
+            }
+            else
+            {
+                w.Position = position;
+                w.Names[value].Init = 0;
+                if (Kind(w) != '}')
+                {
+                    w.Names[value].Init = position;
+                    SkipValue(w);
+                    Take(w, ',');
+                    position = w.Position;
+                }
             }
             w.Position = start;
-            if (ConstBlock(w, result, fuel)) return true;
+            if (ConstBlock(w, result, fuel))
+            {
+                if (ConsumeFlow(w, ConstBreak, label)) break;
+                if (!ConsumeFlow(w, ConstContinue, label)) return true;
+            }
         }
         w.Position = after;
         return false;
@@ -1006,10 +1032,6 @@ export namespace luna::native
         w.Position = start;
         return ConstCondition(w);
     }
-
-    constexpr Id ConstBreak = 1;
-    constexpr Id ConstContinue = 2;
-    constexpr Id ConstThrow = 3;
 
     auto ThrowConstant(Workspace& w) noexcept -> void
     {
@@ -1154,6 +1176,7 @@ export namespace luna::native
     // Scope IDs keep block locals isolated from the next iteration.
     auto ConstBlock(Workspace& w, Word& result, Id& fuel, bool method) noexcept -> bool
     {
+        while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[') Group(w);
         bool group = Take(w, '{');
         Id outer = w.ScopeId;
         if (group) w.ScopeId = NewScope(w, outer);
@@ -1163,6 +1186,12 @@ export namespace luna::native
             {
                 Limit(w, "constant expression step limit");
                 return false;
+            }
+            while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[') Group(w);
+            if (Take(w, ';'))
+            {
+                if (!group) break;
+                continue;
             }
             Id label = 0;
             if (archives.Draft && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == ':')
@@ -1311,19 +1340,21 @@ export namespace luna::native
                 w.ScopeId = NewScope(w, loop);
                 Id end = w.Stream[w.Position].Link;
                 Need(w, '(');
-                Id probe = w.Position;
-                while (probe < end && w.Stream[probe].Kind != ';' &&
-                    w.Stream[probe].Kind != ':') ++probe;
-                if (probe < end && w.Stream[probe].Kind == ':')
+                bool range = HeaderHas(w, ':') && !HeaderHas(w, '?');
+                if (!range)
                 {
-                    bool returned = ConstRange(w, end, result, fuel);
+                    if (Kind(w) != ';') ConstLocal(w);
+                    Need(w, ';');
+                    range = HeaderHas(w, ':') && !HeaderHas(w, '?');
+                }
+                if (range)
+                {
+                    bool returned = ConstRange(w, end, result, fuel, label);
                     w.ScopeId = returned ? outer : loop;
                     if (returned) return true;
                     if (!group) break;
                     continue;
                 }
-                if (Kind(w) != ';') ConstLocal(w);
-                Need(w, ';');
                 Id test = w.Position;
                 Id body = end + 1;
                 w.Position = body;

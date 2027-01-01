@@ -1612,6 +1612,16 @@ def check(folder, driver):
             void operator delete(void*){++calls;}};
         int main(){S* s=new S{41};delete s;return storage+calls;}""")
 
+    accepts("""constexpr int f(){int n=0;
+        for(int a[]={1,2,3}; auto v:a){if(v==2) [[unlikely]] continue; n+=v;}
+        if(n) [[likely]] return n; return -1;
+        } static_assert(f()==4);""")
+    accepts("""constexpr int f(){int a[]={1,2};for(auto& e:a)e+=4;return a[0]+a[1];}
+        static_assert(f()==11);""")
+
+    program("""int n;struct Guard{~Guard(){++n;}};int main(){int a[]={40,1,4};
+        for(Guard guard{};int v:a){if(v==4)break;n+=v;}return n;}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
