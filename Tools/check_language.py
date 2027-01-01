@@ -1624,6 +1624,9 @@ def check(folder, driver):
 
     program("""struct X{int n;};constexpr X a{42},b=a,c=b;
         static_assert(c.n==42);int main(){return b.n;}""")
+    program("""struct X{int i,j,k;constexpr int read(this X const& self){return self.k;}};
+        static_assert(X{1,2,42}.read()==42);int main(){return X{1,2,42}.read();}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

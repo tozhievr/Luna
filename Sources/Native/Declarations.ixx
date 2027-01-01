@@ -1551,14 +1551,25 @@ export namespace luna::native
         w.ScopeId = NewScope(w, item.Scope);
         if (fn.Owner && !(fn.Flags & Static))
         {
+            Id cv = (fn.Flags & ReadOnly) ? Immediate : 0;
+            if (fn.ObjectName)
+            {
+                Id object = Declare(w, w.ScopeId, fn.ObjectName, Constant, fn.Owner, cv);
+                w.Names[object].Value = receiver;
+            }
+            bool stored = StoredRecord(w, fn.Owner);
             for (Id field = w.Shapes[fn.Owner].First; field; field = w.Names[field].Member)
             {
                 const auto& member = w.Names[field];
-                if (!member.Name || member.Offset >= 8) continue;
-                Id flags = (fn.Flags & ReadOnly) && !(member.Flags & MutableMember) ? Immediate : 0;
+                if (!member.Name || (!stored && member.Offset >= 8)) continue;
+                Id flags = (member.Flags & MutableMember) ? 0 : cv;
                 Id local = Declare(w, w.ScopeId, member.Name, Constant, member.TypeId, flags);
-                Word bits = receiver >> (8 * member.Offset + member.BitShift);
-                w.Names[local].Value = NarrowField(w, member, bits);
+                if (stored) w.Names[local].Value = w.Names[StoredField(w, receiver, field)].Value;
+                else
+                {
+                    Word bits = receiver >> (8 * member.Offset + member.BitShift);
+                    w.Names[local].Value = NarrowField(w, member, bits);
+                }
             }
         }
         for (Id i = 0; i < fn.Count && !w.Status; ++i)
