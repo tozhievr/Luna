@@ -61,7 +61,13 @@ export namespace luna::native
             Id type = Declarator(w, base);
             Id binding = Kind(w) == '[' && Plain(w, type) == Auto ? w.Position : 0;
             if (binding) Group(w);
-            Id name = binding ? 0 : Name(w);
+            Id name = 0;
+            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
+            {
+                type = Callback(w, type, name);
+                if (!name) Fail(w, "missing local callback name");
+            }
+            else if (!binding) name = Name(w);
             type = Dimensions(w, type);
             if ((flags & Immediate) && type != Auto && type <= ULong && Take(w, '='))
             {
@@ -91,7 +97,7 @@ export namespace luna::native
                     Kind(w) == '{' && !((element == Char || element == UChar) &&
                     w.Stream[w.Position + 1].Kind == String);
                 if (!infer) InferBound(w, type);
-                init = Expression(w, 1);
+                init = w.Shapes[type].Kind == FunctionType ? CallbackAddress(w, type) : Expression(w, 1);
                 if (infer)
                 {
                     Id count = 0;
@@ -160,7 +166,9 @@ export namespace luna::native
                 return;
             }
         }
-        if (base && Kind(w) != '(' && Kind(w) != '{') LocalDeclaration(w, base, flags, alignment);
+        bool callback = Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*';
+        if (base && (callback || Kind(w) != '(') && Kind(w) != '{')
+            LocalDeclaration(w, base, flags, alignment);
         else
         {
             w.Position = first;

@@ -86,6 +86,59 @@ export namespace luna::native
 
     auto InferResult(Workspace& w, Id symbol) noexcept -> void;
 
+    // Taking the address of an overload does not perform argument
+    // conversions. Match the exact target type, including the result.
+    auto FitsCallback(Workspace& w, Id type, Id symbol) noexcept -> bool
+    {
+        const auto& shape = w.Shapes[type];
+        const auto& requested = w.Routines[shape.Count];
+        const auto& item = w.Names[symbol];
+        if (item.Kind != Routine) return false;
+        const auto& fn = w.Routines[item.Offset];
+        if (fn.Owner || (fn.Flags & Deleted) || fn.Count != requested.Count ||
+            ((fn.Flags ^ requested.Flags) & MsAbi)) return false;
+        for (Id i = 0; i < fn.Count; ++i)
+            if (w.Arguments[fn.First + i].TypeId != w.Arguments[requested.First + i].TypeId) return false;
+        if (item.TypeId == Auto) InferResult(w, symbol);
+        return item.TypeId == shape.Base;
+    }
+
+    auto CallbackAddress(Workspace& w, Id type) noexcept -> Id
+    {
+        Id start = w.Position;
+        Take(w, '&');
+        Id symbol = Qualified(w);
+        const auto& item = w.Names[symbol];
+        if ((item.Kind != Routine && item.Kind != GenericFunction) ||
+            (Kind(w) != ';' && Kind(w) != ','))
+        {
+            w.Position = start;
+            return Expression(w, 1);
+        }
+        Id match = 0;
+        for (Id id = symbol; id; id = w.Names[id].Next)
+        {
+            const auto& candidate = w.Names[id];
+            if (candidate.Scope != item.Scope || candidate.Name != item.Name ||
+                (id != symbol && !Visible(w, id)) || !FitsCallback(w, type, id)) continue;
+            match = id;
+            if (w.Routines[candidate.Offset].Body) break;
+        }
+        if (!match)
+        {
+            const auto& requested = w.Routines[w.Shapes[type].Count];
+            Id first = 0;
+            Id last = 0;
+            for (Id i = 0; i < requested.Count; ++i)
+                AppendNode(w, first, last, Value(w, w.Arguments[requested.First + i].TypeId, 0));
+            Id generic = BestTemplate(w, symbol, first);
+            if (generic) match = Deduce(w, generic, first);
+            if (!match || !FitsCallback(w, type, match))
+                return Fail(w, "no overload matches the function pointer signature");
+        }
+        return Make(w, FunctionNode, type, w.Names[match].Offset);
+    }
+
     auto Call(Workspace& w, Id symbol, Id receiver, Id args, Id target = 0) noexcept -> Id
     {
         if (Abbreviated(w, symbol) && !target) symbol = BindAuto(w, symbol, args);
