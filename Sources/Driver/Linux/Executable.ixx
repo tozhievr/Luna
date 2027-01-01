@@ -28,6 +28,9 @@ export namespace luna::native
             else if (fn.Count == 3 && Is(w, name, "luna_open")) number = 2;
             else if (fn.Count == 1 && Is(w, name, "luna_close")) number = 3;
             else if (fn.Count == 2 && Is(w, name, "luna_stat")) number = 4;
+            else if (fn.Count == 2 && Is(w, name, "luna_fstat")) number = 5;
+            else if (fn.Count == 4 && Is(w, name, "luna_pread")) number = 17;
+            else if (fn.Count == 4 && Is(w, name, "luna_pwrite")) number = 18;
             else if (fn.Count == 2 && Is(w, name, "luna_rename")) number = 82;
             else if (fn.Count == 1 && Is(w, name, "luna_unlink")) number = 87;
             else if (fn.Count == 6 && Is(w, name, "luna_mmap")) number = 9;

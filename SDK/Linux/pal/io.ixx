@@ -10,6 +10,9 @@ export namespace luna::pal
 {
     extern "C" long luna_open(const char* path, long flags, long mode);
     extern "C" long luna_close(long fd);
+    extern "C" long luna_fstat(long fd, void* metadata);
+    extern "C" long luna_pread(long fd, void* data, u64 size, u64 offset);
+    extern "C" long luna_pwrite(long fd, const void* data, u64 size, u64 offset);
     extern "C" long luna_rename(const char* from, const char* to);
     extern "C" long luna_unlink(const char* path);
 
@@ -75,6 +78,38 @@ export namespace luna::pal
         long n = Write(reinterpret_cast<long>(file.handle) - 1, data, size);
         if (n < 0) return pal_status::io_error;
         used = static_cast<u64>(n);
+        return pal_status::ok;
+    }
+
+    auto file_size(file_handle file, u64& size) noexcept -> pal_status
+    {
+        // The x86-64 Linux stat structure holds st_size at byte 48.
+        u64 metadata[18]{};
+        long fd = reinterpret_cast<long>(file.handle) - 1;
+        long result = -4;
+        while (result == -4) result = luna_fstat(fd, metadata);
+        if (result < 0) return pal_status::io_error;
+        size = metadata[6];
+        return pal_status::ok;
+    }
+
+    auto read_file_at(file_handle file, u64 offset, void* data, u64 size, u64& used) noexcept -> pal_status
+    {
+        long fd = reinterpret_cast<long>(file.handle) - 1;
+        long result = -4;
+        while (result == -4) result = luna_pread(fd, data, size, offset);
+        if (result < 0) return pal_status::io_error;
+        used = static_cast<u64>(result);
+        return pal_status::ok;
+    }
+
+    auto write_file_at(file_handle file, u64 offset, const void* data, u64 size, u64& used) noexcept -> pal_status
+    {
+        long fd = reinterpret_cast<long>(file.handle) - 1;
+        long result = -4;
+        while (result == -4) result = luna_pwrite(fd, data, size, offset);
+        if (result < 0) return pal_status::io_error;
+        used = static_cast<u64>(result);
         return pal_status::ok;
     }
 
