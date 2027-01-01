@@ -1087,6 +1087,32 @@ export namespace luna::native
         return Variable(w, symbol);
     }
 
+    auto Increment(Workspace& w, Id value, Id op, bool postfix) noexcept -> Id
+    {
+        Id type = w.Tree[value].TypeId;
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind != RecordType)
+            return Make(w, postfix ? PostfixNode : PrefixNode, type, value, op);
+        Id method = Find(w, shape.Scope, OperatorBase + op);
+        if (!method) return Fail(w, "missing increment or decrement operator");
+        Id address = AddressOf(w, value);
+        Id args = postfix ? Value(w, Int, 0) : 0;
+        Id selected = Select(w, method, args, true, address);
+        if (!selected || !CheckAccess(w, w.Routines[selected].SymbolId)) return 0;
+        if (!(w.Routines[selected].Flags & Defaulted)) return Call(w, method, address, args);
+
+        // Save the address once, even for (*next())++. Initialize the old
+        // value before invoking the prefix overload on the original object.
+        Id pointer = PointerTo(w, type);
+        Id saved = SavedObject(w, pointer);
+        Id save = Binary(w, '=', Variable(w, saved), address);
+        Id source = Make(w, SequenceNode, pointer, save, Variable(w, saved));
+        Id update = Call(w, method, Variable(w, saved), 0);
+        Id result = Make(w, TemporaryNode, type, Dereference(w, source), update);
+        w.Tree[result].Slot = FrameSpace(w, type);
+        return result;
+    }
+
     auto Suffix(Workspace& w, Id base) noexcept -> Id
     {
         while (!w.Status)
@@ -1168,7 +1194,7 @@ export namespace luna::native
             }
             else if (Take(w, PlusPlus) || Take(w, MinusMinus))
             {
-                base = Make(w, PostfixNode, w.Tree[base].TypeId, base, op);
+                base = Increment(w, base, op, true);
             }
             else break;
         }
@@ -1194,7 +1220,7 @@ export namespace luna::native
         if (Take(w, PlusPlus) || Take(w, MinusMinus))
         {
             Id value = Unary(w);
-            return Make(w, PrefixNode, w.Tree[value].TypeId, value, op);
+            return Increment(w, value, op, false);
         }
         if (Take(w, '!') || Take(w, '~') || Take(w, '-') || Take(w, '+'))
         {

@@ -18,6 +18,8 @@ export namespace luna::native
         return (w.Tree[value].Flags & (LValue | Expiring)) == LValue;
     }
 
+    constexpr Id OperatorBase = TokenLimit + 1;
+    constexpr Id ConversionBase = OperatorBase + 4096;
     constexpr Id Immediate = 512;
     auto Complete(Workspace& w, Id type) noexcept -> void;
     auto Specialize(Workspace& w, Id symbol, Id supplied = 0) noexcept -> Id;
@@ -374,6 +376,9 @@ export namespace luna::native
         return pack;
     }
 
+    auto ConstStep(Workspace& w, Id id, Id op, bool postfix) noexcept -> Word;
+    auto ConstAggregate(Workspace& w, Id type) noexcept -> Word;
+
     auto ConstUpdate(Workspace& w) noexcept -> void
     {
         Id op = Kind(w);
@@ -389,6 +394,11 @@ export namespace luna::native
         {
             op = Kind(w);
             ++w.Position;
+        }
+        if ((op == PlusPlus || op == MinusMinus) && w.Shapes[target.TypeId].Kind == RecordType)
+        {
+            ConstStep(w, id, op, !prefix);
+            return;
         }
         Word result = target.Value;
         if (op == PlusPlus) ++result;
@@ -417,12 +427,23 @@ export namespace luna::native
             return;
         }
         Id key = Name(w);
-        bool braces = Take(w, '{');
-        if (!braces) Need(w, '=');
-        Word initial = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
-        if (braces) Need(w, '}');
+        if (Kind(w) != '{') Need(w, '=');
+        Word initial = 0;
+        Id source = Int;
+        if (Kind(w) == '{' && w.Shapes[type].Kind == RecordType)
+        {
+            initial = ConstAggregate(w, type);
+            source = type;
+        }
+        else
+        {
+            bool braces = Take(w, '{');
+            if (Kind(w) != '}') initial = ConstExpr(w, 2, false, &source);
+            if (braces) Need(w, '}');
+        }
+        if (type == Auto) type = source;
         Id local = Declare(w, w.ScopeId, key, Constant, type, immediate ? Immediate : 0);
-        w.Names[local].Value = Truncate(w, initial, type);
+        w.Names[local].Value = ConstantCast(w, initial, source, type);
     }
 
     // Consume exactly one discarded statement. An if-chain may contain
@@ -458,7 +479,7 @@ export namespace luna::native
         }
     }
 
-    auto ConstBlock(Workspace& w, Word& result, Id& fuel) noexcept -> bool;
+    auto ConstBlock(Workspace& w, Word& result, Id& fuel, bool method = false) noexcept -> bool;
     auto SkipValue(Workspace& w) noexcept -> void;
 
     struct ExpansionList
@@ -580,7 +601,7 @@ export namespace luna::native
 
     // The step budget is shared by all nested loops in the evaluation.
     // Scope IDs keep block locals isolated from the next iteration.
-    auto ConstBlock(Workspace& w, Word& result, Id& fuel) noexcept -> bool
+    auto ConstBlock(Workspace& w, Word& result, Id& fuel, bool method) noexcept -> bool
     {
         bool group = Take(w, '{');
         Id outer = w.ScopeId;
@@ -594,7 +615,9 @@ export namespace luna::native
             }
             if (Eat(w, "return"))
             {
-                result = ConstExpr(w, 2);
+                if (method && Kind(w) == '*' && Is(w, w.Position + 1, "this") &&
+                    w.Stream[w.Position + 2].Kind == ';') w.Position += 2;
+                else result = ConstExpr(w, 2);
                 Need(w, ';');
                 w.ScopeId = outer;
                 return true;
@@ -638,7 +661,7 @@ export namespace luna::native
                         Discard(w);
                         break;
                     }
-                    if (ConstBlock(w, result, fuel))
+                    if (ConstBlock(w, result, fuel, method))
                     {
                         w.ScopeId = outer;
                         return true;
@@ -691,7 +714,7 @@ export namespace luna::native
                     Need(w, ';');
                     Id update = w.Position;
                     w.Position = body;
-                    if (ConstBlock(w, result, fuel))
+                    if (ConstBlock(w, result, fuel, method))
                     {
                         w.ScopeId = outer;
                         return true;
@@ -713,7 +736,7 @@ export namespace luna::native
                 {
                     if (run)
                     {
-                        if (ConstBlock(w, result, fuel))
+                        if (ConstBlock(w, result, fuel, method))
                         {
                             w.ScopeId = outer;
                             return true;
@@ -1286,6 +1309,75 @@ export namespace luna::native
         return ConstantCast(w, value, source, type);
     }
 
+    auto ConstAggregate(Workspace& w, Id type) noexcept -> Word
+    {
+        if (!AggregateElements(w, type) || w.Shapes[type].Size > 8)
+            return Fail(w, "expected a small aggregate in constant evaluation");
+        Need(w, '{');
+        Word object = 0;
+        for (Id field = w.Shapes[type].First; field && !w.Status; field = w.Names[field].Member)
+            object = PutConstantField(w, field, object, ConstElement(w, w.Names[field].TypeId, field));
+        Need(w, '}');
+        return object;
+    }
+
+    // A defaulted postfix operator copies the receiver and calls the real
+    // prefix operator. Give its body mutable bindings for the data members.
+    auto ConstStep(Workspace& w, Id id, Id op, bool postfix) noexcept -> Word
+    {
+        auto& object = w.Names[id];
+        Id type = object.TypeId;
+        Word before = object.Value;
+        if (object.Kind != Constant || (object.Flags & Immediate))
+            return Fail(w, "constant evaluation cannot modify this object");
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind != RecordType)
+        {
+            object.Value = Truncate(w, op == PlusPlus ? before + 1 : before - 1, type);
+            return postfix ? before : object.Value;
+        }
+        Id prefix = 0;
+        Id suffix = 0;
+        Id name = OperatorBase + op;
+        for (Id item = Find(w, shape.Scope, name); item; item = w.Names[item].Next)
+        {
+            const auto& decl = w.Names[item];
+            if (decl.Scope != shape.Scope || decl.Name != name || decl.Kind != Routine) continue;
+            const auto& fn = w.Routines[decl.Offset];
+            if (!fn.Count && fn.Body && (fn.Flags & Immediate)) prefix = decl.Offset;
+            if (fn.Count == 1 && (fn.Flags & Defaulted)) suffix = decl.Offset;
+        }
+        if (!prefix || (postfix && !suffix) || shape.Size > 8)
+            return Fail(w, "expected a constexpr prefix and a defaulted postfix operator");
+        if (++w.Recursion > 128) return Limit(w, "constant call depth exceeded");
+        const auto& fn = w.Routines[prefix];
+        Id file = w.File;
+        Id scope = w.ScopeId;
+        Id resume = w.Position;
+        w.File = w.Names[fn.SymbolId].ModuleId;
+        w.ScopeId = NewScope(w, shape.Scope);
+        w.Position = fn.Body;
+        for (Id field = shape.First; field && !w.Status; field = w.Names[field].Member)
+        {
+            const auto& member = w.Names[field];
+            Id param = Declare(w, w.ScopeId, member.Name, Constant, member.TypeId, 0);
+            w.Names[param].Value = Truncate(w, before >> (8 * member.Offset), member.TypeId);
+        }
+        Word result = 0;
+        Id fuel = 1000000;
+        if (!ConstBlock(w, result, fuel, true)) Fail(w, "missing constexpr operator result");
+        for (Id field = shape.First; field && !w.Status; field = w.Names[field].Member)
+        {
+            Id param = Find(w, w.ScopeId, w.Names[field].Name);
+            object.Value = PutConstantField(w, field, object.Value, w.Names[param].Value);
+        }
+        w.File = file;
+        w.ScopeId = scope;
+        w.Position = resume;
+        --w.Recursion;
+        return postfix ? before : object.Value;
+    }
+
     // Decompose the initialized object before introducing any of the
     // names. A binding may hide a name used in its own initializer.
     auto ConstBindings(Workspace& w, Id flags) noexcept -> void
@@ -1768,6 +1860,12 @@ export namespace luna::native
         if (Eat(w, "false") || Eat(w, "nullptr")) return 0;
         if (Eat(w, "__BYTE_ORDER__") || Eat(w, "__ORDER_LITTLE_ENDIAN__")) return 1234;
         if (Eat(w, "__ORDER_BIG_ENDIAN__")) return 4321;
+        if (Take(w, PlusPlus) || Take(w, MinusMinus))
+        {
+            Id target = Qualified(w);
+            Word value = ConstStep(w, target, kind, false);
+            return ConstField(w, w.Names[target].TypeId, value, resultType);
+        }
         if (Take(w, '-') || Take(w, '+') || Take(w, '~'))
         {
             Word value = ConstAtom(w, &type);
@@ -1893,7 +1991,12 @@ export namespace luna::native
         if (resultType && w.Names[id].TypeId) *resultType = w.Names[id].TypeId;
         if (w.Names[id].Kind == Constant ||
             (w.Names[id].Kind == Local && (w.Names[id].Flags & Immediate)))
-            return ConstField(w, w.Names[id].TypeId, w.Names[id].Value, resultType);
+        {
+            Word value = w.Names[id].Value;
+            Id op = Kind(w);
+            if (Take(w, PlusPlus) || Take(w, MinusMinus)) value = ConstStep(w, id, op, true);
+            return ConstField(w, w.Names[id].TypeId, value, resultType);
+        }
         if (w.Names[id].Kind == PackArgument)
         {
             const auto& binding = w.Names[id];
@@ -1936,6 +2039,13 @@ export namespace luna::native
         {
             Word result = ConstCall(w, id);
             return ConstField(w, w.Names[id].TypeId, result, resultType);
+        }
+        if (w.Names[id].Kind == Alias && Kind(w) == '{' &&
+            w.Shapes[w.Names[id].TypeId].Kind == RecordType)
+        {
+            type = w.Names[id].TypeId;
+            Word value = ConstAggregate(w, type);
+            return ConstField(w, type, value, resultType);
         }
         if (w.Names[id].Kind == Alias && Take(w, '{'))
         {
@@ -2025,9 +2135,6 @@ export namespace luna::native
         return ArrayOf(w, Dimensions(w, type), static_cast<Id>(count));
     }
 
-
-    constexpr Id OperatorBase = TokenLimit + 1;
-    constexpr Id ConversionBase = OperatorBase + 4096;
 
     auto Decorators(Workspace& w, Id& flags, Id& alignment) noexcept -> void
     {
@@ -2595,6 +2702,9 @@ export namespace luna::native
                 if (archives.Draft && owner && rvalueOnly && name == OperatorBase + '=' && fn.Count == 1 &&
                     Unqualified(w, Plain(w, w.Arguments[fn.First].TypeId)) == owner)
                     Fail(w, "defaulted assignment cannot be rvalue-qualified in C++29");
+                if ((name == OperatorBase + PlusPlus || name == OperatorBase + MinusMinus) &&
+                    (!owner || type != owner || fn.Count != 1 || w.Arguments[fn.First].TypeId != Int))
+                    Fail(w, "invalid defaulted postfix operator");
                 fn.Flags |= Defaulted;
             }
             else if (Eat(w, "delete")) fn.Flags |= Deleted;

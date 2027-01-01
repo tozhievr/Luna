@@ -328,6 +328,7 @@ export namespace luna::native
             if (!node.Slot) Fail(w, "missing object storage");
             FrameAddress(w, node.Slot);
             Initialize(w, node.TypeId, node.Op == ListNode ? id : node.Left, true);
+            if (node.Op == TemporaryNode && node.Right) Generate(w, node.Right);
             FrameAddress(w, node.Slot);
             Materialize(w, id);
         }

@@ -168,6 +168,35 @@ def check(folder, driver):
     rejects('struct P{int x;}; constexpr auto [x,y]=P{1};')
     rejects('struct P{int x;}; P p{1}; constexpr auto [x]=p;')
 
+    accepts("""struct n{int x; constexpr n& operator++(){++x;return *this;}
+        n operator++(int)=default;};
+    constexpr bool f(){n a{6}; auto b=a++;return a.x==7 && b.x==6;}
+    static_assert(f());""", revision=26)
+
+    program("""struct Counter {
+        int x,y;
+        constexpr Counter& operator++(){x+=2; ++y; return *this;}
+        Counter operator++(int)=default;
+        constexpr Counter& operator--(){x-=2; --y; return *this;}
+        Counter operator--(int)=default;
+    };
+    constexpr int probe(){Counter c{7,10};auto a=c++;auto b=c--;return a.x+b.y+c.x+c.y;}
+    static_assert(probe()==35);
+    int calls=0;
+    Counter* next(Counter* p){++calls;return p;}
+    int main(){
+        Counter c{7,10};
+        auto a=(*next(&c))++;
+        if (calls!=1 || a.x!=7 || a.y!=10 || c.x!=9 || c.y!=11) return 1;
+        auto b=c--; ++c;
+        return b.x+b.y+c.x+c.y+2;
+    }""", revision=26)
+    program("""struct C{int x; int operator++(int){x+=7;return x;}};
+    int main(){C c{35};return c++;}""")
+    rejects('struct C{C& operator++()=default;};')
+    rejects('struct C{int x; C operator++(int)=default;}; int main(){C c{1};c++;}')
+    rejects('constexpr int n=1; static_assert(n++==1);')
+
     print('Native language checks passed')
 
 
