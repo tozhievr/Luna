@@ -992,8 +992,22 @@ export namespace luna::native
                 return;
             }
         }
-        Location(w, node.Left);
         const auto& shape = w.Shapes[type];
+        // In E1 = E2 and E1 op= E2 the right operand is sequenced
+        // before the left. Keep it across calls made by the subscript.
+        if (node.Op == '=' && shape.Kind != RecordType && shape.Kind != ArrayType &&
+            w.Tree[node.Right].Op != ListNode)
+        {
+            Generate(w, node.Right);
+            Push(w);
+            Location(w, node.Left);
+            Emit(w, 0xc78948, 3); // mov rdi,rax
+            Pop(w, 0);
+            Normalize(w, type);
+            Store(w, type);
+            return;
+        }
+        if (node.Op == '=') Location(w, node.Left);
         if (node.Op == '=' && (shape.Kind == RecordType || shape.Kind == ArrayType) &&
             w.Tree[node.Right].Op != ListNode && w.Tree[node.Right].TypeId == type &&
             !(shape.Flags & UnionType) && !TrivialCopy(w, type))
@@ -1001,9 +1015,9 @@ export namespace luna::native
             ImplicitTransfer(w, type, node.Right, true);
             return;
         }
-        Push(w);
         if (node.Op == '=')
         {
+            Push(w);
             if (w.Tree[node.Right].Op == ListNode)
             {
                 Initialize(w, type, node.Right, true);
@@ -1026,15 +1040,16 @@ export namespace luna::native
             bool pointer = w.Shapes[type].Kind == PointerType;
             bool shift = op == ShiftLeft || op == ShiftRight;
             Id operation = Common(w, type, shift ? Int : right);
-            Fetch(w, type);
-            Cast(w, type, operation);
-            Push(w);
             Generate(w, node.Right);
             if (pointer && (op == '+' || op == '-'))
                 Scale(w, w.Shapes[w.Shapes[type].Base].Size);
             else if (!shift) Cast(w, right, operation);
-            Emit(w, 0xc18948, 3);
-            Pop(w, 0);
+            Push(w);
+            Location(w, node.Left);
+            Pop(w, 1);
+            Push(w);
+            Fetch(w, type);
+            Cast(w, type, operation);
             if (Floating(operation))
             {
                 RealOperation(w, op, operation);

@@ -732,6 +732,20 @@ def check(folder, driver):
         return std::get<0>(t)+int(std::get<long>(t))+std::get<2>(t);
     }""")
 
+    program("""int i=0;
+    int index(){return i;}
+    int main(){
+        int a[3]{};
+        a[index()]=++i;
+        if(a[0]!=0 || a[1]!=1)return 1;
+        a[index()]+=++i;
+        if(a[1]!=1 || a[2]!=2)return 2;
+        double b[2]{1.0,3.0};
+        i=0; b[index()]+=++i;
+        if(b[1]!=4.0)return 3;
+        return 42;
+    }""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
