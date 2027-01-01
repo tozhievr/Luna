@@ -94,7 +94,8 @@ export namespace luna::native
 
     auto BindLocal(Workspace& w, Id name, Id type, Id alignment = 0, bool initialized = true) noexcept -> Id
     {
-        if (name && Find(w, w.ScopeId, name)) return Fail(w, "duplicate local declaration");
+        if (name && !Is(w, name, "_") && Find(w, w.ScopeId, name))
+            return Fail(w, "duplicate local declaration");
         if (initialized || NeedsInitialization(w, type) || Nontrivial(w, type)) JumpBarrier(w);
         Id id = Declare(w, w.ScopeId, name, Local, type, 0);
         w.Names[id].Offset = FrameSpace(w, type, alignment);

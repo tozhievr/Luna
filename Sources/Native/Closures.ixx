@@ -17,18 +17,21 @@ export namespace luna::native
         Id fieldType = w.Tree[value].TypeId;
         if (reference) fieldType = ReferenceTo(w, fieldType);
         Id field = Declare(w, record.Scope, name, Field, fieldType, 0);
+        if (reference) w.Names[field].ObjectCv = ObjectQualifiers(w, value);
+        w.Names[field].PointedCv = PointedQualifiers(w, value);
         Member(w, type, field, 0);
         AppendNode(w, first, last, value);
         return field;
     }
 
-    auto Closure(Workspace& w) noexcept -> Id
+    auto Closure(Workspace& w, Id (*parse)(Workspace&, Id)) noexcept -> Id
     {
         Id type = NewType(w, RecordType, 0, 1);
         auto& shape = w.Shapes[type];
         Id outer = w.ScopeId;
         shape.Scope = NewScope(w, outer);
         w.Regions[shape.Scope].Record = type;
+        w.Regions[shape.Scope].ClosureScope = true;
         Need(w, '[');
         bool refs = Kind(w) == '&' && w.Stream[w.Position + 1].Kind != Identifier;
         bool all = refs || Kind(w) == '=';
@@ -36,18 +39,38 @@ export namespace luna::native
         bool self = false;
         Id first = 0;
         Id last = 0;
+        bool comma = all;
         while (Kind(w) && Kind(w) != ']')
         {
-            Take(w, ',');
+            if (comma && !Need(w, ',')) return 0;
+            comma = true;
             bool reference = Take(w, '&');
-            if (Eat(w, "this")) self = true;
+            if (Eat(w, "this"))
+            {
+                if (self || reference || !w.Self) return Fail(w, "invalid capture of this");
+                self = true;
+                continue;
+            }
+            Id name = Name(w);
+            bool init = Take(w, '=');
+            if (Find(w, shape.Scope, name) && !(init && Is(w, name, "_")))
+                return Fail(w, "duplicate lambda capture");
+            Id value = 0;
+            if (init)
+            {
+                // Initializers see the enclosing scope, not other captures.
+                value = parse(w, 1);
+                if (reference && !Stable(w, value)) return Fail(w, "reference capture requires an lvalue");
+            }
             else
             {
-                Id name = Name(w);
                 Id id = Lookup(w, outer, name);
                 if (!id) return Fail(w, "unknown lambda capture");
-                Capture(w, type, name, Variable(w, id), reference, first, last);
+                if (all && reference == refs) return Fail(w, "capture repeats capture default");
+                value = Variable(w, id);
             }
+            if (!value) return 0;
+            Capture(w, type, name, value, reference, first, last);
         }
         Need(w, ']');
         w.ScopeId = shape.Scope;
@@ -79,6 +102,11 @@ export namespace luna::native
         }
         if (self && w.Self)
             shape.Enclosing = Capture(w, type, 0, Variable(w, w.Self), false, first, last);
+        if (fn.Flags & ReadOnly)
+        {
+            for (Id i = shape.First; i; i = w.Names[i].Member)
+                if (w.Shapes[w.Names[i].TypeId].Kind != ReferenceType) w.Names[i].ObjectCv |= 1;
+        }
         shape.Size = shape.Size ? Align(shape.Size, shape.Align) : 1;
         Id node = Make(w, ListNode, type, first);
         w.Tree[node].Slot = FrameSpace(w, type);

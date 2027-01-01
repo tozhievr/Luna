@@ -96,7 +96,8 @@ export namespace luna::native
         {
             const auto& field = w.Names[node.Right];
             cv |= field.ObjectCv;
-            if (!(field.Flags & MutableMember)) cv |= PointedQualifiers(w, node.Left);
+            if (!(field.Flags & MutableMember) && w.Shapes[field.TypeId].Kind != ReferenceType)
+                cv |= PointedQualifiers(w, node.Left);
         }
         return cv;
     }

@@ -864,7 +864,7 @@ export namespace luna::native
         }
         if (op == '[' && !Splice(w))
         {
-            Id lambda = Closure(w);
+            Id lambda = Closure(w, Expression);
             Id symbol = w.Tree[lambda].Right;
             if (Abbreviated(w, symbol)) return lambda;
             InferResult(w, symbol);

@@ -458,6 +458,12 @@ export namespace luna::native
         while (scope && !w.Status)
         {
             Id local = Find(w, scope, name);
+            if (local && Is(w, name, "_"))
+            {
+                for (Id i = w.Names[local].Next; i; i = w.Names[i].Next)
+                    if (w.Names[i].Name == name && w.Names[i].Scope == scope && Visible(w, i))
+                        return Fail(w, "ambiguous use of a name-independent declaration");
+            }
             if (local) return local;
             for (Id i = w.Regions[scope].FirstUsing; i; i = w.Names[i].Member)
             {

@@ -156,6 +156,12 @@ export namespace luna::native
             }
             return Value(w, item.TypeId, item.Value);
         }
+        if (item.Kind == Local)
+        {
+            for (Id scope = w.ScopeId; scope && scope != item.Scope; scope = w.Regions[scope].Parent)
+                if (w.Regions[scope].ClosureScope)
+                    return Fail(w, "use of an uncaptured local");
+        }
         if (item.Kind == Global || item.Kind == Local)
             return Direct(w, VariableNode, item.TypeId, symbol);
         if (item.Kind == Field && w.Self)

@@ -153,6 +153,7 @@ export namespace luna::native
         Id FirstUsing;
         Id FirstFriend;
         Id Owner;
+        bool ClosureScope;
     };
 
     struct Symbol

@@ -4095,7 +4095,7 @@ export namespace luna::native
         if (!(flags & ClosureBody) || Kind(w) == '(') Parameters(w, fn);
         if (flags & ClosureBody)
         {
-            Eat(w, "mutable");
+            if (!Eat(w, "mutable")) flags |= ReadOnly;
             if (Eat(w, "constexpr") || Eat(w, "consteval")) flags |= Immediate;
         }
         Id memberCv = Qualifiers(w);

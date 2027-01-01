@@ -1144,6 +1144,17 @@ def check(folder, driver):
     rejects('template<int... I> constexpr int n=sizeof...(I);'
             f'static_assert(n<{",".join(map(str, range(512)))}> != 0);')
 
+    program('int main(){int x=20; auto f=[x,y=22](){return x+y;}; return f();}')
+    program('int main(){int n=1; auto f=[&y=n]{y=42;}; f(); return n;}')
+    program('int main(){auto f=[n=41]()mutable{return ++n;};return f();}')
+    program('int main(){int _=1; int _=2;return 42;}')
+    accepts('auto f=[_=1,_=2](){return 42;};')
+    rejects('int f(int n){return []{return n;}();}')
+    rejects('void f(int n){auto g=[n]{return ++n;};}')
+    rejects('void f(int n){auto g=[n,n]{return n;};}')
+
+    rejects('int f(){int _=1; int _=2; return _;}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
