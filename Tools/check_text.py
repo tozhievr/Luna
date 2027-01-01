@@ -300,7 +300,36 @@ int main()
 }
 """
 
+PLAIN = r"""import std.text;
+
+int main()
+{
+    auto both = std::scan<int, unsigned>(" \t-09 +23 \r\nok", "{}  {}\n");
+    if (!both || both->range() != "ok") return 1;
+    auto [a,b] = both->values();
+    if (a != -9 || b != 23u) return 2;
+    auto space = std::scan<char, char>(" \tx!", "{} {}");
+    if (!space || std::get<0>(space->values()) != ' ' || std::get<1>(space->values()) != 'x') return 3;
+    if (space->range() != "!") return 4;
+    auto mixed = std::scan<bool, double, std::string_view>("true 0.5 luna next", "{} {} {}");
+    if (!mixed || std::get<1>(mixed->values()) != 0.5 || std::get<2>(mixed->values()) != "luna") return 5;
+    if (mixed->range() != " next") return 6;
+    if (std::scan<int>("42", "") || std::scan<int>("7", "{} {}")) return 7;
+    if (std::scan<int>("-+1", "{}") || std::scan<unsigned>("-1", "{}")) return 8;
+    auto overflow = std::scan<int, unsigned char, int>("22 300", "{} {} {}");
+    if (overflow || overflow.error().code() != std::scan_error::value_positive_overflow) return 9;
+    auto tight = std::scan<int, int>("1+2", "{} {}");
+    if (!tight || std::get<1>(tight->values()) != 2) return 10;
+    auto none = std::scan<int>(std::string_view(), "{}");
+    if (none || none.error().code() != std::scan_error::end_of_input) return 11;
+    auto typed = std::input<int, int>();
+    if (!typed || typed->range() != " \t") return 12;
+    return 0;
+}
+"""
+
 CASES = (
+    ('Plain', PLAIN, b"19 23 \t\n", b""),
     ('Decimal', DECIMAL, b"", b""),
     ('Boundary', BOUNDARY,
      b'x' * 8189 + b'y\r\n\n19\nabcdef23\nA' + b'm' * 24575 + b'Z\nE\0\r', b''),

@@ -3728,14 +3728,90 @@ export namespace std
             }
         }
 
+        // A sequence of bare fields separated by whitespace is already in
+        // tuple order. Validate the whole pattern before consuming any input.
+        inline auto bare_fields(string_view fmt, size_t count, bool& trailing) noexcept -> bool
+        {
+            char const* p = fmt.data();
+            if (fmt.size() < count * 3u - 1u) return false;
+            char const* const end = p + fmt.size();
+            for (size_t i = 0; i < count; ++i)
+            {
+                if (i)
+                {
+                    if (p == end || !luna::text_detail::is_ascii_space(*p)) return false;
+                    do { ++p; } while (p != end && luna::text_detail::is_ascii_space(*p));
+                }
+                if (end - p < 2 || p[0] != '{' || p[1] != '}') return false;
+                p += 2;
+            }
+            trailing = p != end;
+            while (p != end && luna::text_detail::is_ascii_space(*p)) ++p;
+            return p == end;
+        }
+
+        inline void spaces(char const*& p, char const* end) noexcept
+        {
+            while (p != end && (*p == ' ' || (*p >= '\t' && *p <= '\r'))) ++p;
+        }
+
+        template <typename t>
+        inline void bare_value(char const*& p, char const* end, t& out, bool first, scan_error& err)
+        {
+            if (err) return;
+            if (!first || !is_same_v<t, char>) spaces(p, end);
+            if (p == end)
+            {
+                err = scan_error(scan_error::end_of_range, "unexpected end of input");
+                return;
+            }
+            if constexpr (is_integral_v<t> && !is_same_v<t, bool> && !is_same_v<t, char>)
+            {
+                bool const neg = *p == '-';
+                if (neg && !is_signed_v<t>)
+                {
+                    err = scan_error(scan_error::invalid_scanned_value, "expected an unsigned value");
+                    return;
+                }
+                auto const start = p + (neg || *p == '+' ? 1 : 0);
+                auto const res = detail::read_decimal(p, start, end, out, neg);
+                if (!res) err = failure(res.ec, "expected an integer", neg, false);
+                p = res.ptr;
+            }
+            else
+            {
+                string_view rest(p, end - p);
+                err = read_value(rest, 0, 0, out);
+                p = rest.data();
+            }
+        }
+
+        template <size_t i, typename tuple_t>
+        inline void bare_step(char const*& p, char const* end, tuple_t& tup, scan_error& err)
+        {
+            bare_value(p, end, get<i>(tup), i == 0u, err);
+        }
+
         template <typename tuple_t, size_t... is>
         inline auto scan_all(
             string_view& src,
             string_view& fmt,
             tuple_t& tup,
-            index_sequence<is...>
+            index_sequence<is...>,
+            bool defaults
         ) -> scan_error
         {
+            bool trailing = false;
+            if (defaults || bare_fields(fmt, sizeof...(is), trailing))
+            {
+                scan_error err;
+                char const* p = src.data();
+                char const* const end = src.empty() ? p : p + src.size();
+                (bare_step<is>(p, end, tup, err), ...);
+                if (trailing) spaces(p, end);
+                if (!err) src = string_view(p, end - p);
+                return err;
+            }
             bool seen[sizeof...(is)]{};
             bool manual = false;
             for (size_t field = 0u; field < sizeof...(is); ++field)
@@ -3891,11 +3967,12 @@ export namespace std
             string_view src,
             string_view fmt,
             shared_ptr<string> owner,
-            string* temporary
+            string* temporary,
+            bool defaults
         ) -> expected<scan_result<ts...>, scan_error>
         {
             tuple<ts...> vals;
-            scan_error const err = scan_all(src, fmt, vals, make_index_sequence<sizeof...(ts)>());
+            scan_error const err = scan_all(src, fmt, vals, make_index_sequence<sizeof...(ts)>(), defaults);
             if (err)
             {
                 return unexpected<scan_error>(err);
@@ -3914,6 +3991,25 @@ export namespace std
             }
             return scan_result<ts...>(move(vals), src, move(owner));
         }
+
+        template <typename... ts>
+        [[nodiscard]] inline auto parse_owned(
+            string& source,
+            string_view fmt,
+            bool defaults
+        ) -> expected<scan_result<ts...>, scan_error>
+        {
+            if constexpr ((is_same_v<ts, string_view> || ...))
+            {
+                auto owner = make_shared<string>(move(source));
+                string_view text(*owner);
+                return parse<ts...>(text, fmt, move(owner), static_cast<string*>(nullptr), defaults);
+            }
+            else
+            {
+                return parse<ts...>(string_view(source), fmt, shared_ptr<string>(), &source, defaults);
+            }
+        }
     }
 
     template <typename... ts>
@@ -3923,7 +4019,7 @@ export namespace std
         string_view fmt
     ) -> expected<scan_result<ts...>, scan_error>
     {
-        return scan_detail::parse<ts...>(source, fmt, shared_ptr<string>(), static_cast<string*>(nullptr));
+        return scan_detail::parse<ts...>(source, fmt, shared_ptr<string>(), static_cast<string*>(nullptr), false);
     }
 
     template <typename... ts>
@@ -3943,16 +4039,7 @@ export namespace std
         string_view fmt
     ) -> expected<scan_result<ts...>, scan_error>
     {
-        if constexpr ((is_same_v<ts, string_view> || ...))
-        {
-            auto owner = make_shared<string>(move(source));
-            string_view text(*owner);
-            return scan_detail::parse<ts...>(text, fmt, move(owner), static_cast<string*>(nullptr));
-        }
-        else
-        {
-            return scan_detail::parse<ts...>(string_view(source), fmt, shared_ptr<string>(), &source);
-        }
+        return scan_detail::parse_owned<ts...>(source, fmt, false);
     }
 
     template <typename... ts>
@@ -3966,20 +4053,8 @@ export namespace std
         {
             (void)luna::pal::console_write_stdout(prompt_str.data(), prompt_str.size());
         }
-        if (!fmt.empty())
-        {
-            return scan<ts...>(scan_detail::read_stdin_line(), fmt);
-        }
-        string def_fmt;
-        for (size_t i = 0u; i < sizeof...(ts); ++i)
-        {
-            if (i > 0u)
-            {
-                def_fmt.push_back(' ');
-            }
-            def_fmt.append("{}");
-        }
-        return scan<ts...>(scan_detail::read_stdin_line(), string_view(def_fmt));
+        auto line = scan_detail::read_stdin_line();
+        return scan_detail::parse_owned<ts...>(line, fmt, fmt.empty());
     }
 
     template <typename... ts>
