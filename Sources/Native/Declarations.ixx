@@ -2063,6 +2063,13 @@ export namespace luna::native
             flags |= Destructor;
             result = VoidType;
         }
+        else if (Kind(w) == Identifier && w.Stream[w.Position].Link == w.Regions[w.ScopeId].Owner)
+        {
+            ++w.Position;
+            name = OperatorBase + '{';
+            flags |= Constructor;
+            result = VoidType;
+        }
         else name = Eat(w, "operator") ? OperatorName(w) : Name(w);
         Id prototype = Find(w, w.ScopeId, name);
         if (!prototype) Fail(w, "method has no declaration");
@@ -2090,6 +2097,8 @@ export namespace luna::native
             old.Flags = fn.Flags;
             old.First = fn.First;
             old.SymbolId = fn.SymbolId;
+            if (flags & Constructor) w.Shapes[owner].Constructor = item.Offset;
+            if (flags & Destructor) w.Shapes[owner].Destructor = item.Offset;
             w.Names[fn.SymbolId].Offset = item.Offset;
             matched = true;
             break;
@@ -2101,7 +2110,9 @@ export namespace luna::native
     auto Declarators(Workspace& w, Id owner, Id flags, Id alignment) noexcept -> void
     {
         if (!owner && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Qualify
-            && w.Stream[w.Position + 2].Kind == '~')
+            && (w.Stream[w.Position + 2].Kind == '~' ||
+                (w.Stream[w.Position].Link == w.Stream[w.Position + 2].Link &&
+                 w.Stream[w.Position + 3].Kind == '(')))
         {
             Id record = Lookup(w, w.ScopeId, Name(w));
             Need(w, Qualify);
