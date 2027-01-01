@@ -1,6 +1,7 @@
 """Verify counted loops, ordered stores and scalar fallbacks against integer arithmetic."""
 from argparse import ArgumentParser
 import ctypes as c
+import mmap
 from pathlib import Path
 from random import Random
 import re
@@ -172,6 +173,25 @@ def check_values(lib):
             assert list(values)[offset:offset + n] == [(x + 1) & MASK for x in xs]
 
 
+def check_tails(lib):
+    page = mmap.PAGESIZE
+    protect = c.CDLL(None).mprotect
+    protect.argtypes = [c.c_void_p, c.c_size_t, c.c_int]
+    with mmap.mmap(-1, 4 * page) as data:
+        end = c.addressof(c.c_char.from_buffer(data)) + page
+        other = end + 2 * page
+        for address in (end, other):
+            assert protect(address, page, 0) == 0
+        for n in range(130):
+            a, b = (c.cast(limit - 4 * n, PTR) for limit in (end, other))
+            for j in range(n):
+                a[j], b[j] = j * 12211, MASK - j
+            assert lib.sum(a, n, 9) == (9 + sum(a[:n])) & MASK
+            assert lib.scaled(a, b, n, 11) == (11 + sum(a[j] * b[j] for j in range(n))) & MASK
+            assert lib.selected(a, n, 5) == (5 + sum(x*x for x in a[:n] if x & 21)) & MASK
+            assert lib.guarded(a, n, 0) == sum(x*x for x in a[:n] if x % 8 == 0) & MASK
+
+
 def check(folder, driver, architecture):
     source = folder / 'loops.cpp'
     source.write_text(SOURCE)
@@ -185,7 +205,9 @@ def check(folder, driver, architecture):
         execute(folder, driver, '-c', f'-O{level}', *options, source, '-o', obj)
         binary = path.with_suffix('.so')
         subprocess.run(['cc', '-shared', '-nostdlib', '-Wl,-z,noexecstack', obj, '-o', binary], check=True)
-        check_values(c.CDLL(str(binary)))
+        lib = c.CDLL(str(binary))
+        check_values(lib)
+        check_tails(lib)
         disassembly = subprocess.check_output(['llvm-objdump', '-d', obj], text=True)
         for symbol in ('sum', 'scaled', 'selected', 'guarded', 'partial',
                        'observe', 'skipped', 'increment', 'escaped', 'early'):
@@ -200,6 +222,7 @@ def check(folder, driver, architecture):
             assert (product in code) == (packed and symbol != 'sum'), (symbol, level)
             assert ('vzeroupper' in code) == (packed and wide)
             assert ('%zmm' in code) == (packed and architecture == 'x86-64-v4')
+            assert ('%k2' in code) == (packed and architecture == 'x86-64-v4')
             assert not re.search(r'\bmfence\b', code)
         print(f'O{level} scalar={scalar} ordered folds, masks, empty inputs and aliasing passed')
 

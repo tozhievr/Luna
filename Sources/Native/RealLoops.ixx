@@ -228,12 +228,7 @@ export namespace luna::native
     {
         Id lanes = width / (plan.TypeId == Float ? 32 : 64);
         Id done = LabelId(w);
-        Emit(w, 0xd28949, 3); // mov r10,rdx
-        Emit(w, 0xe28349, 3); // and r10,-lanes
-        One(w, static_cast<Byte>(0u - lanes));
-        Emit(w, 0xd1394c, 3); // cmp rcx,r10
-        Emit(w, 0x830f, 2);
-        Relative(w, done);
+        BlockEnd(w, lanes, done, false);
         Id loop = LabelId(w);
         Here(w, loop);
         if (plan.Output) MapGroup(w, plan, width, 0);
@@ -251,16 +246,7 @@ export namespace luna::native
         Emit(w, 0xd13948, 3); // cmp rcx,rdx
         Emit(w, 0x840f, 2);
         Relative(w, done);
-        Emit(w, 0xd18948, 3); // mov rcx,rdx
-        Emit(w, 0xe183, 2);
-        One(w, static_cast<Byte>(lanes - 1));
-        Emit(w, 0x00000001ba41ull, 6);
-        Emit(w, 0xe2d341, 3); // shl r10d,cl
-        Emit(w, 0xcaff41, 3); // dec r10d
-        Emit(w, 0xca9278c1c4ull, 5); // kmovw k1,r10d
-        Emit(w, 0xd18948, 3);
-        Emit(w, 0xe18348, 3);
-        One(w, static_cast<Byte>(0u - lanes));
+        TailMask(w, lanes, 1);
         if (plan.Output) MapGroup(w, plan, 512, 0, true);
         else AccumulateGroup(w, plan, 512, 0, 0, true);
         Here(w, done);
@@ -319,11 +305,7 @@ export namespace luna::native
         bool four = width && groups == 4 && plan.Inputs[1].Array &&
                     (plan.Count == 2 || plan.Inputs[2].Array);
         Id lanes = width ? groups * width / (plan.TypeId == Float ? 32 : 64) : groups;
-        Emit(w, 0xd28949, 3);
-        Emit(w, 0xe28349, 3);
-        One(w, static_cast<Byte>(0u - lanes));
-        Emit(w, 0x840f, 2);
-        Relative(w, remainder);
+        BlockEnd(w, lanes, remainder, true);
         if (width >= 256) Emit(w, 0xdb57e0c5, 4);
         else if (width) Emit(w, 0xdb570f, 3);
         if (four)
@@ -427,12 +409,8 @@ export namespace luna::native
             }
             Id groups = w.Optimization >= 3 ? 4 : 2;
             Id lanes = groups * width / (plan.TypeId == Float ? 32 : 64);
-            Emit(w, 0xd28949, 3);
-            Emit(w, 0xe28349, 3);
-            One(w, static_cast<Byte>(0u - lanes));
-            Emit(w, 0x840f, 2);
             Id remainder = LabelId(w);
-            Relative(w, remainder);
+            BlockEnd(w, lanes, remainder, true);
             Id loop = LabelId(w);
             Here(w, loop);
             for (Id group = 0; group < groups; ++group) MapGroup(w, plan, width, group);
