@@ -419,7 +419,29 @@ export namespace luna::native
                 if (!group) break;
                 continue;
             }
-            if (Eat(w, "for"))
+            if (Eat(w, "while"))
+            {
+                Id test = w.Position;
+                while (!w.Status)
+                {
+                    if (!fuel--) return Limit(w, "constant expression loop limit");
+                    w.Position = test;
+                    Need(w, '(');
+                    bool run = ConstExpr(w, 2) != 0;
+                    Need(w, ')');
+                    if (!run)
+                    {
+                        Discard(w);
+                        break;
+                    }
+                    if (ConstBlock(w, result, fuel))
+                    {
+                        w.ScopeId = outer;
+                        return true;
+                    }
+                }
+            }
+            else if (Eat(w, "for"))
             {
                 Id loop = w.ScopeId;
                 w.ScopeId = NewScope(w, loop);
