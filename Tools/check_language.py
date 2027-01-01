@@ -1,6 +1,6 @@
 """Compile and execute portable language examples with only the Native driver."""
 from pathlib import Path
-from signal import SIGILL
+from signal import SIGILL, SIGTRAP
 from tempfile import TemporaryDirectory
 
 from .capabilities import CASES, REJECTED
@@ -860,6 +860,8 @@ def check(folder, driver):
         struct derived : base { member value; };
         int main(){ base* p = new derived; delete p; p=nullptr; delete p; return result; }
     """)
+
+    program("int main(){__builtin_debugtrap();}", status=-SIGTRAP)
 
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()

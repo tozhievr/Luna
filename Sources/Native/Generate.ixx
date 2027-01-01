@@ -1412,7 +1412,11 @@ export namespace luna::native
             AdjustStack(w, count + outgoing + padding, false);
         }
         else if (op == PauseNode) Emit(w, 0x90f3, 2);
-        else if (op == TrapNode) Emit(w, 0x0b0f, 2);
+        else if (op == TrapNode)
+        {
+            if (node.Left) One(w, 0xcc); // int3
+            else Emit(w, 0x0b0f, 2); // ud2
+        }
         else if (op == PostfixNode || op == PrefixNode) Step(w, node);
         else if (op == ReinterpretNode) Generate(w, node.Left);
         else if (op == DynamicCastNode)

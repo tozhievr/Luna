@@ -1041,11 +1041,13 @@ export namespace luna::native
             if (!count || count > 7) return Fail(w, "luna_call expects a target and up to six arguments");
             return Make(w, HostCallNode, Long, args);
         }
-        if (Eat(w, "__builtin_trap") || Eat(w, "__builtin_unreachable"))
+        if (At(w, "__builtin_trap") || At(w, "__builtin_unreachable") || At(w, "__builtin_debugtrap"))
         {
+            bool breakpoint = At(w, "__builtin_debugtrap");
+            ++w.Position;
             Need(w, '(');
             Need(w, ')');
-            return Make(w, TrapNode, VoidType);
+            return Make(w, TrapNode, VoidType, breakpoint ? 1 : 0);
         }
         if (At(w, "__builtin_offsetof")) return Value(w, ULong, ConstAtom(w));
         if (At(w, "sizeof") && w.Stream[w.Position + 1].Kind == Dots)
