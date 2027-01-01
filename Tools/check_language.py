@@ -1395,6 +1395,15 @@ def check(folder, driver):
     rejects('template<class T=int>struct X;template<class T=int>struct X{};')
     rejects('struct A{template<class T> virtual void f(T);};')
 
+    accepts("""constexpr int f(){
+        int a[]={1,2}; auto& [x,y]=a; auto [z,w]=a;
+        ++x; ++z; int n=19,m=19; {int n=42; ++n;}
+        return a[0]+y+n+m;
+    } static_assert(f()==42);""")
+    accepts("""constexpr int f(){struct P{int n;}; P a{42}; return a.n;}
+        static_assert(f()==42);""")
+    rejects('constexpr int f(){int x;return x;} static_assert(f()==0);')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

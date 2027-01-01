@@ -580,6 +580,7 @@ export namespace luna::native
         return pack;
     }
 
+    auto Record(Workspace& w, Id flags, Id alignment) noexcept -> Id;
     auto ConstStep(Workspace& w, Id id, Id op, bool postfix) noexcept -> Word;
     auto ConstAggregate(Workspace& w, Id type) noexcept -> Word;
 
@@ -672,7 +673,47 @@ export namespace luna::native
         target.Uninitialized = false;
     }
 
-    auto ConstBindings(Workspace& w, Id flags) noexcept -> void;
+    auto ConstBindings(Workspace& w, Id flags, bool reference = false) noexcept -> void;
+
+    auto ConstVariable(Workspace& w, Id type, bool immediate) noexcept -> Id
+    {
+        Id key = Name(w);
+        if (Kind(w) == '[')
+        {
+            Id array = Dimensions(w, type);
+            Take(w, '=');
+            InferBound(w, array);
+            Id object = Declare(w, w.ScopeId, key, Constant, array, immediate ? Immediate : 0);
+            w.Names[object].Value = ObjectPointer(object);
+            InitializeStorage(w, object, w.Shapes[array].Count, type);
+            return object;
+        }
+        if (Kind(w) == ';' || Kind(w) == ',')
+        {
+            if (type == Auto || immediate) return Fail(w, "missing constant initializer");
+            Id local = Declare(w, w.ScopeId, key, Constant, type, 0);
+            w.Names[local].Uninitialized = true;
+            return local;
+        }
+        if (Kind(w) != '{' && Kind(w) != '(') Need(w, '=');
+        Word initial = 0;
+        Id source = Int;
+        if (Kind(w) == '{' && w.Shapes[type].Kind == RecordType)
+        {
+            initial = ConstAggregate(w, type);
+            source = type;
+        }
+        else
+        {
+            bool braces = Take(w, '{');
+            if (Kind(w) != '}') initial = ConstExpr(w, 2, false, &source);
+            if (braces) Need(w, '}');
+        }
+        if (type == Auto) type = source;
+        Id local = Declare(w, w.ScopeId, key, Constant, type, immediate ? Immediate : 0);
+        w.Names[local].Value = ConstantCast(w, initial, source, type);
+        return local;
+    }
 
     auto ConstLocal(Workspace& w) noexcept -> void
     {
@@ -699,37 +740,14 @@ export namespace luna::native
         }
         if (Plain(w, type) == Auto && Kind(w) == '[')
         {
-            ConstBindings(w, immediate ? Immediate : 0);
+            ConstBindings(w, immediate ? Immediate : 0, type != Auto);
             return;
         }
-        Id key = Name(w);
-        if (Kind(w) == '[')
+        do
         {
-            Id array = Dimensions(w, type);
-            Take(w, '=');
-            InferBound(w, array);
-            Id object = Declare(w, w.ScopeId, key, Constant, array, immediate ? Immediate : 0);
-            w.Names[object].Value = ObjectPointer(object);
-            InitializeStorage(w, object, w.Shapes[array].Count, type);
-            return;
+            ConstVariable(w, type, immediate);
         }
-        if (Kind(w) != '{') Need(w, '=');
-        Word initial = 0;
-        Id source = Int;
-        if (Kind(w) == '{' && w.Shapes[type].Kind == RecordType)
-        {
-            initial = ConstAggregate(w, type);
-            source = type;
-        }
-        else
-        {
-            bool braces = Take(w, '{');
-            if (Kind(w) != '}') initial = ConstExpr(w, 2, false, &source);
-            if (braces) Need(w, '}');
-        }
-        if (type == Auto) type = source;
-        Id local = Declare(w, w.ScopeId, key, Constant, type, immediate ? Immediate : 0);
-        w.Names[local].Value = ConstantCast(w, initial, source, type);
+        while (Take(w, ','));
     }
 
     // Consume exactly one discarded statement. An if-chain may contain
@@ -962,7 +980,16 @@ export namespace luna::native
                 if (!group) break;
                 continue;
             }
-            if (Eat(w, "while"))
+            if (Kind(w) == '{')
+            {
+                if (ConstBlock(w, result, fuel, method))
+                {
+                    w.ScopeId = outer;
+                    return true;
+                }
+            }
+            else if (At(w, "struct") || At(w, "class") || At(w, "union")) Record(w, 0, 0);
+            else if (Eat(w, "while"))
             {
                 Id test = w.Position;
                 while (!w.Status)
@@ -2459,7 +2486,7 @@ export namespace luna::native
 
     // Decompose the initialized object before introducing any of the
     // names. A binding may hide a name used in its own initializer.
-    auto ConstBindings(Workspace& w, Id flags) noexcept -> void
+    auto ConstBindings(Workspace& w, Id flags, bool reference) noexcept -> void
     {
         BindingList bindings{};
         Id types[GenericLimit]{};
@@ -2473,6 +2500,26 @@ export namespace luna::native
         if (!type)
         {
             const auto& object = w.Names[Qualified(w)];
+            if (object.Kind == Constant && w.Shapes[object.TypeId].Kind == ArrayType && object.Offset)
+            {
+                ExpandBindings(w, bindings, object.TypeId);
+                Id first = w.Symbols + 1;
+                for (Id i = 0; i < bindings.Count && !w.Status; ++i)
+                {
+                    Id element = object.Offset + i;
+                    const auto& item = w.Names[element];
+                    Id local = Declare(w, scope, bindings.Names[i], reference ? ObjectAlias : Constant,
+                        item.TypeId, flags);
+                    if (reference) w.Names[local].Offset = element;
+                    else
+                    {
+                        w.Names[local].Value = item.Value;
+                        w.Names[local].Uninitialized = item.Uninitialized;
+                    }
+                }
+                FinishBindings(w, bindings, first);
+                return;
+            }
             if (object.Kind != Global || !(object.Flags & Immediate) || !object.Init)
             {
                 Fail(w, "expected a constant aggregate");
@@ -3610,6 +3657,7 @@ export namespace luna::native
         if (w.Names[id].Kind == Constant ||
             (w.Names[id].Kind == Local && (w.Names[id].Flags & Immediate)))
         {
+            if (w.Names[id].Uninitialized) return Fail(w, "read of uninitialized constant");
             Word value = w.Names[id].Value;
             Id op = Kind(w);
             if (Take(w, PlusPlus) || Take(w, MinusMinus)) value = ConstStep(w, id, op, true);
