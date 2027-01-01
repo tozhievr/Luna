@@ -1434,6 +1434,18 @@ def check(folder, driver):
         return n;
     }static_assert(f()==9);""")
 
+    program("""constexpr int read(int x){if(x<0)throw 7;return x;}
+        constexpr int recover(int n){
+            try{try{return read(n);}catch(...){throw;}}
+            catch(double d){return 1;}
+            catch(int k){return k*6;}
+        }
+        static_assert(recover(-1)==42 && recover(2)==2);
+        int main(){return recover(-1);}""",revision=26)
+    accepts('constexpr int f(){try{throw 21;}catch(const int& n){return 2*n;}} static_assert(f()==42);')
+    rejects('constexpr int f(int n){if(n<0) throw n;return n;}static_assert(f(-1));')
+    rejects('struct X; void f(){try{}catch(X&){} }')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

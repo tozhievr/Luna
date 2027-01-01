@@ -370,6 +370,12 @@ export namespace luna::native
         Id Label;
     };
 
+    struct ThrownValue
+    {
+        Id TypeId;
+        Word Value;
+    };
+
     struct Workspace
     {
         Coroutine Active;
@@ -502,6 +508,9 @@ export namespace luna::native
         Id Recursion;
         Id ConstantReturn;
         Id ConstantFlow;
+        Id ConstantHandlers;
+        ThrownValue ConstantException;
+        ThrownValue ConstantCaught;
         Id ConstantFunction;
         Id LiveAllocations;
         Id EvaluationDepth;

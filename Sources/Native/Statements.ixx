@@ -546,8 +546,11 @@ export namespace luna::native
             {
                 Id type = TypeName(w);
                 Id plain = Unqualified(w, Plain(w, type));
-                if (!plain || plain == VoidType || RValueReference(w, type))
-                    Fail(w, "invalid exception handler type");
+                Id object = w.Shapes[plain].Kind == PointerType ? w.Shapes[plain].Base : plain;
+                Complete(w, object);
+                if (!plain || plain == VoidType || RValueReference(w, type) ||
+                    (w.Shapes[object].Kind == RecordType && !w.Shapes[object].Size))
+                    Fail(w, "invalid or incomplete exception handler type");
                 if (Kind(w) != ')') local = BindLocal(w, Name(w), type);
                 if (runtime)
                 {

@@ -965,6 +965,74 @@ export namespace luna::native
 
     constexpr Id ConstBreak = 1;
     constexpr Id ConstContinue = 2;
+    constexpr Id ConstThrow = 3;
+
+    auto ThrowConstant(Workspace& w) noexcept -> void
+    {
+        if (Kind(w) == ';')
+        {
+            if (!w.ConstantCaught.TypeId) Fail(w, "rethrow outside a constant handler");
+            w.ConstantException = w.ConstantCaught;
+        }
+        else
+        {
+            Id type = 0;
+            Word value = ConstExpr(w, 2, false, &type);
+            if (w.ConstantFlow == ConstThrow) return;
+            type = Unqualified(w, Decay(w, type));
+            if (!type || type == VoidType || w.Shapes[type].Size > 8)
+                Fail(w, "unsupported constant exception object");
+            w.ConstantException.TypeId = type;
+            w.ConstantException.Value = value;
+        }
+        Need(w, ';');
+        w.ConstantFlow = ConstThrow;
+    }
+
+    auto TryConstant(Workspace& w, Word& result, Id& fuel, bool method) noexcept -> bool
+    {
+        if (Kind(w) != '{') return Fail(w, "try requires a block");
+        Id after = w.Stream[w.Position].Link + 1;
+        ++w.ConstantHandlers;
+        bool returned = ConstBlock(w, result, fuel, method);
+        --w.ConstantHandlers;
+        w.Position = after;
+        if (!At(w, "catch")) return Fail(w, "missing constant handler");
+        bool handled = false;
+        bool all = false;
+        while (Eat(w, "catch"))
+        {
+            if (all) return Fail(w, "catch-all must be last");
+            Need(w, '(');
+            all = Take(w, Dots);
+            Id type = all ? 0 : Unqualified(w, Plain(w, TypeName(w)));
+            Id name = Kind(w) == Identifier ? Name(w) : 0;
+            Need(w, ')');
+            if (Kind(w) != '{') return Fail(w, "expected a catch block");
+            if (handled || w.ConstantFlow != ConstThrow || (!all && type != w.ConstantException.TypeId))
+            {
+                Group(w);
+                continue;
+            }
+            handled = true;
+            after = w.Stream[w.Position].Link + 1;
+            Id scope = w.ScopeId;
+            w.ScopeId = NewScope(w, scope);
+            auto previous = w.ConstantCaught;
+            w.ConstantCaught = w.ConstantException;
+            w.ConstantFlow = 0;
+            if (name)
+            {
+                Id object = Declare(w, w.ScopeId, name, Constant, type, 0);
+                w.Names[object].Value = w.ConstantCaught.Value;
+            }
+            returned = ConstBlock(w, result, fuel, method);
+            w.ConstantCaught = previous;
+            w.ScopeId = scope;
+            w.Position = after;
+        }
+        return returned;
+    }
 
     auto ConstSwitch(Workspace& w, Word& result, Id& fuel, bool method) noexcept -> bool
     {
@@ -1038,12 +1106,18 @@ export namespace luna::native
         bool group = Take(w, '{');
         Id outer = w.ScopeId;
         if (group) w.ScopeId = NewScope(w, outer);
-        while (Kind(w) && Kind(w) != '}' && !w.Status)
+        while (Kind(w) && Kind(w) != '}' && !w.ConstantFlow)
         {
             if (!fuel--)
             {
                 Limit(w, "constant expression step limit");
                 return false;
+            }
+            if (Eat(w, "throw"))
+            {
+                ThrowConstant(w);
+                w.ScopeId = outer;
+                return true;
             }
             if (At(w, "break") || At(w, "continue"))
             {
@@ -1057,6 +1131,7 @@ export namespace luna::native
             {
                 if (method && Kind(w) == '*' && Is(w, w.Position + 1, "this") &&
                     w.Stream[w.Position + 2].Kind == ';') w.Position += 2;
+                else if (Kind(w) == ';') w.ConstantReturn = VoidType;
                 else result = ConstExpr(w, 2, false, &w.ConstantReturn);
                 Need(w, ';');
                 w.ScopeId = outer;
@@ -1099,6 +1174,14 @@ export namespace luna::native
             {
                 Group(w);
                 Need(w, ';');
+            }
+            else if (Eat(w, "try"))
+            {
+                if (TryConstant(w, result, fuel, method))
+                {
+                    w.ScopeId = outer;
+                    return true;
+                }
             }
             else if (Eat(w, "switch"))
             {
@@ -1260,9 +1343,9 @@ export namespace luna::native
             }
             if (!group) break;
         }
-        if (group) Need(w, '}');
+        if (group && !w.ConstantFlow) Need(w, '}');
         w.ScopeId = outer;
-        return false;
+        return w.ConstantFlow != 0;
     }
 
     // Leave the cursor at the next predicate of the requested kind.
@@ -1414,12 +1497,17 @@ export namespace luna::native
         Id caller = w.ConstantFunction;
         w.ConstantFunction = item.Offset;
         w.ConstantReturn = 0;
-        if (!ConstBlock(w, value, fuel)) Fail(w, "constant function is missing a return");
-        if (w.ConstantFlow) Fail(w, "invalid control transfer in constant function");
+        if (!ConstBlock(w, value, fuel) && item.TypeId != VoidType)
+            Fail(w, "constant function is missing a return");
+        if (w.ConstantFlow == ConstThrow)
+        {
+            if (!w.ConstantHandlers || (fn.Flags & NoThrow)) Fail(w, "uncaught constant exception");
+        }
+        else if (w.ConstantFlow) Fail(w, "invalid control transfer in constant function");
         if (item.TypeId == Auto && w.ConstantReturn) w.Names[id].TypeId = w.ConstantReturn;
         w.ConstantReturn = previous;
         w.ConstantFunction = caller;
-        ConstContracts(w, fn, true, value);
+        if (!w.ConstantFlow) ConstContracts(w, fn, true, value);
         w.Position = resume;
         w.ScopeId = scope;
         w.File = file;
