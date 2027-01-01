@@ -1562,6 +1562,12 @@ def check(folder, driver):
         static_assert(f()==12);""")
     rejects("constexpr int f(){int n=0;return [n]{return ++n;}();}static_assert(f()==1);")
 
+    members = "struct A{static constexpr int base=42; static int x; int y;}; "
+    for definition in ("int A::x=42;", "int A::x=base;", "int A::x{42};"):
+        program(members + definition + " int main(){return A::x;}")
+    for invalid in ("double A::x=42;", "int A::x=42; int A::x=1;", "int A::y=42;"):
+        rejects(members + invalid)
+
     program("""struct Result{static constexpr int size=4; char data[4];};
         consteval Result fill(const char(&text)[5]){
             Result out; auto read=[](char x){return x-'0';};
