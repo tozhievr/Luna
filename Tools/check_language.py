@@ -633,6 +633,12 @@ def check(folder, driver):
     template<class T> int read(T* v){return v->x;}
     int main(){V v;return read(&v);}""")
 
+    program("""struct Box {
+        int value;
+        template<class T> explicit Box(T v):value(v+2){}
+    };
+    int main(){Box b{40}; return b.value;}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -859,7 +859,11 @@ export namespace luna::native
         Push(w);
         if (zero) Clear(w, shape.Size);
         Id next = w.Tree[init].Left;
-        bool construct = shape.Constructor != 0 || (shape.Inherited && next);
+        // Constructor templates produce a routine in their private
+        // instantiation scope, so the class can have no ordinary constructor.
+        Id declared = shape.Kind == RecordType && next ? Find(w, shape.Scope, OperatorBase + '{') : 0;
+        bool construct = shape.Constructor != 0 || (shape.Inherited && next) ||
+                         (w.Names[declared].Kind == GenericFunction && w.Names[declared].Scope == shape.Scope);
         if (shape.DispatchCount && !base)
         {
             Emit(w, 0x243c8b48, 4);
