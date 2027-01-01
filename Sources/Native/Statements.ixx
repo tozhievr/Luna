@@ -1120,8 +1120,12 @@ export namespace luna::native
 
     auto Switch(Workspace& w) noexcept -> void
     {
+        Id scope = w.ScopeId;
+        Id depth = w.CleanupCount;
+        w.ScopeId = NewScope(w, scope);
         Need(w, '(');
-        Id value = Expression(w, 1);
+        if (HeaderHas(w, ';')) Simple(w);
+        Id value = Condition(w);
         Need(w, ')');
         Id exitDepth = w.BreakCleanup;
         w.BreakCleanup = w.CleanupCount;
@@ -1160,6 +1164,8 @@ export namespace luna::native
         w.CaseBase = outerBase;
         w.SwitchDefault = outerDefault;
         w.SwitchType = outerType;
+        Cleanup(w, depth, true);
+        w.ScopeId = scope;
     }
 
     auto Case(Workspace& w) noexcept -> void

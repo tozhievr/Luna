@@ -501,6 +501,7 @@ export namespace luna::native
         Id EmittedSymbols;
         Id Recursion;
         Id ConstantReturn;
+        Id ConstantFlow;
         Id ConstantFunction;
         Id LiveAllocations;
         Id EvaluationDepth;

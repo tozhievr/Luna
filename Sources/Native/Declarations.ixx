@@ -963,6 +963,74 @@ export namespace luna::native
         return ConstCondition(w);
     }
 
+    constexpr Id ConstBreak = 1;
+    constexpr Id ConstContinue = 2;
+
+    auto ConstSwitch(Workspace& w, Word& result, Id& fuel, bool method) noexcept -> bool
+    {
+        Id parent = w.ScopeId;
+        w.ScopeId = NewScope(w, parent);
+        Need(w, '(');
+        if (HeaderHas(w, ';'))
+        {
+            if (Kind(w) != ';') ConstLocal(w);
+            Need(w, ';');
+        }
+        Id start = w.Position;
+        Id type = TypeName(w);
+        Word selector = 0;
+        if (type && Kind(w) == Identifier)
+        {
+            Id variable = ConstVariable(w, type, false);
+            selector = w.Names[variable].Value;
+        }
+        else
+        {
+            w.Position = start;
+            selector = ConstExpr(w, 2);
+        }
+        Need(w, ')');
+        Id end = w.Stream[w.Position].Link;
+        Need(w, '{');
+        Id match = 0;
+        Id fallback = 0;
+        while (w.Position < end && Kind(w))
+        {
+            if (Eat(w, "case"))
+            {
+                Word label = ConstExpr(w, 2);
+                Need(w, ':');
+                if (label == selector) match = w.Position;
+            }
+            else if (Eat(w, "default"))
+            {
+                Need(w, ':');
+                fallback = w.Position;
+            }
+            else Group(w);
+        }
+        w.Position = match ? match : fallback ? fallback : end;
+        bool returned = false;
+        while (w.Position < end && Kind(w))
+        {
+            if (Eat(w, "case"))
+            {
+                ConstExpr(w, 2);
+                Need(w, ':');
+            }
+            else if (Eat(w, "default")) Need(w, ':');
+            else if (ConstBlock(w, result, fuel, method))
+            {
+                if (w.ConstantFlow == ConstBreak) w.ConstantFlow = 0;
+                else returned = true;
+                break;
+            }
+        }
+        w.Position = end + 1;
+        w.ScopeId = parent;
+        return returned;
+    }
+
     // The step budget is shared by all nested loops in the evaluation.
     // Scope IDs keep block locals isolated from the next iteration.
     auto ConstBlock(Workspace& w, Word& result, Id& fuel, bool method) noexcept -> bool
@@ -976,6 +1044,14 @@ export namespace luna::native
             {
                 Limit(w, "constant expression step limit");
                 return false;
+            }
+            if (At(w, "break") || At(w, "continue"))
+            {
+                w.ConstantFlow = At(w, "break") ? ConstBreak : ConstContinue;
+                ++w.Position;
+                Need(w, ';');
+                w.ScopeId = outer;
+                return true;
             }
             if (Eat(w, "return"))
             {
@@ -1018,6 +1094,20 @@ export namespace luna::native
                     return true;
                 }
             }
+            else if (Take(w, ';')) {}
+            else if (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[')
+            {
+                Group(w);
+                Need(w, ';');
+            }
+            else if (Eat(w, "switch"))
+            {
+                if (ConstSwitch(w, result, fuel, method))
+                {
+                    w.ScopeId = outer;
+                    return true;
+                }
+            }
             else if (At(w, "struct") || At(w, "class") || At(w, "union")) Record(w, 0, 0);
             else if (Eat(w, "while"))
             {
@@ -1036,8 +1126,21 @@ export namespace luna::native
                         Discard(w);
                         break;
                     }
+                    Id body = w.Position;
                     if (ConstBlock(w, result, fuel, method))
                     {
+                        if (w.ConstantFlow == ConstBreak)
+                        {
+                            w.ConstantFlow = 0;
+                            w.Position = body;
+                            Discard(w);
+                            break;
+                        }
+                        if (w.ConstantFlow == ConstContinue)
+                        {
+                            w.ConstantFlow = 0;
+                            continue;
+                        }
                         w.ScopeId = outer;
                         return true;
                     }
@@ -1090,8 +1193,17 @@ export namespace luna::native
                     w.Position = body;
                     if (ConstBlock(w, result, fuel, method))
                     {
-                        w.ScopeId = outer;
-                        return true;
+                        if (w.ConstantFlow == ConstBreak)
+                        {
+                            w.ConstantFlow = 0;
+                            break;
+                        }
+                        if (w.ConstantFlow == ConstContinue) w.ConstantFlow = 0;
+                        else
+                        {
+                            w.ScopeId = outer;
+                            return true;
+                        }
                     }
                     w.Position = update;
                     if (Kind(w) != ')') ConstUpdate(w);
@@ -1303,6 +1415,7 @@ export namespace luna::native
         w.ConstantFunction = item.Offset;
         w.ConstantReturn = 0;
         if (!ConstBlock(w, value, fuel)) Fail(w, "constant function is missing a return");
+        if (w.ConstantFlow) Fail(w, "invalid control transfer in constant function");
         if (item.TypeId == Auto && w.ConstantReturn) w.Names[id].TypeId = w.ConstantReturn;
         w.ConstantReturn = previous;
         w.ConstantFunction = caller;

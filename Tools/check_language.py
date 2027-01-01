@@ -1416,6 +1416,24 @@ def check(folder, driver):
         static_assert(sum(8)==46);
         int main(){return sum(8)-4;}""")
 
+    program("""constexpr int choose(int n){
+        switch(int k=n+1; k){
+            case 1: ++k; [[fallthrough]];
+            case 2: return k;
+            case 3: if(n==2) break;
+            default: return -1;
+        }
+        return 40;
+    }
+    static_assert(choose(0)==2 && choose(3)==-1 && choose(2)==40);
+    int main(){return choose(0)+choose(2);}""")
+    accepts("""constexpr int f(){
+        int n=0;
+        for(int i=0;i<6;++i){if(i==3)continue;if(i==5)break;n+=i;}
+        while(n<12){++n;if(n==9)break;}
+        return n;
+    }static_assert(f()==9);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
