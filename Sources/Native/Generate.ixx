@@ -1720,11 +1720,19 @@ export namespace luna::native
             Emit(w, 0x20e2c148, 4);
             Emit(w, 0xd00948, 3); // combine EDX:EAX
         }
-        else if (op == CpuIdEaxNode || op == CpuIdEcxNode)
+        else if (op == XgetbvNode)
+        {
+            Generate(w, node.Left);
+            Emit(w, 0xd0010fc189ull, 5); // mov ecx,eax; xgetbv
+            Emit(w, 0x20e2c148, 4);
+            Emit(w, 0xd00948, 3);
+        }
+        else if (op == CpuIdEaxNode || op == CpuIdEbxNode || op == CpuIdEcxNode)
         {
             Generate(w, node.Left);
             One(w, 0x53); // preserve RBX
             Emit(w, 0xa20fc931, 4); // xor ecx,ecx; cpuid
+            if (op == CpuIdEbxNode) Emit(w, 0xd889, 2);
             if (op == CpuIdEcxNode) Emit(w, 0xc889, 2);
             One(w, 0x5b);
         }

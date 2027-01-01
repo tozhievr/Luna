@@ -51,3 +51,29 @@ extern "C" long luna_stat(const char* path, void* metadata)
     words[1] = info.st_ino;
     return 0;
 }
+
+// The native stages lower these operations directly. The initial C++ host
+// must inspect the same CPUID subleaf and OS-enabled register state.
+struct CpuLeaf
+{
+    unsigned eax, ebx, ecx, edx;
+};
+
+static auto cpuid(unsigned leaf) -> CpuLeaf
+{
+    CpuLeaf value{};
+    asm volatile("cpuid" : "=a"(value.eax), "=b"(value.ebx), "=c"(value.ecx), "=d"(value.edx)
+        : "a"(leaf), "c"(0));
+    return value;
+}
+
+extern "C" unsigned __luna_cpuid_eax(unsigned leaf) { return cpuid(leaf).eax; }
+extern "C" unsigned __luna_cpuid_ebx(unsigned leaf) { return cpuid(leaf).ebx; }
+extern "C" unsigned __luna_cpuid_ecx(unsigned leaf) { return cpuid(leaf).ecx; }
+
+extern "C" unsigned long long __luna_xgetbv(unsigned index)
+{
+    unsigned low, high;
+    asm volatile("xgetbv" : "=a"(low), "=d"(high) : "c"(index));
+    return (static_cast<unsigned long long>(high) << 32) | low;
+}

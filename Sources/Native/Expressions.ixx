@@ -1268,15 +1268,16 @@ export namespace luna::native
             Need(w, ')');
             return Make(w, ReadPkruNode, UInt);
         }
-        if (At(w, "__luna_wrpkru") || At(w, "__luna_cpuid_eax") || At(w, "__luna_cpuid_ecx"))
+        if (At(w, "__luna_wrpkru") || At(w, "__luna_cpuid_eax") || At(w, "__luna_cpuid_ebx")
+            || At(w, "__luna_cpuid_ecx") || At(w, "__luna_xgetbv"))
         {
-            Id op = At(w, "__luna_wrpkru") ? WritePkruNode :
-                At(w, "__luna_cpuid_ecx") ? CpuIdEcxNode : CpuIdEaxNode;
+            Id op = At(w, "__luna_wrpkru") ? WritePkruNode : At(w, "__luna_xgetbv") ? XgetbvNode :
+                At(w, "__luna_cpuid_ebx") ? CpuIdEbxNode : At(w, "__luna_cpuid_ecx") ? CpuIdEcxNode : CpuIdEaxNode;
             ++w.Position;
             Need(w, '(');
             Id value = Expression(w, 2);
             Need(w, ')');
-            return Make(w, op, op == WritePkruNode ? VoidType : UInt, value);
+            return Make(w, op, op == WritePkruNode ? VoidType : op == XgetbvNode ? ULong : UInt, value);
         }
         if (Eat(w, "__builtin_ia32_rdtsc"))
         {

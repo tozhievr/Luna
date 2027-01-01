@@ -55,6 +55,8 @@ export namespace luna::native
     constexpr Id DynamicCastNode = 1068;
     constexpr Id BoundMethodNode = 1069;
     constexpr Id StaticObjectNode = 1070;
+    constexpr Id CpuIdEbxNode = 1071;
+    constexpr Id XgetbvNode = 1072;
 
     auto ObjectQualifiers(Workspace& w, Id value) noexcept -> Id;
 
