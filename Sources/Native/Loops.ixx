@@ -386,7 +386,8 @@ export namespace luna::native
         if (fold.Output) FoldSlot(w, 9, fold.Output);
         else if (fold.Second && fold.Second != fold.First) FoldSlot(w, 9, fold.Second);
         Emit(w, 0xc931, 2); // xor ecx,ecx
-        EmitFold(w, fold);
+        if (fold.Output && !fold.Second && !fold.Mask && !w.NoVectorize) EmitPrefix(w, fold);
+        else EmitFold(w, fold);
         FrameStore(w, UInt, fold.Sum);
         Here(w, done);
     }

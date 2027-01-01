@@ -190,6 +190,8 @@ def check_tails(lib):
             assert lib.scaled(a, b, n, 11) == (11 + sum(a[j] * b[j] for j in range(n))) & MASK
             assert lib.selected(a, n, 5) == (5 + sum(x*x for x in a[:n] if x & 21)) & MASK
             assert lib.guarded(a, n, 0) == sum(x*x for x in a[:n] if x % 8 == 0) & MASK
+            assert lib.partial(a, b, n, 13) == (13 + sum(a[:n])) & MASK
+            assert b[:n] == [(13 + 12211*j*(j+1)//2) & MASK for j in range(n)]
 
 
 def check(folder, driver, architecture):
@@ -214,15 +216,20 @@ def check(folder, driver, architecture):
             code = disassembly.split(f'<{symbol}>:', 1)[1].split('\n\n', 1)[0]
             eligible = level >= 2 and symbol in ('sum', 'scaled', 'selected', 'guarded', 'partial')
             assert ('(%r8,%rcx,4)' in code) == eligible, (symbol, level)
-            packed = eligible and symbol != 'partial' and not scalar
+            packed = eligible and not scalar
+            multiplied = packed and symbol not in ('sum', 'partial')
+            scan = packed and symbol == 'partial'
             assert ('paddd' in code) == packed, (symbol, level)
             product = 'vpmulld' if wide else 'pmulld' if architecture == 'x86-64-v2' else 'pmuludq'
             assert ('lddqu' in code) == (packed and architecture in ('sse3', 'x86-64-v2'))
-            assert ('pmuludq' in code) == (packed and symbol != 'sum' and product == 'pmuludq')
-            assert (product in code) == (packed and symbol != 'sum'), (symbol, level)
+            assert ('pmuludq' in code) == (multiplied and product == 'pmuludq')
+            assert (product in code) == multiplied, (symbol, level)
             assert ('vzeroupper' in code) == (packed and wide)
             assert ('%zmm' in code) == (packed and architecture == 'x86-64-v4')
-            assert ('%k2' in code) == (packed and architecture == 'x86-64-v4')
+            assert ('%k2' in code) == (packed and not scan and architecture == 'x86-64-v4')
+            assert ('valignd' in code) == (scan and architecture == 'x86-64-v4')
+            assert ('pslldq' in code) == (scan and architecture != 'x86-64-v4')
+            assert ('vpermd' in code) == (scan and wide)
             assert not re.search(r'\bmfence\b', code)
         print(f'O{level} scalar={scalar} ordered folds, masks, empty inputs and aliasing passed')
 

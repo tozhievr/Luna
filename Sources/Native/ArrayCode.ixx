@@ -48,9 +48,10 @@ export namespace luna::native
     // A forward traversal can reuse the input buffer or overwrite elements
     // already read. Only a destination starting inside the unread suffix
     // requires the original scalar load/store order.
-    auto CheckOverlap(Workspace& w, Id reg, Id type, Id scalar) noexcept -> void
+    auto CheckOverlap(Workspace& w, Id reg, Id type, Id scalar, Id output = 0) noexcept -> void
     {
-        Emit(w, 0xc28949, 3); // mov r10,rax
+        Emit(w, output >= 8 ? 0x894d : 0x8949, 2);
+        One(w, VectorRegister(output & 7, 2)); // mov r10,output
         Emit(w, 0x294d, 2);
         One(w, VectorRegister(reg & 7, 2)); // sub r10,source
         Id safe = LabelId(w);

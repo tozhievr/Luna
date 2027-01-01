@@ -3,7 +3,7 @@
     MIT Licensed Component
 */
 
-export import Native.IntegerLoops;
+export import Native.Prefix;
 
 export namespace luna::native
 {

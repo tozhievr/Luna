@@ -70,25 +70,24 @@ export namespace luna::native
     }
 
     auto IntegerMemory(Workspace& w, Id type, Id width, Id reg, Id base, Id group,
-                       bool masked) noexcept -> void
+                       bool store, bool masked) noexcept -> void
     {
-        bool store = !base;
         bool unaligned = width == 128 && !store && (w.Features & CpuSse3);
         if (width == 512)
         {
-            Emit(w, store ? 0xf162 : 0xd162, 2);
+            Emit(w, base >= 8 ? 0xd162 : 0xf162, 2);
             One(w, w.Shapes[type].Size == 8 ? 0xfe : 0x7e);
             One(w, !masked ? 0x48 : store ? 0x49 : 0xc9);
         }
         else if (width == 256)
         {
-            if (store) Emit(w, 0xfec5, 2);
+            if (base < 8) Emit(w, 0xfec5, 2);
             else Emit(w, 0x7ec1c4, 3);
         }
         else
         {
             One(w, unaligned ? 0xf2 : 0xf3);
-            if (!store) One(w, 0x41);
+            if (base >= 8) One(w, 0x41);
             One(w, 0x0f);
         }
         One(w, store ? 0x7f : unaligned ? 0xf0 : 0x6f);
@@ -100,7 +99,7 @@ export namespace luna::native
     {
         if (plan.Inputs[index].Array)
         {
-            IntegerMemory(w, plan.TypeId, width, dest, InputRegister(index), group, masked);
+            IntegerMemory(w, plan.TypeId, width, dest, InputRegister(index), group, false, masked);
             return;
         }
         if (width == 512) Emit(w, 0x6f487df162ull, 5);
@@ -235,6 +234,6 @@ export namespace luna::native
             }
             else IntegerCombine(w, plan, width, group, masked, first ? 0 : 2, plan.Op);
         }
-        IntegerMemory(w, plan.TypeId, width, dest, 0, group, masked);
+        IntegerMemory(w, plan.TypeId, width, dest, 0, group, true, masked);
     }
 }
