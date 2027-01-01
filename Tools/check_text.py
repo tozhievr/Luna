@@ -584,7 +584,22 @@ def shared_input(folder, options):
     execute(folder, exe, status=23, data=b'19\n23\n')
 
 
+def platform_modules(folder, driver, sdk):
+    if sdk.parts[-2:] != ('SDK', 'Luna'):
+        return
+    source = folder / 'text.cpp'
+    source.write_text('import std.text;\nint main(){std::println("{}", 42);return 0;}')
+    execute(folder, driver, '-I', sdk, source, '-o', 'text')
+    assert execute(folder, folder / 'text').stdout == b'42\n'
+    for target in ('linux', 'windows', 'macos', 'nextos'):
+        flags = [f'--target={target}', '-c', source]
+        execute(folder, driver, f'-fmodule-path={sdk}/', *flags, '-o', 'via_path.o')
+        execute(folder, driver, *flags, f'--stdlib-dir={sdk}', '-o', 'via_stdlib.o')
+        assert (folder / 'via_path.o').read_bytes() == (folder / 'via_stdlib.o').read_bytes(), target
+
+
 def check(folder, driver, sdk, wine=False):
+    platform_modules(folder, driver, sdk)
     for std in (26, 29):
         options = (driver, f'--std={std}', f'--stdlib-dir={sdk}')
         shared_input(folder, options)

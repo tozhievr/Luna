@@ -20,6 +20,7 @@ export namespace luna::native
         const char* Library;
         char DefaultName[224];
         char PlatformRoot[512];
+        char SearchRoot[512];
         Id Count;
         Id Target;
         bool Object;
@@ -51,31 +52,53 @@ export namespace luna::native
         return Usage(w);
     }
 
-    // The distribution puts target-specific modules next to SDK/Luna.
-    // Explicit -I roots precede both. A custom module tree keeps its own layout.
+    auto Separator(char c) noexcept -> bool
+    {
+        return c == '/' || c == '\\';
+    }
+
+    // The platform PAL precedes its companion SDK/Luna tree. Keep earlier
+    // user roots in place, including explicit overrides of individual modules.
+    auto PlatformModules(Id target, const char* base, Id end, Id at, char* root, Id capacity) noexcept -> bool
+    {
+        const char* platform = target == 0 ? "Linux" : target == 1 ? "Windows" :
+            target == 2 ? "MacOS" : "NextOS";
+        Id prefix = end - 4;
+        Id n = Length(platform);
+        if (prefix + n >= capacity) return false;
+        for (Id i = 0; i < prefix; ++i) root[i] = base[i];
+        for (Id i = 0; i <= n; ++i) root[prefix + i] = platform[i];
+        for (Id i = 0; i < at; ++i)
+            if (EqualOption(moduleRoots[i], root)) return true;
+        if (moduleRootCount == ModuleLimit) return false;
+        for (Id i = moduleRootCount; i > at; --i) moduleRoots[i] = moduleRoots[i - 1];
+        moduleRoots[at] = root;
+        ++moduleRootCount;
+        return true;
+    }
+
     auto LibraryRoots(Invocation& job) noexcept -> bool
     {
-        Id end = Length(job.Library);
-        while (end && (job.Library[end - 1] == '/' || job.Library[end - 1] == '\\')) --end;
-        if (end >= 4 && (end == 4 || job.Library[end - 5] == '/' || job.Library[end - 5] == '\\')
-            && Same(job.Library + end - 4, "Luna", 4))
+        // A bare -I SDK/Luna is also used with an uninstalled compiler.
+        // Other directories called Luna (e.g. a project's modules) are ordinary roots.
+        for (Id i = 0; i < moduleRootCount; ++i)
         {
-            const char* platform = job.Target == 0 ? "Linux" : job.Target == 1 ? "Windows" :
-                job.Target == 2 ? "MacOS" : "NextOS";
-            Id prefix = end - 4;
-            Id n = Length(platform);
-            if (prefix + n >= sizeof(job.PlatformRoot)) return false;
-            for (Id i = 0; i < prefix; ++i) job.PlatformRoot[i] = job.Library[i];
-            for (Id i = 0; i <= n; ++i) job.PlatformRoot[prefix + i] = platform[i];
-            bool present = false;
-            for (Id i = 0; i < moduleRootCount; ++i)
-                if (EqualOption(moduleRoots[i], job.PlatformRoot)) present = true;
-            if (!present)
-            {
-                if (moduleRootCount == ModuleLimit) return false;
-                moduleRoots[moduleRootCount++] = job.PlatformRoot;
-            }
+            const char* base = moduleRoots[i];
+            Id end = Length(base);
+            while (end && Separator(base[end - 1])) --end;
+            if (end < 8 || (end > 8 && !Separator(base[end - 9])) ||
+                !Same(base + end - 8, "SDK", 3) || !Separator(base[end - 5]) ||
+                !Same(base + end - 4, "Luna", 4)) continue;
+            if (!PlatformModules(job.Target, base, end, i, job.SearchRoot, sizeof(job.SearchRoot))) return false;
+            break;
         }
+        if (!job.Library) return true;
+        Id end = Length(job.Library);
+        while (end && Separator(job.Library[end - 1])) --end;
+        if (end >= 4 && (end == 4 || Separator(job.Library[end - 5])) &&
+            Same(job.Library + end - 4, "Luna", 4) &&
+            !PlatformModules(job.Target, job.Library, end, moduleRootCount,
+                job.PlatformRoot, sizeof(job.PlatformRoot))) return false;
         if (moduleRootCount == ModuleLimit) return false;
         moduleRoots[moduleRootCount++] = job.Library;
         return true;
@@ -207,7 +230,7 @@ export namespace luna::native
             return 64;
         }
         if (cpu.Print) return PrintCpu(w, cpu, job.Target);
-        if (!job.NoLibrary && job.Library && !LibraryRoots(job)) return Usage(w);
+        if (!job.NoLibrary && !LibraryRoots(job)) return Usage(w);
         if (job.Executable && (job.Check || job.Object || archives.Emit)) return Usage(w);
         if (job.Expression && (job.Count || !job.Expression[0])) return Usage(w);
         if (archives.Thin && !archives.Emit) return Usage(w);
