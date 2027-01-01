@@ -1088,6 +1088,47 @@ export namespace luna::native
     }
 
 
+    auto AggregateElements(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind == ArrayType) return shape.Count != 0;
+        if (shape.Kind != RecordType) return false;
+        Complete(w, type);
+        return shape.First && !shape.Constructor && !shape.Base && !shape.Conversion &&
+            !(shape.Flags & (UnionType | NonPublic));
+    }
+
+    // Count initializers by the subobject they initialize, including rows
+    // without braces. Leave the comma for the enclosing object untouched.
+    auto SkipElement(Workspace& w, Id type) noexcept -> void
+    {
+        if (w.Status) return;
+        const auto& shape = w.Shapes[type];
+        if (Kind(w) == '{' || !AggregateElements(w, type) ||
+            (Kind(w) == String && shape.Kind == ArrayType && w.Shapes[shape.Base].Size == 1))
+        {
+            SkipValue(w);
+            return;
+        }
+        if (Kind(w) == Identifier)
+        {
+            Id id = Lookup(w, w.ScopeId, w.Stream[w.Position].Link);
+            if (w.Names[id].TypeId == type)
+            {
+                SkipValue(w);
+                return;
+            }
+        }
+        Id field = shape.First;
+        for (Id i = 0; (field || i < shape.Count) && Kind(w) && Kind(w) != '}'; ++i)
+        {
+            if (i && !Take(w, ',')) break;
+            if (Kind(w) == '}') break;
+            SkipElement(w, field ? w.Names[field].TypeId : shape.Base);
+            if (field) field = w.Names[field].Member;
+        }
+    }
+
     // Walk an aggregate initializer by its declared shape. The initializer
     // belongs to its own module, while index expressions belong to the user.
     auto ConstMember(Workspace& w, Id symbol) noexcept -> Word
@@ -1123,10 +1164,12 @@ export namespace luna::native
             if (!pos) continue;
             Id resume = w.Position;
             w.Position = pos;
-            Need(w, '{');
+            Take(w, '{');
+            Id previous = shape.First;
             while (index && Kind(w) && Kind(w) != '}' && !w.Status)
             {
-                SkipValue(w);
+                SkipElement(w, previous ? w.Names[previous].TypeId : shape.Base);
+                if (previous) previous = w.Names[previous].Member;
                 --index;
                 if (!Take(w, ',')) break;
             }
@@ -2525,7 +2568,7 @@ export namespace luna::native
         {
             while (Kind(w) && Kind(w) != '}')
             {
-                SkipValue(w);
+                SkipElement(w, array.Base);
                 ++count;
                 if (!Take(w, ',')) break;
             }

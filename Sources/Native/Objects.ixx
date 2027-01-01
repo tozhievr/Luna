@@ -300,7 +300,7 @@ export namespace luna::native
         }
         else if (value.Kind == ArrayType || value.Kind == RecordType)
         {
-            if (!braces)
+            if (!braces && !AggregateElements(w, type))
             {
                 Fail(w, "expected aggregate initializer");
                 return;
@@ -321,6 +321,7 @@ export namespace luna::native
                     member = field.Member;
                 }
                 else Fail(w, "too many static initializers");
+                if (!braces && !member && index == value.Count) break;
                 if (!Take(w, ',')) break;
             }
         }

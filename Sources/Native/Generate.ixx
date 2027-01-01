@@ -519,6 +519,34 @@ export namespace luna::native
         Pop(w, 0);
     }
 
+    // Build an implicit braced list only when several initializer clauses
+    // belong to one aggregate. A named object or a string remains one value.
+    auto TakeElement(Workspace& w, Id type, Id& next) noexcept -> Id
+    {
+        Id current = next;
+        const auto& node = w.Tree[current];
+        const auto& shape = w.Shapes[type];
+        if (!current || node.Op == ListNode || node.Op == DesignatedNode ||
+            node.TypeId == type || w.Shapes[node.TypeId].Conversion == type ||
+            (shape.Kind == ArrayType && node.Op == StringNode) || !AggregateElements(w, type))
+        {
+            next = node.Next;
+            return current;
+        }
+        Id first = 0;
+        Id last = 0;
+        Id field = shape.First;
+        for (Id i = 0; next && !w.Status && (field || i < shape.Count); ++i)
+        {
+            Id member = field ? w.Names[field].TypeId : shape.Base;
+            Id value = TakeElement(w, member, next);
+            AppendNode(w, first, last, value);
+            if (field) field = w.Names[field].Member;
+        }
+        if (last) w.Tree[last].Next = 0;
+        return Make(w, ListNode, 0, first);
+    }
+
     auto InitializeObject(Workspace& w, Id type, Id init, bool zero, bool base) noexcept -> void
     {
         if (w.Status) return;
@@ -707,13 +735,17 @@ export namespace luna::native
             for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
             {
                 const auto& field = w.Names[id];
-                Id value = next;
+                Id value = 0;
                 if (w.Tree[next].Op == DesignatedNode)
                 {
-                    value = w.Tree[next].Right == field.Name ? w.Tree[next].Left : 0;
+                    if (w.Tree[next].Right == field.Name)
+                    {
+                        value = w.Tree[next].Left;
+                        next = w.Tree[next].Next;
+                    }
                 }
-                if (value) next = w.Tree[next].Next;
-                else if (!EmptyInitializer(w, field.Init))
+                else if (next) value = TakeElement(w, field.TypeId, next);
+                if (!value && !EmptyInitializer(w, field.Init))
                 {
                     // A default member initializer may refer to earlier
                     // members of this aggregate, including during new T{}.
@@ -731,7 +763,7 @@ export namespace luna::native
                     value = DefaultExpression(w, field.Init, field.Scope, field.ModuleId);
                     w.Self = outer;
                 }
-                else if (!NeedsInitialization(w, field.TypeId)) continue;
+                else if (!value && !NeedsInitialization(w, field.TypeId)) continue;
                 Emit(w, 0x24048b48, 4);
                 Offset(w, field.Offset);
                 Initialize(w, field.TypeId, value, false);
@@ -745,8 +777,7 @@ export namespace luna::native
             {
                 Emit(w, 0x24048b48, 4);
                 Offset(w, i * w.Shapes[shape.Base].Size);
-                Id value = next;
-                next = w.Tree[next].Next;
+                Id value = TakeElement(w, shape.Base, next);
                 Initialize(w, shape.Base, value, false);
             }
             if (i < shape.Count && NeedsInitialization(w, shape.Base))

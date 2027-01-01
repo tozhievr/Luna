@@ -138,6 +138,19 @@ def check(folder, driver):
     static_assert(B::get() == 21);""")
     rejects('class Secret {int i;}; int read(Secret s){return s.i;}')
 
+    program("""struct Pair {int x,y;};
+    constexpr Pair row[]={1,2,3,4};
+    constexpr Pair board[2][2]={1,2,3,4,{5,6,7,8}};
+    static_assert(sizeof(row)==2*sizeof(Pair));
+    static_assert(row[1].y==4 && board[0][1].y==4 && board[1][1].y==8);
+    int main(){
+        Pair local[]={1,2,{3,4},10,20,30};
+        if(sizeof(local)!=4*sizeof(Pair) || local[3].y) return 1;
+        int i=1;
+        return board[i][i].y + row[i].y + local[3].x;
+    }""")
+    rejects('struct Pair{int x,y;}; constexpr Pair a[]={1,2}; static_assert(a[1].x==1);')
+
     print('Native language checks passed')
 
 

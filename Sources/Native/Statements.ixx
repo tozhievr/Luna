@@ -118,7 +118,16 @@ export namespace luna::native
                 if (infer)
                 {
                     Id count = 0;
-                    for (Id e = w.Tree[init].Left; e; e = w.Tree[e].Next) ++count;
+                    Id first = 0;
+                    Id last = 0;
+                    Id next = w.Tree[init].Left;
+                    while (next && !w.Status)
+                    {
+                        Id value = TakeElement(w, element, next);
+                        AppendNode(w, first, last, value);
+                        ++count;
+                    }
+                    w.Tree[init].Left = first;
                     if (!count) Fail(w, "empty initializer cannot determine array extent");
                     type = ArrayOf(w, w.Shapes[type].Base, count);
                 }
