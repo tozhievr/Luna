@@ -18,6 +18,10 @@ jobs:
         run: python3 -m Tools.check_lbmi
       - name: Native types and SDK runtime
         run: python3 -m Tools.check_native_sdk --all
+      - name: Linux fixed point and standalone compiler checks
+        run: python3 -m Tools.check_linux
+      - name: Build and run the NextOS drivers in the queue simulator
+        run: python3 -m Tools.build --target nextos --test
       - name: Linux example
         run: |
           build/luna -I SDK/Linux Examples/Linux/Main.cpp -o build/example
