@@ -1857,6 +1857,53 @@ export namespace luna::native
     // Parse arguments once, including side effects in constexpr calls.
     // Keep the type next to the value for conversion ranking. A named
     // constant array is represented by its symbol until reference binding.
+    auto ConstRank(Workspace& w, Id id, const Id* types, Id count, Id object) noexcept -> Id
+    {
+        const auto& fn = w.Routines[w.Names[id].Offset];
+        if (((fn.Flags & Deleted) && !fn.DeleteToken) || (count > fn.Count && !(fn.Flags & Variadic)) ||
+            (count < fn.Count && !w.Arguments[fn.First + count].Init)) return 0xffffffffu;
+        Id rank = count > fn.Count ? 1024 : 0;
+        if (fn.Owner)
+        {
+            if (object && (fn.Flags & RValueMethod)) return 0xffffffffu;
+            if (!object && (fn.Flags & LValueMethod) && !(fn.Flags & ReadOnly)) return 0xffffffffu;
+            if (object && (w.Names[object].Flags & Immediate) && !(fn.Flags & ReadOnly)) return 0xffffffffu;
+            if ((fn.Flags & ReadOnly) && !(w.Names[object].Flags & Immediate)) ++rank;
+        }
+        if (!fn.Body) ++rank;
+        if (fn.Origin && !w.Patterns[w.Names[fn.Origin].Offset].Requires) ++rank;
+        for (Id j = 0; j < fn.Count && j < count; ++j)
+        {
+            Id expected = Unqualified(w, Plain(w, w.Arguments[fn.First + j].TypeId));
+            Id actual = Unqualified(w, types[j]);
+            if (expected == actual) continue;
+            if (w.Shapes[actual].Kind == ArrayType && (expected == Decay(w, actual) ||
+                (w.Shapes[expected].Kind == ArrayType && w.Shapes[expected].Base == w.Shapes[actual].Base &&
+                 w.Shapes[expected].Count == w.Shapes[actual].Count))) continue;
+            if (w.Shapes[expected].Kind == ArrayType || w.Shapes[actual].Kind == ArrayType ||
+                w.Shapes[expected].Kind == RecordType || w.Shapes[actual].Kind == RecordType)
+            {
+                rank = 0xffffffffu;
+                break;
+            }
+            rank += (actual < Int && expected == Int) || (actual == Float && expected == Double) ? 2 : 4;
+        }
+        return rank;
+    }
+
+    auto ApplyConstant(Workspace& w, Id id, Word* args, const Id* types, Id count,
+        Word receiver, Id object) noexcept -> Word
+    {
+        const auto& fn = w.Routines[w.Names[id].Offset];
+        for (Id i = 0; i < count && i < fn.Count; ++i)
+        {
+            Id type = Plain(w, w.Arguments[fn.First + i].TypeId);
+            if (w.Shapes[type].Kind != ArrayType)
+                args[i] = ConstantCast(w, args[i], types[i], type);
+        }
+        return ConstInvoke(w, id, args, count, receiver, object);
+    }
+
     auto ConstCall(Workspace& w, Id& id, Word receiver = 0, Id object = 0) noexcept -> Word
     {
         const auto& entry = w.Names[id];
@@ -1937,35 +1984,7 @@ export namespace luna::native
         Id best = 0;
         for (Id i = 0; i < size && !w.Status; ++i)
         {
-            const auto& fn = w.Routines[w.Names[choices[i]].Offset];
-            if (((fn.Flags & Deleted) && !fn.DeleteToken) || (count > fn.Count && !(fn.Flags & Variadic)) ||
-                (count < fn.Count && !w.Arguments[fn.First + count].Init)) continue;
-            Id rank = count > fn.Count ? 1024 : 0;
-            if (fn.Owner)
-            {
-                if (object && (fn.Flags & RValueMethod)) continue;
-                if (!object && (fn.Flags & LValueMethod) && !(fn.Flags & ReadOnly)) continue;
-                if (object && (w.Names[object].Flags & Immediate) && !(fn.Flags & ReadOnly)) continue;
-                if ((fn.Flags & ReadOnly) && !(w.Names[object].Flags & Immediate)) ++rank;
-            }
-            if (!fn.Body) ++rank;
-            if (fn.Origin && !w.Patterns[w.Names[fn.Origin].Offset].Requires) ++rank;
-            for (Id j = 0; j < fn.Count && j < count; ++j)
-            {
-                Id expected = Unqualified(w, Plain(w, w.Arguments[fn.First + j].TypeId));
-                Id actual = Unqualified(w, types[j]);
-                if (expected == actual) continue;
-                if (w.Shapes[actual].Kind == ArrayType && (expected == Decay(w, actual) ||
-                    (w.Shapes[expected].Kind == ArrayType && w.Shapes[expected].Base == w.Shapes[actual].Base &&
-                     w.Shapes[expected].Count == w.Shapes[actual].Count))) continue;
-                if (w.Shapes[expected].Kind == ArrayType || w.Shapes[actual].Kind == ArrayType ||
-                    w.Shapes[expected].Kind == RecordType || w.Shapes[actual].Kind == RecordType)
-                {
-                    rank = 0xffffffffu;
-                    break;
-                }
-                rank += (actual < Int && expected == Int) || (actual == Float && expected == Double) ? 2 : 4;
-            }
+            Id rank = ConstRank(w, choices[i], types, count, object);
             if (rank < score)
             {
                 score = rank;
@@ -1974,14 +1993,7 @@ export namespace luna::native
         }
         if (!best) return Fail(w, "no viable constant overload");
         id = best;
-        const auto& fn = w.Routines[w.Names[id].Offset];
-        for (Id i = 0; i < count && i < fn.Count; ++i)
-        {
-            Id type = Plain(w, w.Arguments[fn.First + i].TypeId);
-            if (w.Shapes[type].Kind != ArrayType)
-                args[i] = ConstantCast(w, args[i], types[i], type);
-        }
-        return ConstInvoke(w, id, args, count, receiver, object);
+        return ApplyConstant(w, id, args, types, count, receiver, object);
     }
 
     auto ConstPackCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
@@ -3485,9 +3497,66 @@ export namespace luna::native
         return ConstTruth(w, value, type);
     }
 
+    // Ordinary lookup and the namespaces of both operand types contribute
+    // non-member operators. Hidden friends are stored in the record scope.
+    auto BinaryCandidate(Workspace& w, Id op, Id left, Id right, Id step) noexcept -> Id
+    {
+        Id name = OperatorBase + op;
+        if (step == 4) return Lookup(w, w.ScopeId, name);
+        Id type = step & 1 ? right : left;
+        if (type == left && (step & 1)) return 0;
+        if (w.Shapes[type].Kind != RecordType) return 0;
+        Id scope = w.Shapes[type].Scope;
+        if (step >= 2)
+        {
+            do scope = w.Regions[scope].Parent;
+            while (scope && w.Regions[scope].Record);
+        }
+        return Find(w, scope, name);
+    }
+
+    auto ConstOperator(Workspace& w, Id op, Id left, Id right) noexcept -> Id
+    {
+        Id types[2]{left, right};
+        Id score = 0xffffffffu;
+        Id best = 0;
+        for (Id step = 0; step < 5; ++step)
+        {
+            Id symbol = BinaryCandidate(w, op, left, right, step);
+            const auto& head = w.Names[symbol];
+            for (Id i = symbol; i; i = w.Names[i].Next)
+            {
+                const auto& decl = w.Names[i];
+                if (decl.Kind != Routine || decl.Scope != head.Scope || decl.Name != head.Name ||
+                    !Visible(w, i)) continue;
+                const auto& fn = w.Routines[decl.Offset];
+                if ((fn.Owner && step) || (fn.Flags & Defaulted)) continue;
+                Id member = fn.Owner ? 1 : 0;
+                Id rank = ConstRank(w, i, types + member, 2 - member, 0);
+                if (rank >= score) continue;
+                score = rank;
+                best = i;
+            }
+        }
+        return best;
+    }
+
     auto ConstBinary(Workspace& w, Id op, Word value, Id& left, Word right, Id type) noexcept -> Word
     {
         Id prec = Precedence(op);
+        if (w.Shapes[left].Kind == RecordType || w.Shapes[type].Kind == RecordType)
+        {
+            Id callee = ConstOperator(w, op, left, type);
+            if (callee)
+            {
+                if (!CheckAccess(w, callee)) return 0;
+                Id member = w.Routines[w.Names[callee].Offset].Owner ? 1 : 0;
+                Id types[2]{left, type};
+                Word args[ArgumentLimit]{value, right};
+                left = Plain(w, w.Names[callee].TypeId);
+                return ApplyConstant(w, callee, args + member, types + member, 2 - member, value, 0);
+            }
+        }
         bool a = w.Shapes[left].Kind == PointerType && PointerObject(w, value);
         bool b = w.Shapes[type].Kind == PointerType && PointerObject(w, right);
         if ((op == '+' || op == '-') && (a || b))
@@ -4494,10 +4563,11 @@ export namespace luna::native
                 }
                 w.Position = start;
             }
-            Word value = ConstExpr(w, 2, false, resultType);
-            while (Take(w, ',')) value = ConstExpr(w, 2, false, resultType);
+            Id type = Int;
+            Word value = ConstExpr(w, 2, false, &type);
+            while (Take(w, ',')) value = ConstExpr(w, 2, false, &type);
             Need(w, ')');
-            return value;
+            return ConstField(w, type, value, resultType);
         }
         if (Eat(w, "noexcept"))
         {

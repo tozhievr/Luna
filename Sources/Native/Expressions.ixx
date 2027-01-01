@@ -491,19 +491,16 @@ export namespace luna::native
                     right = Dereference(w, AdjustPointer(w, AddressOf(w, right), type));
             }
         }
-        // Hidden friends are associated with both argument types. Looking
-        // only at the left operand turned "prefix" + string into pointer
-        // arithmetic, even when the right type supplied an exact overload.
-        // Probe before scalar conversions, preserving the argument links
-        // if the operator is not viable. A member of the right operand
-        // cannot act as a non-member operator on the original arguments.
-        const auto& rhs = w.Shapes[w.Tree[right].TypeId];
-        if (Precedence(op) != 1 && rhs.Kind == RecordType &&
-            w.Tree[left].TypeId != w.Tree[right].TypeId)
+        // Probe non-member operators before converting the operands.
+        // Restore the expression list when a candidate is not viable.
+        Id a = w.Tree[left].TypeId;
+        Id b = w.Tree[right].TypeId;
+        if (Precedence(op) != 1 && (shape.Kind == RecordType || w.Shapes[b].Kind == RecordType))
         {
-            Id symbol = Find(w, rhs.Scope, OperatorBase + op);
-            if (symbol && w.Names[symbol].Kind == Routine)
+            for (Id step = 1; step < 5; ++step)
             {
+                Id symbol = BinaryCandidate(w, op, a, b, step);
+                if (w.Names[symbol].Kind != Routine) continue;
                 Id tail = w.Tree[left].Next;
                 w.Tree[left].Next = right;
                 Id candidate = Select(w, symbol, left, false);

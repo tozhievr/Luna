@@ -1753,6 +1753,14 @@ def check(folder, driver):
         int main(){return sum(1,41L);}""")
     rejects("int main(){auto f=[...a=4]{return 0;};return f();}")
 
+    program("""struct x{int i;};constexpr x operator+(x a,x b){return {a.i+b.i};}
+        static_assert((x{3}+x{7}).i==10);int main(){return (x{12}+x{30}).i;}""")
+    program("""namespace n{struct a{int v;};constexpr int operator*(int l,a r){return l*r.v;}
+        constexpr a operator+(a l,int r){return {l.v+r};}}
+        static_assert(6*(n::a{4}+3)==42);int main(){return 6*(n::a{5}+2);}""")
+    program("""struct x{int i;constexpr x operator+(int n) const{return {i+n};}};
+        static_assert((x{4}+38).i==42);int main(){return (x{20}+22).i;}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
