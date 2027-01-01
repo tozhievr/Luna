@@ -87,7 +87,7 @@ export namespace luna::native
             CheckInitializer(w, type, value);
             if (w.Tree[value].Op == ListNode && !w.Tree[value].TypeId) value = w.Tree[value].Left;
             Id source = Decay(w, w.Tree[value].TypeId);
-            if (shape.Kind == ArrayType && w.Tree[value].Op == StringNode &&
+            if (shape.Kind == ArrayType && CharacterArray(shape.Base) && w.Tree[value].Op == StringNode &&
                 (w.Shapes[w.Tree[value].TypeId].Size > shape.Size ||
                  w.Shapes[w.Shapes[w.Tree[value].TypeId].Base].Size != w.Shapes[shape.Base].Size))
                 return Fail(w, "string exceeds array bound");

@@ -949,7 +949,7 @@ export namespace luna::native
         const auto& shape = w.Shapes[type];
         if (!current || node.Op == ListNode || node.Op == DesignatedNode ||
             node.TypeId == type || w.Shapes[node.TypeId].Conversion == type ||
-            (shape.Kind == ArrayType && node.Op == StringNode) || !AggregateElements(w, type))
+            (shape.Kind == ArrayType && CharacterArray(shape.Base) && node.Op == StringNode) || !AggregateElements(w, type))
         {
             next = node.Next;
             return current;

@@ -61,7 +61,7 @@ export namespace luna::native
         if (node.Op == ListNode && !node.TypeId) CheckList(w, type, node.Left, true);
         else if (node.Op == DesignatedNode) Fail(w, "mixed designated and positional initializers");
         else if (node.TypeId != type && node.Op != ListNode && w.Shapes[node.TypeId].Conversion != type &&
-            !(shape.Kind == ArrayType && node.Op == StringNode) && AggregateElements(w, type))
+            !(shape.Kind == ArrayType && CharacterArray(shape.Base) && node.Op == StringNode) && AggregateElements(w, type))
             return CheckList(w, type, value, false);
         else if (Narrowing(w, type, value)) Fail(w, "narrowing conversion in list initialization");
         return node.Next;
@@ -115,7 +115,7 @@ export namespace luna::native
         }
         else if (shape.Kind == ArrayType)
         {
-            if (w.Tree[first].Op == StringNode) next = w.Tree[first].Next;
+            if (CharacterArray(shape.Base) && w.Tree[first].Op == StringNode) next = w.Tree[first].Next;
             else for (Id i = 0; i < shape.Count && next && !w.Status; ++i)
                 next = CheckElement(w, shape.Base, next);
         }

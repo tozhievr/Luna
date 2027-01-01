@@ -2169,6 +2169,18 @@ def check(folder, driver):
         }
     """, status=42, revision=26)
 
+    program("""
+        const char* global[] = {"first", "*"};
+        int main() {
+            const char* words[] = {"a", "b", "*"};
+            const char* rows[2][2] = {"p", "q", "*", "z"};
+            char letters[][2] = {"a", "*"};
+            return words[2][0] == *rows[1][0] && letters[1][0] == *global[1]
+                ? *words[2] : 1;
+        }
+    """, status=42, revision=26)
+    rejects('int main(){char s[2] = {"ab"};}', revision=29)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
