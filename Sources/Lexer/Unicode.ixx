@@ -12,11 +12,6 @@ export namespace luna::lex
 {
     using namespace unicode_data;
 
-    [[nodiscard]] auto Scalar(unsigned value) noexcept -> bool
-    {
-        return value <= 0x10ffff && (value < 0xd800 || value > 0xdfff);
-    }
-
     [[nodiscard]] auto Byte(Text s, Size i) noexcept -> unsigned
     {
         return static_cast<unsigned char>(At(s, i));
@@ -42,60 +37,11 @@ export namespace luna::lex
         return value;
     }
 
-    template <class Table>
-    [[nodiscard]] auto InRanges(const Table& table, unsigned value) noexcept -> bool
-    {
-        Size lo = 0;
-        Size hi = sizeof(table) / sizeof(unsigned) / 2;
-        while (lo < hi)
-        {
-            auto mid = (lo + hi) / 2;
-            if (value < table[mid * 2]) hi = mid;
-            else if (value > table[mid * 2 + 1]) lo = mid + 1;
-            else return true;
-        }
-        return false;
-    }
-
     [[nodiscard]] auto Bidi(unsigned value) noexcept -> bool
     {
         return value == 0x61c || value == 0x200e || value == 0x200f
             || (value >= 0x202a && value <= 0x202e)
             || (value >= 0x2066 && value <= 0x2069);
-    }
-
-    [[nodiscard]] auto Combining(unsigned value) noexcept -> unsigned
-    {
-        if (value < 768) return 0;
-        Size lo = 0;
-        Size hi = sizeof(kCombining) / sizeof(unsigned) / 2;
-        while (lo < hi)
-        {
-            auto mid = (lo + hi) / 2;
-            if (kCombining[2 * mid] == value) return kCombining[2 * mid + 1];
-            if (kCombining[2 * mid] < value) lo = mid + 1;
-            else hi = mid;
-        }
-        return 0;
-    }
-
-    [[nodiscard]] auto Composes(unsigned a, unsigned b) noexcept -> bool
-    {
-        if (a >= 0x1100 && a < 0x1113 && b >= 0x1161 && b < 0x1176) return true;
-        if (a >= 0xac00 && a <= 0xd7a3 && (a - 0xac00) % 28 == 0 && b > 0x11a7 && b < 0x11c3)
-            return true;
-        Size lo = 0;
-        Size hi = sizeof(kComposition) / sizeof(unsigned) / 3;
-        while (lo < hi)
-        {
-            auto mid = (lo + hi) / 2;
-            unsigned first = kComposition[mid * 3];
-            unsigned second = kComposition[mid * 3 + 1];
-            if (first == a && second == b) return true;
-            if (first < a || (first == a && second < b)) lo = mid + 1;
-            else hi = mid;
-        }
-        return false;
     }
 
     [[nodiscard]] auto Ucn(Text s, Size p) noexcept -> bool
