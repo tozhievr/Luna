@@ -1566,6 +1566,8 @@ def check(folder, driver):
     rejects("int f(){int for=0; return 1;}")
     accepts("int concept1=0; int final=0; int override=1;")
 
+    rejects("namespace N{enum class E{v};using E::v;} constexpr auto r=^^N::v;")
+    accepts("namespace N{enum class E{v};using E::v;} constexpr auto r=^^N::E::v;")
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

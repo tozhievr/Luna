@@ -537,6 +537,9 @@ export namespace luna::native
         }
         Id start = w.Position;
         Id id = Qualified(w);
+        if (id && w.Names[id].Kind == Constant && w.Names[id].Previous &&
+            w.Shapes[w.Names[id].TypeId].Kind == EnumType)
+            return Fail(w, "an enumerator introduced by using cannot be reflected by its alias");
         if (id && w.Names[id].Kind != Alias) return ReflectDeclaration(w, id);
         w.Position = start;
         Id type = TypeName(w, true);
@@ -4979,6 +4982,8 @@ export namespace luna::native
             Id target = Declare(w, w.ScopeId, source.Name, source.Kind, source.TypeId, flags);
             w.Names[target].Value = source.Value;
             w.Names[target].Offset = source.Offset;
+            if (source.Kind == Constant && w.Shapes[source.TypeId].Kind == EnumType)
+                w.Names[target].Previous = id;
         }
         Need(w, ';');
     }
