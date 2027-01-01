@@ -2193,6 +2193,40 @@ def check(folder, driver):
         }
     """, status=42, revision=26)
 
+    program("""
+        struct Label {
+            const char* text;
+            int n;
+            consteval Label(const char* s, int x) : text(s+2), n(x+1) {
+                if (x < 0) throw x;
+            }
+        };
+        int main() {
+            Label value("ab*def", 41);
+            return value.n == 42 ? *value.text : 1;
+        }
+    """, revision=26)
+    program("""
+        constexpr void bump(int& i) { ++i; }
+        template<class T> constexpr void once(int& i) { bump(i); }
+        template<class... T> consteval int count() {
+            int x = 40;
+            (once<T>(x), ...);
+            return x;
+        }
+        int main() {return count<char, int>();}
+    """, revision=29)
+    program("""
+        struct Check {
+            int value;
+            consteval Check(int k) { if consteval {value = k;} else {value = 1;} }
+        };
+        int read(Check c) {return c.value;}
+        int main() {return read(6 * 7);}
+    """, revision=29)
+    rejects('struct X{consteval X(int x){if(x<0)throw x;}};int main(){X x(-1);}', revision=26)
+    rejects('struct X{consteval X(int){}};int f(int n){X x(n);return 0;}int main(){return f(4);}', revision=29)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -12,6 +12,7 @@ export namespace luna::native
     constexpr Id LValue = 1;
     constexpr Id Braced = 2;
     constexpr Id Expiring = 4;
+    constexpr Id Evaluated = 8;
 
     auto Stable(Workspace& w, Id value) noexcept -> bool
     {
@@ -828,7 +829,7 @@ export namespace luna::native
     auto ConstBindings(Workspace& w, Id flags, bool reference = false) noexcept -> void;
 
     auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver = 0,
-        Id object = 0, Id* referent = nullptr) noexcept -> Word;
+        Id object = 0, Id* referent = nullptr, const Id* bindings = nullptr) noexcept -> Word;
 
     auto ConstReference(Workspace& w, Id name, Id type) noexcept -> Id
     {
@@ -881,14 +882,16 @@ export namespace luna::native
             else w.Names[local].Uninitialized = true;
             return local;
         }
-        if (Kind(w) != '{' && Kind(w) != '(') Need(w, '=');
+        bool copy = Kind(w) != '{' && Kind(w) != '(';
+        if (copy) Need(w, '=');
+        if (w.Shapes[type].Kind == RecordType) Complete(w, type);
         if (w.Shapes[type].Kind == ReferenceType && !RValueReference(w, type) &&
             Kind(w) == Identifier && (w.Stream[w.Position + 1].Kind == ';' || w.Stream[w.Position + 1].Kind == ','))
             return ConstReference(w, key, type);
         Word initial = 0;
         Id source = Int;
         if (w.Shapes[type].Kind == RecordType && (Kind(w) == '{' ||
-            (Kind(w) == '(' && (w.Shapes[type].Constructor || w.Shapes[type].Inherited))))
+            (!copy && Kind(w) == '(' && (w.Shapes[type].Constructor || w.Shapes[type].Inherited))))
         {
             initial = Kind(w) == '(' ? ConstObject(w, type, false) : ConstAggregate(w, type);
             source = type;
@@ -921,7 +924,11 @@ export namespace luna::native
         {
             Id start = w.Position;
             Id entity = Qualified(w);
-            bool call = (Kind(w) == '(' && (w.Names[entity].Kind == Routine ||
+            bool call = (Kind(w) == '(' && (w.Stream[w.Stream[w.Position].Link + 1].Kind == ';' ||
+                Is(w, w.Position + 1, "void"))) ||
+                (Kind(w) == '.' && w.Stream[w.Position + 2].Kind == '(') ||
+                (Kind(w) == '<' && w.Names[entity].Kind == GenericFunction) ||
+                (Kind(w) == '(' && (w.Names[entity].Kind == Routine ||
                 w.Names[entity].Kind == GenericFunction || w.Shapes[w.Names[entity].TypeId].Kind == RecordType))
                 || (Kind(w) == '[' && !entity);
             w.Position = start;
@@ -1464,7 +1471,7 @@ export namespace luna::native
                     w.Position = start;
                     w.Expansion = i + 1;
                     bool parens = Take(w, '(');
-                    ConstUpdate(w);
+                    ConstLocal(w);
                     if (parens) Need(w, ')');
                     Need(w, ',');
                     Need(w, Dots);
@@ -1774,7 +1781,7 @@ export namespace luna::native
     }
 
     auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver,
-        Id object, Id* referent) noexcept -> Word
+        Id object, Id* referent, const Id* bindings) noexcept -> Word
     {
         const auto& item = w.Names[id];
         const auto& fn = w.Routines[item.Offset];
@@ -1826,8 +1833,30 @@ export namespace luna::native
                 w.Names[alias].Offset = target;
                 continue;
             }
-            Id param = Declare(w, w.ScopeId, arg.Name, Constant, arg.TypeId, 0);
-            w.Names[param].Value = StoredRecord(w, arg.TypeId) ? args[i] : Truncate(w, args[i], arg.TypeId);
+            Id type = Plain(w, arg.TypeId);
+            if (bindings && i < count && bindings[i] && type != arg.TypeId)
+            {
+                const auto& actual = w.Names[bindings[i]];
+                bool same = SameValueType(w, type, actual.TypeId);
+                // A pointer alias carries the pointee qualifiers in the
+                // shape. A direct parameter may carry them in PointedCv.
+                if (!same && w.Shapes[type].Kind == PointerType &&
+                    w.Shapes[actual.TypeId].Kind == PointerType)
+                {
+                    Id a = w.Shapes[type].Base;
+                    Id b = w.Shapes[actual.TypeId].Base;
+                    same = SameValueType(w, a, b) && (w.Shapes[a].Cv | arg.PointedCv) ==
+                        (w.Shapes[b].Cv | actual.PointedCv);
+                }
+                if (same && !(arg.ObjectCv & 1))
+                {
+                    Id alias = Declare(w, w.ScopeId, arg.Name, ObjectAlias, type, 0);
+                    w.Names[alias].Offset = bindings[i];
+                    continue;
+                }
+            }
+            Id param = Declare(w, w.ScopeId, arg.Name, Constant, type, (arg.ObjectCv & 1) ? Immediate : 0);
+            w.Names[param].Value = StoredRecord(w, type) ? args[i] : Truncate(w, args[i], type);
         }
         if (fn.PackName)
         {
@@ -1974,7 +2003,7 @@ export namespace luna::native
         for (Id j = 0; j < fn.Count && j < count; ++j)
         {
             Id expected = Unqualified(w, Plain(w, w.Arguments[fn.First + j].TypeId));
-            Id actual = Unqualified(w, types[j]);
+            Id actual = Unqualified(w, Plain(w, types[j]));
             if (expected == actual) continue;
             if (w.Shapes[actual].Kind == ArrayType && (expected == Decay(w, actual) ||
                 (w.Shapes[expected].Kind == ArrayType && w.Shapes[expected].Base == w.Shapes[actual].Base &&
@@ -1991,7 +2020,7 @@ export namespace luna::native
     }
 
     auto ApplyConstant(Workspace& w, Id id, Word* args, const Id* types, Id count,
-        Word receiver, Id object) noexcept -> Word
+        Word receiver, Id object, const Id* bindings = nullptr) noexcept -> Word
     {
         const auto& fn = w.Routines[w.Names[id].Offset];
         if (fn.Flags & Constructor)
@@ -2005,7 +2034,7 @@ export namespace luna::native
             if (w.Shapes[type].Kind != ArrayType)
                 args[i] = ConstantCast(w, args[i], types[i], type);
         }
-        return ConstInvoke(w, id, args, count, receiver, object);
+        return ConstInvoke(w, id, args, count, receiver, object, nullptr, bindings);
     }
 
     auto ConstCall(Workspace& w, Id& id, Word receiver = 0, Id object = 0,
@@ -2017,13 +2046,15 @@ export namespace luna::native
         Id begin = w.Position;
         Id half = w.HalfAngle;
         bool infer = entry.Kind == GenericFunction && Kind(w) == '(';
-        for (Id i = infer ? 0 : id; i && !w.Status; i = w.Names[i].Next)
+        // A template can be the newest declaration of an overload set.
+        // Keep the ordinary candidates when its arguments must be deduced.
+        for (Id i = id; i && !w.Status; i = w.Names[i].Next)
         {
             const auto& item = w.Names[i];
-            if (item.Name != entry.Name || item.Kind != entry.Kind || item.Scope != entry.Scope ||
+            if (item.Name != entry.Name || item.Kind != (infer ? Routine : entry.Kind) || item.Scope != entry.Scope ||
                 (entry.ModuleId != item.ModuleId && !Visible(w, i))) continue;
             Id choice = i;
-            if (entry.Kind == GenericFunction)
+            if (item.Kind == GenericFunction)
             {
                 const auto& first = w.Patterns[entry.Offset];
                 const auto& other = w.Patterns[item.Offset];
@@ -2042,6 +2073,7 @@ export namespace luna::native
         }
         Word args[ArgumentLimit]{};
         Id types[ArgumentLimit]{};
+        Id bindings[ArgumentLimit]{};
         Id count = 0;
         Id open = Kind(w) == '[' || Kind(w) == '{' ? Kind(w) : '(';
         Id close = open == '[' ? ']' : open == '{' ? '}' : ')';
@@ -2076,6 +2108,11 @@ export namespace luna::native
                 }
             }
             else args[count] = ConstExpr(w, 2, false, &types[count]);
+            // An lvalue bound to T& still denotes the caller's object.
+            // In particular a parser may advance a cursor through several
+            // nested helper calls during constant evaluation.
+            if (w.Position == saved + 1 && w.Names[source].Kind == Constant)
+                bindings[count] = source;
             ++count;
             if (!Take(w, ',')) break;
         }
@@ -2083,7 +2120,11 @@ export namespace luna::native
         if (infer && !w.Status)
         {
             Id match = ConstDeduce(w, id, types, count);
-            if (match && w.Names[match].Kind == Routine) choices[size++] = match;
+            if (match && w.Names[match].Kind == Routine)
+            {
+                if (size == ArgumentLimit) return Limit(w, "too many constant overloads");
+                choices[size++] = match;
+            }
         }
         Id score = 0xffffffffu;
         Id best = 0;
@@ -2098,7 +2139,7 @@ export namespace luna::native
         }
         if (!best) return Fail(w, "no viable constant overload");
         id = best;
-        return ApplyConstant(w, id, args, types, count, receiver, object);
+        return ApplyConstant(w, id, args, types, count, receiver, object, bindings);
     }
 
     auto ConstPackCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
@@ -4939,6 +4980,13 @@ export namespace luna::native
             if (ReadFold(w, plan)) return ConstFold(w, plan, resultType);
             Id end = w.Stream[w.Position].Link;
             Id start = ++w.Position;
+            if (end == start + 1 && Eat(w, "void"))
+            {
+                ++w.Position;
+                ConstAtom(w);
+                if (resultType) *resultType = VoidType;
+                return 0;
+            }
             if (w.Stream[end - 1].Kind == '*')
             {
                 Id target = TypeName(w);

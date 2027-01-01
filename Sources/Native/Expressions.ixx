@@ -146,6 +146,29 @@ export namespace luna::native
     auto MaterializeConstant(Workspace& w, Id type, Word value) noexcept -> Id
     {
         const auto& shape = w.Shapes[type];
+        if (shape.Kind == PointerType && PointerObject(w, value))
+        {
+            const auto& source = w.Names[PointerObject(w, value)];
+            if (source.Kind == Constant && !source.Name && source.Init && w.Stream[source.Init].Kind == String)
+            {
+                // An evaluator address is symbolic. Retain the literal in
+                // read-only storage even if a view points into its middle.
+                const auto& text = w.Shapes[source.TypeId];
+                Id start = StaticWords(w, text.Count);
+                if (w.Status) return 0;
+                for (Id i = 0; i < text.Count; ++i)
+                    w.StaticData[start + i] = w.Names[source.Offset + i].Value;
+                Id address = Value(w, type, StaticPointer(w, text.Base, start, text.Count));
+                Id index = PointerIndex(value);
+                if (!index) return address;
+                Id result = Make(w, '+', type, address, Value(w, ULong, index));
+                w.Tree[result].Third = type;
+                return result;
+            }
+            Id id = Declare(w, w.ScopeId, 0, Constant, type, Immediate);
+            w.Names[id].Value = value;
+            return Variable(w, id);
+        }
         if (shape.Kind != RecordType && shape.Kind != ArrayType) return Value(w, type, value);
         Id first = 0;
         Id last = 0;
@@ -171,6 +194,7 @@ export namespace luna::native
             }
         }
         Id result = Make(w, ListNode, type, first);
+        w.Tree[result].Flags |= Evaluated;
         w.Tree[result].Slot = FrameSpace(w, type);
         return result;
     }
@@ -184,8 +208,8 @@ export namespace luna::native
             if (count >= fn.Count) return Fail(w, "too many immediate arguments");
             Id type = Plain(w, w.Arguments[fn.First + count].TypeId);
             const auto& node = w.Tree[arg];
-            if (node.Op == StringNode && w.Shapes[type].Kind == ArrayType)
-                words[count] = ConstantText(w, node.Left, node.Right, node.TypeId);
+            if (node.Op == StringNode && (w.Shapes[type].Kind == ArrayType || w.Shapes[type].Kind == PointerType))
+                words[count] = ObjectPointer(ConstantText(w, node.Left, node.Right, node.TypeId));
             else
             {
                 if (!ConstantNumber(w, arg, words[count]))
@@ -199,13 +223,8 @@ export namespace luna::native
         Word value = ConstInvoke(w, fn.SymbolId, words, count);
         --w.EvaluationDepth;
         if (w.LiveAllocations != before) return Fail(w, "allocation survives immediate invocation");
-        Id result = w.Names[fn.SymbolId].TypeId;
-        if (w.Shapes[result].Kind == PointerType && PointerObject(w, value))
-        {
-            Id id = Declare(w, w.ScopeId, 0, Constant, result, Immediate);
-            w.Names[id].Value = value;
-            return Variable(w, id);
-        }
+        if (w.Status) return 0;
+        Id result = fn.Flags & Constructor ? fn.Owner : w.Names[fn.SymbolId].TypeId;
         return MaterializeConstant(w, result, value);
     }
 
@@ -259,7 +278,8 @@ export namespace luna::native
         if (!index) return 0;
         const auto& fn = w.Routines[index];
         const auto& entry = w.Names[fn.SymbolId];
-        if ((fn.Flags & ImmediateOnly) && !fn.Owner && !(w.Routines[w.Current].Flags & ImmediateOnly))
+        if ((fn.Flags & ImmediateOnly) && (!fn.Owner || (fn.Flags & Constructor)) &&
+            !(w.Routines[w.Current].Flags & ImmediateOnly))
             return ImmediateCall(w, fn, args);
         if (Plain(w, entry.TypeId) == Auto) InferResult(w, fn.SymbolId);
         if (!target && !receiver && (fn.Flags & Inline))

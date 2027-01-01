@@ -1139,7 +1139,8 @@ export namespace luna::native
             CompleteLinks(w, type);
         }
         Id next = w.Tree[init].Left;
-        bool construct = shape.Constructor != 0 || (next && generic);
+        bool construct = !(list && (w.Tree[init].Flags & Evaluated)) &&
+            (shape.Constructor != 0 || (next && generic));
         if (shape.DispatchCount)
         {
             if (!base && AbstractClass(w, type))
@@ -1197,6 +1198,14 @@ export namespace luna::native
                 parent = w.Shapes[parent].Inherited;
             }
             Id call = Call(w, constructor, Variable(w, symbol), next);
+            if (w.Tree[call].Op == ListNode && (w.Tree[call].Flags & Evaluated))
+            {
+                // The immediate constructor already ran in the constant
+                // evaluator. Write its field values into the destination.
+                Pop(w, 0);
+                Initialize(w, type, call, false, base);
+                return;
+            }
             Generate(w, call);
             next = 0;
         }

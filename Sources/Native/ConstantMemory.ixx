@@ -151,6 +151,7 @@ export namespace luna::native
         for (Id i = 0; i < shape.Count; ++i)
             w.Names[w.Names[id].Offset + i].Value = w.StaticData[first + i];
         w.StaticWords = first;
+        w.Names[id].Init = start;
         w.Names[id].Value = ObjectPointer(id);
         return id;
     }
