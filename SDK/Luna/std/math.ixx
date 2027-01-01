@@ -5,6 +5,7 @@
 */
 
 import pal.config;
+import std.math.fused;
 import pal.clock;
 import std.types;
 import std.traits;
@@ -825,13 +826,18 @@ export namespace std
     {
         if consteval
         {
-            return (x * y) + z;
+            return luna::math::detail::software_fma(x, y, z, 0);
         }
         else
         {
-            double out = x;
-            __asm__ volatile("vfmadd213sd %2, %1, %0" : "+x"(out) : "x"(y), "x"(z));
-            return out;
+            if constexpr (luna::pal::config::has_fma)
+            {
+                return __luna_fma(x, y, z);
+            }
+            else
+            {
+                return luna::math::detail::software_fma(x, y, z, __luna_rounding());
+            }
         }
     }
 
@@ -839,13 +845,18 @@ export namespace std
     {
         if consteval
         {
-            return (x * y) + z;
+            return luna::math::detail::software_fma(x, y, z, 0);
         }
         else
         {
-            float out = x;
-            __asm__ volatile("vfmadd213ss %2, %1, %0" : "+x"(out) : "x"(y), "x"(z));
-            return out;
+            if constexpr (luna::pal::config::has_fma)
+            {
+                return __luna_fma(x, y, z);
+            }
+            else
+            {
+                return luna::math::detail::software_fma(x, y, z, __luna_rounding());
+            }
         }
     }
 

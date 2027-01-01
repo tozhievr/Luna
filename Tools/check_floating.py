@@ -168,13 +168,80 @@ def register_tests(folder, driver):
     print('Scalar leaf operations and 81 register permutations passed')
 
 
+def fused_inputs(suffix, scalar, k):
+    yield from values(suffix, scalar, k)
+    bits = 32 if suffix == 'f' else 64
+    fraction = 23 if suffix == 'f' else 52
+    inf = ((1 << (bits - fraction - 1)) - 1) << fraction
+    raw = [0, 1, 2, 3, (1 << fraction) - 1, 1 << fraction, (1 << fraction) + 1, inf - 1, inf]
+    special = [unpack(suffix, word.to_bytes(bits // 8, 'little'))[0] for word in raw]
+    special += [0.5, 1., 1.5, 2., 1 + 2.**-fraction]
+    special += [-x for x in special]
+    for a in special:
+        for b in special:
+            for z in special:
+                yield a, b, z
+    rng = Random(314159)
+    for _ in range(10000):
+        a, b, z = (unpack(suffix, rng.randbytes(bits // 8))[0] for _ in range(3))
+        yield a, b, z
+        if math.isfinite(a * b):
+            yield a, b, -scalar(a * b).value
+
+
+def sdk_fma(folder, driver, sdk):
+    source = '''import std.math;
+        static_assert(std::fma(2.,3.,4.) == 10.);
+        static_assert(std::fma(1.0001220703125f,0.9998779296875f,-1.f) == -0.00000001490116119384765625f);
+        static_assert(__builtin_bit_cast(unsigned long long,
+            std::fma(0x1.0000002p0,0x1.ffffffcp-1,-1.)) == 0xbc90000000000000ull);
+        extern "C" double dfma(double a,double b,double c){return std::fma(a,b,c);}
+        extern "C" float ffma(float a,float b,float c){return std::fma(a,b,c);}
+    '''
+    system = c.CDLL('libm.so.6')
+    previous = system.fegetround()
+    count = 0
+    hardware = 'fma' in inspect(folder, driver)[2]
+    for enabled in (False, True):
+        flags = ['-march=x86-64', '-mfma' if enabled else '-mno-fma', '-ffp-contract=off',
+                 f'--stdlib-dir={sdk}']
+        assembly, library = compile_unit(folder, 'fma' + str(int(enabled)), driver, flags, source,
+                                         hardware or not enabled)
+        assert ('vfmadd' in assembly) == enabled
+        assert ('fused_bits' in assembly) != enabled
+        if not library:
+            continue
+        for _, suffix, scalar, k in TYPES:
+            target = getattr(library, suffix + 'fma')
+            target.argtypes = [scalar] * 3
+            target.restype = scalar
+            fma = reference(suffix, scalar)
+            cases = list(fused_inputs(suffix, scalar, k))
+            # x86 glibc FE_TONEAREST, FE_DOWNWARD, FE_UPWARD and FE_TOWARDZERO.
+            try:
+                for mode in (0, 0x400, 0x800, 0xc00):
+                    assert system.fesetround(mode) == 0
+                    for a, b, z in cases:
+                        actual = target(a, b, z)
+                        expected = fma(a, b, z)
+                        assert same(suffix, actual, expected), (enabled, mode, suffix, a, b, z, actual, expected)
+                        count += 1
+            finally:
+                assert system.fesetround(previous) == 0
+    for value in ('__luna_fma(1.,2.,3.)', '__luna_round(1.,1)'):
+        execute(folder, driver, '-march=x86-64', '--check', '-e', f'int main(){{return {value};}}', status=1)
+    print(f'SDK std::fma passed {count} comparisons, including cancellation and four rounding modes')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--driver', type=Path, default=ROOT / 'build/luna')
+    parser.add_argument('--sdk', type=Path, default=ROOT / 'SDK/Luna')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='luna-floating-') as tmp:
         scalar_tests(Path(tmp), args.driver.resolve())
         register_tests(Path(tmp), args.driver.resolve())
+        sdk_fma(Path(tmp), args.driver.resolve(), args.sdk.resolve())
 
 
 if __name__ == '__main__':
