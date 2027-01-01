@@ -35,6 +35,13 @@ int main()
 TYPES = """
 import std.meta;
 import std.identity;
+template<class T> struct Box { using type = T; };
+template<template<class> class F, class T> struct Apply { using type = typename F<T>::type; };
+template<class T, template<class> class F = Box> struct Wrap { using type = typename F<T>::type; };
+static_assert(__is_same(Apply<Box, int>::type, int));
+static_assert(__is_same(Wrap<int>::type, int));
+template<class T> struct Table { static int value; };
+template<> int Table<int>::value = 42;
 struct Info
 {
     unsigned char code;
@@ -80,7 +87,7 @@ int main()
     constexpr auto info = Info::current();
     static_assert(info.sign == -42);
     Access a;
-    return a.get();
+    return a.get() == Table<int>::value ? Table<int>::value : 0;
 }
 """
 
