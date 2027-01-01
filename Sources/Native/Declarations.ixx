@@ -1063,7 +1063,9 @@ export namespace luna::native
         w.Position = resume;
     }
 
-    auto ConstInvoke(Workspace& w, Id id, Word* args, Id count) noexcept -> Word
+    auto NarrowField(Workspace& w, const Symbol& field, Word value) noexcept -> Word;
+
+    auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver = 0) noexcept -> Word
     {
         const auto& item = w.Names[id];
         const auto& fn = w.Routines[item.Offset];
@@ -1076,6 +1078,18 @@ export namespace luna::native
         Id scope = w.ScopeId;
         w.File = item.ModuleId;
         w.ScopeId = NewScope(w, item.Scope);
+        if (fn.Owner && !(fn.Flags & Static))
+        {
+            for (Id field = w.Shapes[fn.Owner].First; field; field = w.Names[field].Member)
+            {
+                const auto& member = w.Names[field];
+                if (!member.Name || member.Offset >= 8) continue;
+                Id flags = (fn.Flags & ReadOnly) && !(member.Flags & MutableMember) ? Immediate : 0;
+                Id local = Declare(w, w.ScopeId, member.Name, Constant, member.TypeId, flags);
+                Word bits = receiver >> (8 * member.Offset + member.BitShift);
+                w.Names[local].Value = NarrowField(w, member, bits);
+            }
+        }
         for (Id i = 0; i < fn.Count && !w.Status; ++i)
         {
             const auto& arg = w.Arguments[fn.First + i];
@@ -1148,7 +1162,7 @@ export namespace luna::native
     // Parse arguments once, including side effects in constexpr calls.
     // Keep the type next to the value for conversion ranking. A named
     // constant array is represented by its symbol until reference binding.
-    auto ConstCall(Workspace& w, Id& id) noexcept -> Word
+    auto ConstCall(Workspace& w, Id& id, Word receiver = 0) noexcept -> Word
     {
         const auto& entry = w.Names[id];
         Id choices[ArgumentLimit]{};
@@ -1244,7 +1258,7 @@ export namespace luna::native
             if (w.Shapes[type].Kind != ArrayType)
                 args[i] = ConstantCast(w, args[i], types[i], type);
         }
-        return ConstInvoke(w, id, args, count);
+        return ConstInvoke(w, id, args, count, receiver);
     }
 
     auto ConstPackCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
@@ -2392,6 +2406,12 @@ export namespace luna::native
                 Splice(w) ? SpliceName(w, type) : Find(w, shape.Scope, Name(w));
             if (!CheckAccess(w, member)) return 0;
             const auto& field = w.Names[member];
+            if (field.Kind == Routine && Kind(w) == '(')
+            {
+                value = ConstCall(w, member, value);
+                type = w.Names[member].TypeId;
+                continue;
+            }
             if (field.Kind != Field || field.Offset >= 8)
                 return Fail(w, "expected a constant data member");
             type = field.TypeId;
@@ -4836,6 +4856,54 @@ export namespace luna::native
 
     auto Template(Workspace& w, Id owner, Id flags) noexcept -> void;
 
+    auto AssertionMessage(Workspace& w, bool display) noexcept -> void
+    {
+        if (Kind(w) == String)
+        {
+            Id start = w.Position;
+            if (!UnevaluatedString(w) || !display) return;
+            Id count = StringUnits(w, start, w.Position, Char);
+            Id first = StaticWords(w, count);
+            if (w.Status) return;
+            StringUnits(w, start, w.Position, Char, nullptr, w.StaticData + first);
+            MessageText(w, first, count - 1);
+            return;
+        }
+        Id type = 0;
+        Word value = ConstExpr(w, 2, false, &type);
+        Id size = MemberNamed(w, type, "size");
+        Id data = MemberNamed(w, type, "data");
+        if (w.Names[size].Kind != Routine || w.Names[data].Kind != Routine ||
+            w.Routines[w.Names[size].Offset].Count || w.Routines[w.Names[data].Offset].Count ||
+            !CheckAccess(w, size) || !CheckAccess(w, data))
+        {
+            Fail(w, "assertion message requires size() and data()");
+            return;
+        }
+        Word count = ConstInvoke(w, size, nullptr, 0, value);
+        Word address = ConstInvoke(w, data, nullptr, 0, value);
+        Id text = StaticTarget(w, address);
+        const auto& object = w.StaticObjects[text];
+        Id lengthType = w.Names[size].TypeId;
+        if (lengthType < Boolean || lengthType > ULong || w.Names[data].TypeId != PointerTo(w, Char) ||
+            !text || object.TypeId != Char || count > object.Count)
+        {
+            Fail(w, "invalid constant assertion message");
+            return;
+        }
+        if (display) MessageText(w, object.First, static_cast<Id>(count));
+    }
+
+    auto StaticAssertion(Workspace& w) noexcept -> void
+    {
+        Need(w, '(');
+        bool passed = ConstExpr(w, 2) != 0;
+        if (Take(w, ',')) AssertionMessage(w, !passed);
+        Need(w, ')');
+        Need(w, ';');
+        if (!passed) Fail(w, "static assertion failed");
+    }
+
     // An explicit instantiation names a specialization in the surrounding
     // namespace. It must not add a second, non-template overload there.
     auto ExplicitInstantiation(Workspace& w, bool external) noexcept -> void
@@ -4994,14 +5062,7 @@ export namespace luna::native
             }
             else if (Eat(w, "using")) Using(w, modifiers);
             else if (Eat(w, "typedef")) Typedef(w, modifiers);
-            else if (Eat(w, "static_assert"))
-            {
-                Need(w, '(');
-                if (!ConstExpr(w, 2)) Fail(w, "static assertion failed");
-                if (Take(w, ',')) UnevaluatedString(w);
-                Need(w, ')');
-                Need(w, ';');
-            }
+            else if (Eat(w, "static_assert")) StaticAssertion(w);
             else if ((modifiers & (External | Exported)) && Take(w, '{'))
             {
                 Declarations(w, owner, modifiers);

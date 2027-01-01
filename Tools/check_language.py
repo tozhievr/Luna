@@ -1200,6 +1200,18 @@ def check(folder, driver):
     rejects(r'static_assert(true, "\x41");')
     accepts('static_assert(true, "a" "b");')
 
+    message = """struct Message {
+        int n;
+        constexpr int size() const {return n;}
+        constexpr const char* data() const {return "wrong size";}
+    }; """
+    accepts(message + 'static_assert(Message{4}.size()==4,Message{10});')
+    error = execute(folder, driver, '--std=29', '--check', '-e',
+                    message + 'static_assert(false, Message{5});', status=1)
+    assert b'static assertion failed (wrong)' in error.stderr, error.stderr
+    rejects(message + 'static_assert(true,Message{512});')
+    rejects('struct M{}; static_assert(true,M{});')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

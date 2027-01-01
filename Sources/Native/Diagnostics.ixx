@@ -57,6 +57,12 @@ export namespace luna::native
         }
         Say(w, "\n");
         Say(w, w.Message);
+        if (w.DetailLength)
+        {
+            Say(w, " (");
+            Print(w, w.Detail, w.DetailLength);
+            Say(w, ")");
+        }
         if (w.Expected)
         {
             Say(w, " expected token ");

@@ -389,6 +389,8 @@ export namespace luna::native
         Id LineToken;
         Id ErrorModule;
         const char* Message;
+        Id DetailLength;
+        char Detail[256];
         Id File;
         Id Position;
         Id HalfAngle;

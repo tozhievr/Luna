@@ -1225,14 +1225,7 @@ export namespace luna::native
                 Need(w, ';');
             }
         }
-        else if (Eat(w, "static_assert"))
-        {
-            Need(w, '(');
-            if (!ConstExpr(w, 2)) Fail(w, "static assertion failed");
-            if (Take(w, ',')) UnevaluatedString(w);
-            Need(w, ')');
-            Need(w, ';');
-        }
+        else if (Eat(w, "static_assert")) StaticAssertion(w);
         else Simple(w);
         if (w.Depth) Fail(w, "statement left unbalanced temporary storage");
     }

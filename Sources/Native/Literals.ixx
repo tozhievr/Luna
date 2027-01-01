@@ -159,6 +159,16 @@ export namespace luna::native
         return out.Count;
     }
 
+    auto MessageText(Workspace& w, Id first, Id count) noexcept -> void
+    {
+        w.DetailLength = count < sizeof(w.Detail) ? count : sizeof(w.Detail);
+        for (Id i = 0; i < w.DetailLength; ++i)
+        {
+            Id c = static_cast<Id>(w.StaticData[first + i]);
+            w.Detail[i] = c < 32 || c == 127 ? ' ' : static_cast<char>(c);
+        }
+    }
+
     auto StringLength(Workspace& w, Id* type = nullptr) noexcept -> Id
     {
         Id first = w.Position;
