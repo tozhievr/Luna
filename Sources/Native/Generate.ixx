@@ -1358,17 +1358,18 @@ export namespace luna::native
 
     auto FusedExpression(Workspace& w, const Node& node) noexcept -> bool
     {
-        Id type = node.Third;
-        if ((node.Op != '+' && node.Op != '-') || !CanContract(w, type)) return false;
-        bool first = RealProduct(w, node.Left, type);
+        bool explicitFma = node.Op == FmaNode;
+        Id type = explicitFma ? node.TypeId : node.Third;
+        if (!explicitFma && ((node.Op != '+' && node.Op != '-') || !CanContract(w, type))) return false;
+        bool first = explicitFma || RealProduct(w, node.Left, type);
         if (!first && !RealProduct(w, node.Right, type)) return false;
-        const auto& product = w.Tree[first ? node.Left : node.Right];
+        const auto& product = explicitFma ? node : w.Tree[first ? node.Left : node.Right];
         // Keep both intermediate operands live over nested function calls.
         RealArgument(w, first ? product.Left : node.Left, type);
         Push(w);
         RealArgument(w, first ? product.Right : product.Left, type);
         Push(w);
-        RealArgument(w, first ? node.Right : product.Right, type);
+        RealArgument(w, explicitFma ? node.Third : first ? node.Right : product.Right, type);
         Emit(w, 0xd06e0f4866ull, 5); // movq xmm2,rax
         Pop(w, 1);
         Pop(w, 0);
@@ -1897,11 +1898,28 @@ export namespace luna::native
             Offset(w, node.Right);
             Here(w, done);
         }
-        else if (op == SquareRootNode)
+        else if (op == FmaNode) FusedExpression(w, node);
+        else if (op == RoundingNode)
+        {
+            Push(w);
+            Emit(w, 0x241cae0f, 4); // stmxcsr [rsp]
+            Pop(w, 0);
+            Emit(w, 0x03e0830de8c1ull, 6); // MXCSR.RC is bits 13..14
+        }
+        else if (op == SquareRootNode || op == RoundNode)
         {
             Generate(w, node.Left);
             Emit(w, 0xc06e0f4866ull, 5);
-            Emit(w, node.TypeId == Float ? 0xc0510ff3 : 0xc0510ff2, 4);
+            bool single = node.TypeId == Float;
+            bool vex = w.Optimization && (w.Features & CpuAvx);
+            if (op == RoundNode)
+            {
+                if (vex) Emit(w, single ? 0xc00a79e3c4ull : 0xc00b79e3c4ull, 5);
+                else Emit(w, single ? 0xc00a3a0f66ull : 0xc00b3a0f66ull, 5);
+                One(w, static_cast<Byte>(node.Right));
+            }
+            else if (vex) Emit(w, single ? 0xc051fac5 : 0xc051fbc5, 4);
+            else Emit(w, single ? 0xc0510ff3 : 0xc0510ff2, 4);
             RealResult(w, node.TypeId);
         }
         else if (op == ConvertNode)

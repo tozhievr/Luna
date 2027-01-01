@@ -58,6 +58,9 @@ export namespace luna::native
     constexpr Id CpuIdEbxNode = 1071;
     constexpr Id XgetbvNode = 1072;
     constexpr Id BitCastNode = 1073;
+    constexpr Id FmaNode = 1074;
+    constexpr Id RoundNode = 1075;
+    constexpr Id RoundingNode = 1076;
 
     auto ObjectQualifiers(Workspace& w, Id value) noexcept -> Id;
 

@@ -1059,6 +1059,40 @@ export namespace luna::native
     auto Primary(Workspace& w) noexcept -> Id
     {
         Id op = Kind(w);
+        if (Eat(w, "__luna_rounding"))
+        {
+            Need(w, '(');
+            Need(w, ')');
+            return Make(w, RoundingNode, Int);
+        }
+        if (At(w, "__luna_fma") || At(w, "__luna_round"))
+        {
+            bool fused = At(w, "__luna_fma");
+            ++w.Position;
+            Need(w, '(');
+            Id a = Expression(w, 2);
+            Id type = Decay(w, w.Tree[a].TypeId);
+            if (type != Float && type != Double) return Fail(w, "expected float or double");
+            Need(w, ',');
+            if (!fused)
+            {
+                if (!(w.Features & CpuSse41)) return Fail(w, "rounding instruction requires SSE4.1");
+                Word mode = ConstExpr(w, 2);
+                Need(w, ')');
+                if (mode > 4 && mode != 12) return Fail(w, "invalid rounding mode");
+                return Make(w, RoundNode, type, a, static_cast<Id>(mode));
+            }
+            if (!(w.Features & CpuFma)) return Fail(w, "fused instruction requires FMA");
+            Id b = Expression(w, 2);
+            Need(w, ',');
+            Id c = Expression(w, 2);
+            Need(w, ')');
+            if (Decay(w, w.Tree[b].TypeId) != type || Decay(w, w.Tree[c].TypeId) != type)
+                return Fail(w, "FMA arguments must have the same precision");
+            Id result = Make(w, FmaNode, type, a, b);
+            w.Tree[result].Third = c;
+            return result;
+        }
         if (At(w, "__builtin_sqrtf") || At(w, "__builtin_sqrt"))
         {
             Id type = At(w, "__builtin_sqrtf") ? Float : Double;
