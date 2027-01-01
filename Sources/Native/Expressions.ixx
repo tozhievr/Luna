@@ -1267,6 +1267,30 @@ export namespace luna::native
             Need(w, ')');
             return Make(w, action, action == DoneNode ? Boolean : VoidType, frame);
         }
+        if (At(w, "__builtin_memchr") || At(w, "__builtin_memcmp"))
+        {
+            bool compare = At(w, "__builtin_memcmp");
+            ++w.Position;
+            Need(w, '(');
+            Id input = Expression(w, 2);
+            Need(w, ',');
+            Id other = Expression(w, 2);
+            Need(w, ',');
+            Id count = Expression(w, 2);
+            Need(w, ')');
+            Id a = Decay(w, w.Tree[input].TypeId);
+            Id b = Underlying(w, Decay(w, w.Tree[other].TypeId));
+            Id size = Underlying(w, Decay(w, w.Tree[count].TypeId));
+            if ((w.Shapes[a].Kind != PointerType && a != NullPointer) ||
+                (compare && w.Shapes[b].Kind != PointerType && b != NullPointer))
+                return Fail(w, "byte search requires a pointer input");
+            if ((!compare && (b < Boolean || b > ULong)) || size < Boolean || size > ULong)
+                return Fail(w, "byte search requires an integer byte and count");
+            Id type = compare ? Int : PointerTo(w, VoidType);
+            Id operation = Make(w, compare ? CompareBytesNode : FindByteNode, type, input, other);
+            w.Tree[operation].Third = count;
+            return operation;
+        }
         if (At(w, "__builtin_memcpy") || At(w, "__builtin_memset") || At(w, "__builtin_memmove"))
         {
             Id action = At(w, "__builtin_memcpy") ? CopyNode :

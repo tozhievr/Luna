@@ -61,6 +61,8 @@ export namespace luna::native
     constexpr Id FmaNode = 1074;
     constexpr Id RoundNode = 1075;
     constexpr Id RoundingNode = 1076;
+    constexpr Id FindByteNode = 1077;
+    constexpr Id CompareBytesNode = 1078;
 
     auto ObjectQualifiers(Workspace& w, Id value) noexcept -> Id;
 

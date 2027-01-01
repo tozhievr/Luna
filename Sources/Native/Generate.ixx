@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Operands;
+export import Native.ByteSearch;
 
 export namespace luna::native
 {
@@ -1749,6 +1749,18 @@ export namespace luna::native
                 else Emit(w, 0x0850ff, 3);
                 AdjustStack(w, pad, false);
             }
+        }
+        else if (op == CompareBytesNode || op == FindByteNode)
+        {
+            Generate(w, node.Left);
+            Push(w);
+            Generate(w, node.Right);
+            Push(w);
+            Generate(w, node.Third);
+            Emit(w, 0xc18948, 3);
+            Pop(w, op == CompareBytesNode ? 7 : 0);
+            Pop(w, 6);
+            ByteSearch(w, op == CompareBytesNode);
         }
         else if ((op == CopyNode || op == FillNode || op == MoveBytesNode)
             && w.Tree[node.Third].Op == ImmediateNode && TransferWidth(w, w.Tree[node.Third].Value))
