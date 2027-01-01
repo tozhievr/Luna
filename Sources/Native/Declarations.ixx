@@ -938,13 +938,19 @@ export namespace luna::native
         Id Count;
         bool ConstantElements;
         bool Reflected;
+        Id Record;
+        Id Source;
+        Id Object;
         Word Range;
         Id First[GenericLimit];
         Id Limit[GenericLimit];
         Id Position[GenericLimit];
     };
 
-    auto ReadExpansion(Workspace& w, ExpansionList& list) noexcept -> bool
+    auto NarrowField(Workspace& w, const Symbol& field, Word value) noexcept -> Word;
+    auto PutConstantField(Workspace& w, Id field, Word object, Word value) noexcept -> Word;
+
+    auto ReadExpansion(Workspace& w, ExpansionList& list, bool runtime = false) noexcept -> bool
     {
         if (!Eat(w, "for")) return Fail(w, "expected for after template");
         Need(w, '(');
@@ -955,13 +961,45 @@ export namespace luna::native
         Need(w, ':');
         if (Kind(w) != '{')
         {
-            Id type = 0;
-            list.Range = ConstExpr(w, 2, false, &type);
-            if (!MetaSpan(w, type)) return Fail(w, "expected a constant expansion range");
-            if (list.TypeId != Auto && list.TypeId != ReflectionInfo)
-                return Fail(w, "expected a reflection range element");
-            list.Reflected = true;
-            list.Count = static_cast<Id>(list.Range);
+            Id start = w.Position;
+            Id object = Qualified(w);
+            const auto& named = w.Names[object];
+            Id type = Plain(w, named.TypeId);
+            bool evaluate = !runtime || list.ConstantElements;
+            if (!evaluate && w.Shapes[type].Kind == RecordType && !MetaSpan(w, type) &&
+                (named.Kind == Alias || named.Kind == Local || named.Kind == Global))
+            {
+                list.Source = start;
+                if (Kind(w) == '{' || Kind(w) == '(') Group(w);
+            }
+            else
+            {
+                w.Position = start;
+                list.Range = ConstExpr(w, 2, false, &type);
+            }
+            if (MetaSpan(w, type))
+            {
+                if (list.TypeId != Auto && list.TypeId != ReflectionInfo)
+                    return Fail(w, "expected a reflection range element");
+                list.Reflected = true;
+                list.Count = static_cast<Id>(list.Range);
+            }
+            else
+            {
+                Complete(w, type);
+                const auto& shape = w.Shapes[type];
+                if (shape.Kind != RecordType || shape.Base || (shape.Flags & UnionType))
+                    return Fail(w, "expected a decomposable expansion range");
+                list.Record = type;
+                if (named.Kind == Constant) list.Object = object;
+                if (!list.Source) list.ConstantElements = true;
+                for (Id field = shape.First; field && !w.Status; field = w.Names[field].Member)
+                {
+                    if (list.Count == GenericLimit) return Limit(w, "too many expansion members");
+                    if (!CheckAccess(w, field)) return false;
+                    list.First[list.Count++] = field;
+                }
+            }
             Need(w, ')');
             list.Body = w.Position;
             Discard(w);
@@ -1000,6 +1038,14 @@ export namespace luna::native
         Id type = ReflectionInfo;
         Word value = 0;
         if (list.Reflected) value = MetaElement(w, list.Range, index);
+        else if (list.Record)
+        {
+            Id id = list.First[index];
+            const auto& field = w.Names[id];
+            type = field.TypeId;
+            if (StoredRecord(w, list.Record)) value = w.Names[StoredField(w, list.Range, id)].Value;
+            else value = NarrowField(w, field, list.Range >> (8 * field.Offset + field.BitShift));
+        }
         else
         {
             Id saved = w.Expansion;
@@ -1010,10 +1056,16 @@ export namespace luna::native
             w.Expansion = saved;
         }
         w.ScopeId = NewScope(w, w.ScopeId);
-        Id target = list.TypeId == Auto ? type : list.TypeId;
+        Id target = Plain(w, list.TypeId) == Auto ? type : Plain(w, list.TypeId);
         Id local = Declare(w, w.ScopeId, list.Name, Constant, target, 0);
         w.Names[local].Value = ConstantCast(w, value, type, target);
     }
+
+    constexpr Id ConstBreak = 1;
+    constexpr Id ConstContinue = 2;
+    constexpr Id ConstThrow = 3;
+
+    auto ConsumeFlow(Workspace& w, Id flow, Id label) noexcept -> bool;
 
     auto ConstExpansion(Workspace& w, Word& result, Id& fuel) noexcept -> bool
     {
@@ -1024,19 +1076,28 @@ export namespace luna::native
         for (Id i = 0; i < list.Count && !w.Status && !returned; ++i)
         {
             BindExpansion(w, list, i);
+            Id local = Find(w, w.ScopeId, list.Name);
             w.Position = list.Body;
             returned = ConstBlock(w, result, fuel);
+            if (list.Record && list.Object && w.Shapes[list.TypeId].Kind == ReferenceType)
+            {
+                Id field = list.First[i];
+                Word value = w.Names[local].Value;
+                if (StoredRecord(w, list.Record)) w.Names[StoredField(w, list.Range, field)].Value = value;
+                else list.Range = PutConstantField(w, field, list.Range, value);
+                w.Names[list.Object].Value = list.Range;
+            }
             w.ScopeId = outer;
+            if (ConsumeFlow(w, ConstBreak, 0))
+            {
+                returned = false;
+                break;
+            }
+            if (ConsumeFlow(w, ConstContinue, 0)) returned = false;
         }
         w.Position = list.After;
         return returned;
     }
-
-    constexpr Id ConstBreak = 1;
-    constexpr Id ConstContinue = 2;
-    constexpr Id ConstThrow = 3;
-
-    auto ConsumeFlow(Workspace& w, Id flow, Id label) noexcept -> bool;
 
     auto ConstRange(Workspace& w, Id end, Word& result, Id& fuel, Id label) noexcept -> bool
     {
@@ -1606,8 +1667,6 @@ export namespace luna::native
         w.Position = resume;
     }
 
-    auto NarrowField(Workspace& w, const Symbol& field, Word value) noexcept -> Word;
-
     auto LiteralMessage(Workspace& w, Id start, Id end) noexcept -> void
     {
         Id count = StringUnits(w, start, end, Char);
@@ -1629,7 +1688,6 @@ export namespace luna::native
         return Fail(w, "use of deleted function");
     }
 
-    auto PutConstantField(Workspace& w, Id field, Word object, Word value) noexcept -> Word;
 
     auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver = 0,
         Id object = 0) noexcept -> Word

@@ -866,7 +866,18 @@ export namespace luna::native
     auto ExpansionLoop(Workspace& w) noexcept -> void
     {
         ExpansionList list{};
-        if (!ReadExpansion(w, list)) return;
+        if (!ReadExpansion(w, list, true)) return;
+        Id before = w.CleanupCount;
+        Id object = 0;
+        if (list.Source)
+        {
+            w.Position = list.Source;
+            Id value = Expression(w, 1);
+            Id type = Stable(w, value) ? ReferenceTo(w, list.Record) : list.Record;
+            object = BindLocal(w, 0, type);
+            InitializeLocal(w, object, value);
+            Track(w, object);
+        }
         w.Leaf.Phase = LeafRejected;
         Id saved = w.Expansion;
         Id outer = w.ScopeId;
@@ -884,11 +895,21 @@ export namespace luna::native
             if (list.Reflected || list.ConstantElements) BindExpansion(w, list, i);
             else
             {
-                w.Expansion = list.Position[i];
-                w.Position = list.First[i];
-                Id value = Expression(w, 1);
-                if (w.Position != list.Limit[i]) Fail(w, "invalid template for element");
-                w.Expansion = saved;
+                Id value = 0;
+                if (object)
+                {
+                    Id field = list.First[i];
+                    Id self = AddressOf(w, Variable(w, object));
+                    value = Direct(w, MemberNode, w.Names[field].TypeId, self, field);
+                }
+                else
+                {
+                    w.Expansion = list.Position[i];
+                    w.Position = list.First[i];
+                    value = Expression(w, 1);
+                    if (w.Position != list.Limit[i]) Fail(w, "invalid template for element");
+                    w.Expansion = saved;
+                }
                 w.ScopeId = NewScope(w, outer);
                 Id type = list.TypeId;
                 if (Plain(w, type) == Auto)
@@ -907,6 +928,7 @@ export namespace luna::native
             w.ScopeId = outer;
         }
         Here(w, w.BreakLabel);
+        Cleanup(w, before, true);
         w.BreakCleanup = exitDepth;
         w.ContinueCleanup = nextDepth;
         w.BreakLabel = exit;

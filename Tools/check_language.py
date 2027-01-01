@@ -1715,6 +1715,16 @@ def check(folder, driver):
     rejects(indexed + "static_assert(Second<A>::i==1);")
     rejects(indexed + "static_assert(Second<A,B>::i==2);",26)
 
+    program("""struct Pair{int n;short k;};
+        constexpr int f(){int r=0;template for(auto v:Pair{40,2})r+=v;return r;}
+        static_assert(f()==42);int main(){return f();}""",revision=26)
+    program("""struct Pair{int n;short k;};
+        constexpr int f(){Pair p{39,1};template for(auto& v:p){++v;}return p.n+p.k;}
+        static_assert(f()==42);int main(){return f();}""")
+
+    accepts("""constexpr int f(){int n=0;template for(auto v:{1,2,3,4}){
+        if(v==1)continue;if(v==3)break;n+=v;}return n;}static_assert(f()==2);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
