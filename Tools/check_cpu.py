@@ -101,7 +101,12 @@ def emulated(folder, driver):
         assert present in features and absent not in features, (cpu, features)
         source = ('unsigned dot(unsigned *x,unsigned *y,int n){unsigned s=0;'
                   'for(int i=0;i<n;++i)s+=x[i]*y[i];return s;}'
-                  'int main(){unsigned x[97];for(int i=0;i<97;++i)x[i]=i;'
+                  'void scale(double* d,double* a,int n,double k,double b){'
+                  'for(int i=0;i<n;++i)d[i]=a[i]*k+b;}'
+                  'int main(){unsigned x[97];double a[97],d[97];'
+                  'for(int i=0;i<97;++i){x[i]=i;a[i]=0x1.0000002p0;}'
+                  'scale(d,a,97,0x1.ffffffcp-1,-1.);'
+                  'for(int i=0;i<97;++i)if(d[i]!=' + ('-0x1p-54' if fma else '0.') + ')return 2;'
                   'return dot(x,x,97)==299536?42:1;}')
         execute(folder, *prefix, driver, '-O3', '-e', source, '-o', 'test')
         execute(folder, *prefix, folder / 'test', status=42)

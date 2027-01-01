@@ -149,6 +149,8 @@ export namespace luna::native
         if (!(w.Features & CpuSse2)) w.NoVectorize = true;
         if ((w.Features & CpuAvx2) && cpu.Width != 128)
             w.VectorBits = (w.Features & CpuAvx512F) && cpu.Width != 256 ? 512 : 256;
+        w.RealBits = (w.Features & CpuAvx) && cpu.Width != 128 ? 256 : 128;
+        if ((w.Features & CpuAvx512F) && (!cpu.Width || cpu.Width == 512)) w.RealBits = 512;
         return true;
     }
 
@@ -162,6 +164,8 @@ export namespace luna::native
         Decimal(w, w.Optimization);
         Say(w, " vector=");
         Decimal(w, w.NoVectorize || w.Optimization < 2 ? 0 : w.VectorBits ? w.VectorBits : 128);
+        Say(w, " fp-vector=");
+        Decimal(w, w.NoVectorize || w.Optimization < 2 ? 0 : w.RealBits);
         Say(w, " contract=");
         Say(w, (w.Features & CpuFma) && w.Optimization >= 2 && w.Contract ? "on" : "off");
         Say(w, " features=");

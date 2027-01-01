@@ -3,7 +3,7 @@
     MIT Licensed Component
 */
 
-export import Native.FoldCode;
+export import Native.RealLoops;
 
 export namespace luna::native
 {
@@ -67,15 +67,15 @@ export namespace luna::native
 
     // Accept an invariant pointer in a plain stack slot or a pointer field
     // of a by-value local. Do not hoist a pointer through another pointer.
-    auto FoldArray(Workspace& w, const LoopTrace& trace, Id id, bool store = false) noexcept -> Id
+    auto FoldArray(Workspace& w, const LoopTrace& trace, Id id, bool store = false, Id type = UInt) noexcept -> Id
     {
         const auto& element = w.Tree[id];
-        if (element.Op != IndirectNode || LoopNumber(w, element.TypeId) != UInt) return 0;
+        if (element.Op != IndirectNode || MachineType(w, Unqualified(w, element.TypeId)) != type) return 0;
         const auto& address = w.Tree[element.Left];
         if (address.Op != '+' || !IndexUse(w, trace, address.Right)) return 0;
         const auto& pointer = w.Tree[address.Left];
         if (w.Shapes[pointer.TypeId].Kind != PointerType ||
-            LoopNumber(w, w.Shapes[pointer.TypeId].Base) != UInt ||
+            MachineType(w, Unqualified(w, w.Shapes[pointer.TypeId].Base)) != type ||
             (ObjectQualifiers(w, address.Left) & 2) ||
             (PointedQualifiers(w, address.Left) & (store ? 3u : 2u))) return 0;
         if (pointer.Op == VariableNode && pointer.Left < trace.Locals[0])
@@ -121,7 +121,123 @@ export namespace luna::native
         return FoldArray(w, trace, FoldOperand(w, trace, fold, condition.Left, true));
     }
 
-    auto MatchFold(Workspace& w, const LoopTrace& trace, ArrayFold& fold) noexcept -> bool
+    auto RealOperand(Workspace& w, const LoopTrace& trace, RealLoop& plan, Id id) noexcept -> Id
+    {
+        Id limit = trace.Count;
+        while (id)
+        {
+            const auto& value = w.Tree[id];
+            if (value.Op != VariableNode || value.Left < trace.Locals[0]) return id;
+            Id i = 1;
+            while (i < limit && trace.Locals[i] != value.Left) ++i;
+            if (i >= limit || w.Names[value.Left].TypeId != plan.TypeId) return 0;
+            plan.Used |= 1u << i;
+            limit = i;
+            id = trace.Values[i];
+        }
+        return 0;
+    }
+
+    auto RealInputAt(Workspace& w, const LoopTrace& trace, RealLoop& plan, Id index, Id id) noexcept -> bool
+    {
+        id = RealOperand(w, trace, plan, id);
+        if (!id) return false;
+        const auto& value = w.Tree[id];
+        auto& input = plan.Inputs[index];
+        if (value.Op == ConvertNode && value.TypeId == plan.TypeId && w.Tree[value.Left].Op == ImmediateNode)
+            id = value.Left;
+        const auto& source = w.Tree[id];
+        if (source.Op == ImmediateNode)
+        {
+            if (!Floating(source.TypeId))
+            {
+                if (!LoopNumber(w, source.TypeId)) return false;
+                Word magnitude = source.Value;
+                if (IsSigned(w, source.TypeId) && magnitude >> 63) magnitude = 0ull - magnitude;
+                if (magnitude > (1ull << (plan.TypeId == Float ? 24 : 53))) return false;
+            }
+            input.Bits = ConstantCast(w, source.Value, source.TypeId, plan.TypeId);
+            if (Floating(source.TypeId) && ConstantCast(w, input.Bits, plan.TypeId, source.TypeId) != source.Value)
+                return false;
+            return true;
+        }
+        if (value.Op == NegateNode && value.TypeId == plan.TypeId
+            && w.Tree[value.Left].Op == ImmediateNode && w.Tree[value.Left].TypeId == plan.TypeId)
+        {
+            input.Bits = w.Tree[value.Left].Value ^ (1ull << (plan.TypeId == Float ? 31 : 63));
+            return true;
+        }
+        if (Unqualified(w, value.TypeId) != plan.TypeId) return false;
+        if (value.Op == VariableNode && value.Left < trace.Locals[0] && !(ObjectQualifiers(w, id) & 2))
+            input.Slot = ScalarSlot(w, id);
+        else
+        {
+            input.Array = true;
+            input.Slot = FoldArray(w, trace, id, false, plan.TypeId);
+        }
+        return input.Slot != 0;
+    }
+
+    auto MatchRealMap(Workspace& w, const LoopTrace& trace, const ArrayFold& bounds, RealLoop& plan) noexcept -> bool
+    {
+        if (trace.Guard || trace.Count < 2 || trace.Locals[trace.Count - 1]) return false;
+        const auto& update = w.Tree[trace.Values[trace.Count - 1]];
+        plan.TypeId = Unqualified(w, update.TypeId);
+        if (plan.TypeId != Float && plan.TypeId != Double) return false;
+        plan.Output = FoldArray(w, trace, update.Left, true, plan.TypeId);
+        if (!plan.Output) return false;
+        Id left = update.Left;
+        Id right = update.Right;
+        if (update.Op == '=')
+        {
+            const auto& expr = w.Tree[RealOperand(w, trace, plan, update.Right)];
+            if (expr.TypeId != plan.TypeId || expr.Third != plan.TypeId) return false;
+            plan.Op = expr.Op;
+            left = expr.Left;
+            right = expr.Right;
+        }
+        else
+        {
+            if (update.Op < Compound || Common(w, plan.TypeId, w.Tree[right].TypeId) != plan.TypeId) return false;
+            plan.Op = update.Op - Compound;
+        }
+        if (plan.Op != '+' && plan.Op != '-' && plan.Op != '*' && plan.Op != '/') return false;
+        Id a = RealOperand(w, trace, plan, left);
+        Id b = RealOperand(w, trace, plan, right);
+        Id c = 0;
+        if (plan.Op == '+' || plan.Op == '-')
+        {
+            bool first = RealProduct(w, a, plan.TypeId);
+            if (first || RealProduct(w, b, plan.TypeId))
+            {
+                Id id = first ? a : b;
+                const auto& product = w.Tree[id];
+                plan.ProductFirst = first;
+                plan.Fused = CanContract(w, plan.TypeId) && id == (first ? left : right);
+                c = first ? b : product.Right;
+                b = first ? product.Right : product.Left;
+                if (first) a = product.Left;
+            }
+        }
+        plan.Count = c ? 3 : 2;
+        if (!RealInputAt(w, trace, plan, 0, a) || !RealInputAt(w, trace, plan, 1, b) ||
+            (c && !RealInputAt(w, trace, plan, 2, c))) return false;
+        if (plan.Used != (1u << (trace.Count - 1)) - 2u) return false;
+        // Do not hoist coefficients or pointers that an output store
+        // could modify through an earlier address-taking expression.
+        for (Id i = 1; i < trace.Values[0]; ++i)
+        {
+            if (w.Tree[i].Op != AddressNode) continue;
+            Id slot = ScalarSlot(w, w.Tree[i].Left);
+            if (!slot) continue;
+            if (slot == plan.Output || slot == bounds.Bound) return false;
+            for (Id j = 0; j < plan.Count; ++j)
+                if (plan.Inputs[j].Slot == slot) return false;
+        }
+        return true;
+    }
+
+    auto MatchCounted(Workspace& w, const LoopTrace& trace, ArrayFold& fold) noexcept -> bool
     {
         const auto& test = w.Tree[trace.Test];
         const auto& step = w.Tree[trace.Step];
@@ -136,7 +252,11 @@ export namespace luna::native
             || (ObjectQualifiers(w, test.Right) & 2) ||
             fold.CounterType != LoopNumber(w, w.Tree[test.Right].TypeId) ||
             fold.CounterType != LoopNumber(w, test.Third)) return false;
+        return true;
+    }
 
+    auto MatchFold(Workspace& w, const LoopTrace& trace, ArrayFold& fold) noexcept -> bool
+    {
         Id at = 1;
         while (at < trace.Count && trace.Locals[at]) ++at;
         if (at == trace.Count || at + 2 < trace.Count || trace.GuardAt > at) return false;
@@ -207,7 +327,10 @@ export namespace luna::native
     {
         ArrayFold fold{};
         if (w.Status || !trace.Step || !trace.Test || w.SiteCount || w.CodeSize > ImageLimit - 4096
-            || !MatchFold(w, trace, fold)) return;
+            || !MatchCounted(w, trace, fold)) return;
+        RealLoop plan{};
+        bool real = MatchRealMap(w, trace, fold, plan);
+        if (!real && !MatchFold(w, trace, fold)) return;
         for (Id i = trace.Fixups; i < w.Fixups; ++i)
             if (w.References[i].Target <= trace.Labels || w.References[i].Section) return;
         for (Id i = trace.Labels + 1; i <= w.LabelCount; ++i)
@@ -230,6 +353,12 @@ export namespace luna::native
         Id done = LabelId(w);
         Emit(w, IsSigned(w, fold.CounterType) ? 0x8e0f : 0x840f, 2);
         Relative(w, done);
+        if (real)
+        {
+            EmitRealMap(w, plan, done);
+            Here(w, done);
+            return;
+        }
         FoldSlot(w, 0, fold.Sum, false);
         FoldSlot(w, 8, fold.First);
         if (fold.Output) FoldSlot(w, 9, fold.Output);

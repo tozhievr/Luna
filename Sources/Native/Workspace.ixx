@@ -558,6 +558,7 @@ export namespace luna::native
         Id Optimization;
         Id Features;
         Id VectorBits;
+        Id RealBits;
         bool NoVectorize;
         bool Contract;
         LeafPlan Leaf;
