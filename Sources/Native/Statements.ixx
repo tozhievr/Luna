@@ -674,12 +674,36 @@ export namespace luna::native
         w.ScopeId = scope;
     }
 
+    auto CheckReturn(Workspace& w, Id type, Id value) noexcept -> void
+    {
+        auto& fn = w.Routines[w.Current];
+        Id source = value ? Unqualified(w, w.Tree[value].TypeId) : VoidType;
+        if (fn.PlaceholderResult)
+        {
+            source = Decay(w, source);
+            if (!source || (fn.DeducedResult && fn.DeducedResult != source))
+                Fail(w, "inconsistent deduced return type");
+            fn.DeducedResult = source;
+        }
+        else if (type == VoidType && source != VoidType)
+            Fail(w, "a void function cannot return a value");
+        else if (w.Shapes[type].Kind == ReferenceType)
+        {
+            Id expected = Unqualified(w, w.Shapes[type].Base);
+            if (source != expected && expected != Auto && !DerivedFrom(w, source, expected) &&
+                w.Shapes[source].Kind != RecordType)
+                Fail(w, "return would bind a reference to a temporary");
+        }
+        if (value && !fn.PlaceholderResult) CheckInitializer(w, type, value);
+    }
+
     auto Return(Workspace& w) noexcept -> void
     {
         Id type = w.Names[w.Routines[w.Current].SymbolId].TypeId;
         if (Kind(w) != ';')
         {
             Id value = Expression(w, 1);
+            CheckReturn(w, type, value);
             if (!w.Leaf.Result && (w.Leaf.Phase == LeafEntry || w.Leaf.Phase == LeafExit)) w.Leaf.Result = value;
             else w.Leaf.Phase = LeafRejected;
             if (w.Shapes[type].Kind == RecordType)
@@ -704,7 +728,8 @@ export namespace luna::native
                 Normalize(w, type);
             }
         }
-        else if (type != VoidType) Fail(w, "missing return value");
+        else if (type != VoidType && type != Auto) Fail(w, "missing return value");
+        else CheckReturn(w, type, 0);
         Need(w, ';');
         FinishExpression(w, true);
         if (w.CleanupCount)

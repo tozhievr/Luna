@@ -4295,6 +4295,7 @@ export namespace luna::native
             }
         }
         if (!type) Fail(w, "unknown function result type");
+        fn.PlaceholderResult = type == Auto;
         if (Eat(w, "requires"))
         {
             // Evaluate trailing constraints in the instantiated class

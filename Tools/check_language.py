@@ -1281,6 +1281,12 @@ def check(folder, driver):
         int main(){ S v{.x=9,.c=20}; return a.x+a.n+v.x+v.c; }""")
     rejects(anon + 'constexpr S a{.n=1}; constexpr int n=a.c;')
 
+    accepts('void f(){} void g(){return f();} auto h(bool b){if(b)return 1;return 2;}')
+    rejects('void f(){return 1;}')
+    rejects('auto f(bool b){if(b)return 1;return 0.0;}')
+    rejects('const double& f(const int& i){return i;}')
+    accepts('const int& f(const int& i){return i;}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
