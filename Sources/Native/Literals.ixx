@@ -32,7 +32,7 @@ export namespace luna::native
 
     auto CharacterArray(Id type) noexcept -> bool
     {
-        return type == Char || type == UChar || type == UShort || type == UInt || type == Int;
+        return type == Char || type == SChar || type == UChar || type == UShort || type == UInt || type == Int;
     }
 
     // A numeric escape contributes one code unit, while a Unicode

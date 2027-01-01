@@ -2181,6 +2181,18 @@ def check(folder, driver):
     """, status=42, revision=26)
     rejects('int main(){char s[2] = {"ab"};}', revision=29)
 
+    program("""
+        int kind(char) { return 1; }
+        int kind(signed char) { return 2; }
+        int kind(unsigned char) { return 3; }
+        int main() {
+            signed char c = -128;
+            unsigned char u = 255;
+            char letters[] = "abc";
+            return kind(letters[0]) + kind(c) + kind(u) == 6 && c == -128 && u == 255 ? 42 : 1;
+        }
+    """, status=42, revision=26)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

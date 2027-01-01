@@ -316,7 +316,7 @@ export namespace luna::native
                 initializer = w.Position;
                 Id element = w.Shapes[type].Base;
                 bool infer = w.Shapes[type].Kind == ArrayType && !w.Shapes[type].Count &&
-                    Kind(w) == '{' && !((element == Char || element == UChar) &&
+                    Kind(w) == '{' && !((element == Char || element == SChar || element == UChar) &&
                     w.Stream[w.Position + 1].Kind == String);
                 if (!infer) InferBound(w, type);
                 const auto& shape = w.Shapes[type];

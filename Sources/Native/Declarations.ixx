@@ -424,7 +424,7 @@ export namespace luna::native
         {
             bool positive = Eat(w, "unsigned");
             bool sign = !positive && Eat(w, "signed");
-            if (Eat(w, "char")) type = positive ? UChar : Char;
+            if (Eat(w, "char")) type = positive ? UChar : sign ? SChar : Char;
             else if (Eat(w, "short"))
             {
                 Eat(w, "int");
