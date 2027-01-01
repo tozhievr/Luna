@@ -2195,6 +2195,40 @@ export namespace luna::native
         array.Size = count * w.Shapes[array.Base].Size;
     }
 
+    auto DeclaratorValue(Workspace& w, Id symbol) noexcept -> void
+    {
+        auto& item = w.Names[symbol];
+        Id type = item.TypeId;
+        if (Take(w, '=') || Kind(w) == '{' || Kind(w) == '(')
+        {
+            item.Init = w.Position;
+            InferBound(w, type);
+            if (item.Kind == Constant)
+            {
+                if (type == Auto)
+                {
+                    Id saved = w.Position;
+                    Take(w, '&');
+                    Id target = Qualified(w);
+                    if (w.Names[target].Kind == Routine && (Kind(w) == ';' || Kind(w) == ','))
+                    {
+                        item.Kind = ObjectAlias;
+                        item.Offset = target;
+                        return;
+                    }
+                    w.Position = saved;
+                }
+                bool braces = Take(w, '{');
+                Id source = Int;
+                Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
+                if (type == Auto && Floating(source)) item.TypeId = source;
+                item.Value = ConstantCast(w, value, source, type);
+                if (braces) Need(w, '}');
+            }
+            else SkipValue(w);
+        }
+    }
+
     auto DefineMethod(Workspace& w, Id owner, Id result, Id flags) noexcept -> void
     {
         Complete(w, owner);
@@ -2218,7 +2252,23 @@ export namespace luna::native
         }
         else name = Eat(w, "operator") ? OperatorName(w) : Name(w);
         Id prototype = Find(w, w.ScopeId, name);
-        if (!prototype) Fail(w, "method has no declaration");
+        if (!prototype) Fail(w, "member has no declaration");
+        auto& previous = w.Names[prototype];
+        if (previous.Kind == Global || previous.Kind == Constant)
+        {
+            // A qualified declarator can define a static object, including
+            // one belonging to a class template specialization.
+            if (!(previous.Flags & Static) || previous.TypeId != result || previous.Init)
+                Fail(w, "conflicting static data member definition");
+            previous.Flags |= flags;
+            if ((flags & Immediate) && w.Shapes[result].Kind != ArrayType
+                && w.Shapes[result].Kind != RecordType && w.Shapes[result].Kind != PointerType)
+                previous.Kind = Constant;
+            DeclaratorValue(w, prototype);
+            Need(w, ';');
+            w.ScopeId = outer;
+            return;
+        }
         Id index = w.Functions + 1;
         Signature(w, owner, name, result, flags | SeparateDefinition);
         auto& fn = w.Routines[index];
@@ -2359,34 +2409,7 @@ export namespace luna::native
             auto& item = w.Names[symbol];
             item.Alignment = alignment;
             if (field) Member(w, owner, symbol, alignment);
-            if (Take(w, '=') || Kind(w) == '{' || Kind(w) == '(')
-            {
-                item.Init = w.Position;
-                InferBound(w, type);
-                if (constant)
-                {
-                    if (type == Auto)
-                    {
-                        Id saved = w.Position;
-                        Take(w, '&');
-                        Id target = Qualified(w);
-                        if (w.Names[target].Kind == Routine && (Kind(w) == ';' || Kind(w) == ','))
-                        {
-                            item.Kind = ObjectAlias;
-                            item.Offset = target;
-                            continue;
-                        }
-                        w.Position = saved;
-                    }
-                    bool braces = Take(w, '{');
-                    Id source = Int;
-                    Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
-                    if (type == Auto && Floating(source)) item.TypeId = source;
-                    item.Value = ConstantCast(w, value, source, type);
-                    if (braces) Need(w, '}');
-                }
-                else SkipValue(w);
-            }
+            DeclaratorValue(w, symbol);
         }
         while (Take(w, ','));
         Need(w, ';');
@@ -2932,6 +2955,15 @@ export namespace luna::native
             if (Kind(w) == '=' || Kind(w) == '{')
             {
                 Id variable = w.Position - 1;
+                if (!owner && !pattern.Count && variable >= pattern.Body + 3 &&
+                    w.Stream[variable - 1].Kind == Qualify)
+                {
+                    // An explicit static member specialization defines an
+                    // object in its class, not a new variable template.
+                    w.Position = pattern.Body;
+                    Declarators(w, 0, flags, alignment);
+                    return;
+                }
                 if (w.Stream[variable].Kind == '>' || w.Stream[variable].Kind == ShiftRight)
                 {
                     Id depth = 0;
