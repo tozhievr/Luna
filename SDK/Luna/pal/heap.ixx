@@ -5,6 +5,7 @@
 */
 
 import pal.config;
+import pal.native;
 import pal.winnt.core;
 
 export namespace luna::pal
@@ -14,7 +15,10 @@ export namespace luna::pal
         usize align = 16u
     ) noexcept -> void*
     {
-        return winnt::heap_alloc(bytes, align);
+        if constexpr (__luna_platform_type() == 1)
+            return winnt::heap_alloc(bytes, align);
+        else
+            return native::heap_alloc(bytes, align);
     }
 
     [[nodiscard]] inline auto heap_realloc(
@@ -23,11 +27,17 @@ export namespace luna::pal
         usize align = 16u
     ) noexcept -> void*
     {
-        return winnt::heap_realloc(ptr, new_bytes, align);
+        if constexpr (__luna_platform_type() == 1)
+            return winnt::heap_realloc(ptr, new_bytes, align);
+        else
+            return native::heap_realloc(ptr, new_bytes, align);
     }
 
     inline void heap_free(void* ptr, usize align = 16u) noexcept
     {
-        winnt::heap_free(ptr, align);
+        if constexpr (__luna_platform_type() == 1)
+            winnt::heap_free(ptr, align);
+        else
+            native::heap_free(ptr);
     }
 }

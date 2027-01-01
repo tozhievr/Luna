@@ -6,6 +6,7 @@
 
 export import pal.config;
 export import pal.heap;
+import pal.native;
 import pal.winnt.core;
 
 export namespace luna::pal
@@ -15,7 +16,10 @@ export namespace luna::pal
         page_prot prot = page_prot::read_write
     ) noexcept -> mem_region
     {
-        return winnt::alloc_pages(bytes, prot);
+        if constexpr (__luna_platform_type() == 1)
+            return winnt::alloc_pages(bytes, prot);
+        else
+            return native::alloc_pages(bytes, prot);
     }
 
     [[nodiscard]] inline auto protect_pages(
@@ -24,7 +28,10 @@ export namespace luna::pal
         page_prot prot
     ) noexcept -> pal_status
     {
-        return winnt::protect_pages(addr, bytes, prot);
+        if constexpr (__luna_platform_type() == 1)
+            return winnt::protect_pages(addr, bytes, prot);
+        else
+            return native::protect_pages(addr, bytes, prot);
     }
 
     [[nodiscard]] inline auto free_pages(
@@ -32,7 +39,10 @@ export namespace luna::pal
         usize bytes = 0u
     ) noexcept -> pal_status
     {
-        return winnt::free_pages(addr, bytes);
+        if constexpr (__luna_platform_type() == 1)
+            return winnt::free_pages(addr, bytes);
+        else
+            return native::free_pages(addr, bytes);
     }
 
     constexpr auto fill_bytes_n(
@@ -41,18 +51,18 @@ export namespace luna::pal
         usize len
     ) noexcept -> u8*
     {
-        if consteval
+        if !consteval
         {
-            for (usize i = 0; i < len; ++i)
+            if constexpr (__luna_platform_type() == 1)
             {
-                dst[i] = val;
+                return static_cast<u8*>(winnt::fast_fill_bytes(dst, val, len));
             }
-            return dst;
         }
-        else
+        for (usize i = 0; i < len; ++i)
         {
-            return static_cast<u8*>(winnt::fast_fill_bytes(dst, val, len));
+            dst[i] = val;
         }
+        return dst;
     }
 
     constexpr auto copy_bytes_n(
@@ -61,18 +71,18 @@ export namespace luna::pal
         usize len
     ) noexcept -> u8*
     {
-        if consteval
+        if !consteval
         {
-            for (usize i = 0; i < len; ++i)
+            if constexpr (__luna_platform_type() == 1)
             {
-                dst[i] = src[i];
+                return static_cast<u8*>(winnt::fast_copy_bytes(dst, src, len));
             }
-            return dst;
         }
-        else
+        for (usize i = 0; i < len; ++i)
         {
-            return static_cast<u8*>(winnt::fast_copy_bytes(dst, src, len));
+            dst[i] = src[i];
         }
+        return dst;
     }
 
     constexpr auto move_bytes_n(
@@ -81,32 +91,32 @@ export namespace luna::pal
         usize len
     ) noexcept -> u8*
     {
-        if consteval
+        if !consteval
         {
-            if (dst == src || len == 0u)
+            if constexpr (__luna_platform_type() == 1)
             {
-                return dst;
+                return static_cast<u8*>(winnt::fast_move_bytes(dst, src, len));
             }
-            if (dst < src)
-            {
-                for (usize i = 0; i < len; ++i)
-                {
-                    dst[i] = src[i];
-                }
-            }
-            else
-            {
-                for (usize i = len; i > 0u; --i)
-                {
-                    dst[i - 1u] = src[i - 1u];
-                }
-            }
+        }
+        if (dst == src || len == 0u)
+        {
             return dst;
+        }
+        if (dst < src)
+        {
+            for (usize i = 0; i < len; ++i)
+            {
+                dst[i] = src[i];
+            }
         }
         else
         {
-            return static_cast<u8*>(winnt::fast_move_bytes(dst, src, len));
+            for (usize i = len; i > 0u; --i)
+            {
+                dst[i - 1u] = src[i - 1u];
+            }
         }
+        return dst;
     }
 
     [[nodiscard]] constexpr auto compare_bytes_n(
@@ -115,38 +125,38 @@ export namespace luna::pal
         usize len
     ) noexcept -> i32
     {
-        if consteval
+        if !consteval
         {
-            for (usize i = 0; i < len; ++i)
+            if constexpr (__luna_platform_type() == 1)
             {
-                if (lhs[i] != rhs[i])
-                {
-                    return lhs[i] < rhs[i] ? -1 : 1;
-                }
+                return winnt::fast_compare_bytes(lhs, rhs, len);
             }
-            return 0;
         }
-        else
+        for (usize i = 0; i < len; ++i)
         {
-            return winnt::fast_compare_bytes(lhs, rhs, len);
+            if (lhs[i] != rhs[i])
+            {
+                return lhs[i] < rhs[i] ? -1 : 1;
+            }
         }
+        return 0;
     }
 
     constexpr auto fill_bytes(void* dst, u8 val, usize len) noexcept -> void*
     {
-        if consteval
+        if !consteval
         {
-            auto* p = static_cast<u8*>(dst);
-            for (usize i = 0; i < len; ++i)
+            if constexpr (__luna_platform_type() == 1)
             {
-                p[i] = val;
+                return winnt::fast_fill_bytes(dst, val, len);
             }
-            return dst;
         }
-        else
+        auto* p = static_cast<u8*>(dst);
+        for (usize i = 0; i < len; ++i)
         {
-            return winnt::fast_fill_bytes(dst, val, len);
+            p[i] = val;
         }
+        return dst;
     }
 
     constexpr auto copy_bytes(
@@ -155,20 +165,20 @@ export namespace luna::pal
         usize len
     ) noexcept -> void*
     {
-        if consteval
+        if !consteval
         {
-            auto* d = static_cast<u8*>(dst);
-            auto const* s = static_cast<u8 const*>(src);
-            for (usize i = 0; i < len; ++i)
+            if constexpr (__luna_platform_type() == 1)
             {
-                d[i] = s[i];
+                return winnt::fast_copy_bytes(dst, src, len);
             }
-            return dst;
         }
-        else
+        auto* d = static_cast<u8*>(dst);
+        auto const* s = static_cast<u8 const*>(src);
+        for (usize i = 0; i < len; ++i)
         {
-            return winnt::fast_copy_bytes(dst, src, len);
+            d[i] = s[i];
         }
+        return dst;
     }
 
     constexpr auto move_bytes(
@@ -177,16 +187,16 @@ export namespace luna::pal
         usize len
     ) noexcept -> void*
     {
-        if consteval
+        if !consteval
         {
-            auto* d = static_cast<u8*>(dst);
-            auto const* s = static_cast<u8 const*>(src);
-            return move_bytes_n(d, s, len);
+            if constexpr (__luna_platform_type() == 1)
+            {
+                return winnt::fast_move_bytes(dst, src, len);
+            }
         }
-        else
-        {
-            return winnt::fast_move_bytes(dst, src, len);
-        }
+        auto* d = static_cast<u8*>(dst);
+        auto const* s = static_cast<u8 const*>(src);
+        return move_bytes_n(d, s, len);
     }
 
     [[nodiscard]] constexpr auto compare_bytes(
@@ -195,15 +205,15 @@ export namespace luna::pal
         usize len
     ) noexcept -> i32
     {
-        if consteval
+        if !consteval
         {
-            auto const* a = static_cast<u8 const*>(lhs);
-            auto const* b = static_cast<u8 const*>(rhs);
-            return compare_bytes_n(a, b, len);
+            if constexpr (__luna_platform_type() == 1)
+            {
+                return winnt::fast_compare_bytes(lhs, rhs, len);
+            }
         }
-        else
-        {
-            return winnt::fast_compare_bytes(lhs, rhs, len);
-        }
+        auto const* a = static_cast<u8 const*>(lhs);
+        auto const* b = static_cast<u8 const*>(rhs);
+        return compare_bytes_n(a, b, len);
     }
 }
