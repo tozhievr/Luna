@@ -1513,6 +1513,7 @@ def check(folder, driver):
     program("""struct R{int a[2];}; constexpr R make(){return {{40,2}};}
         static_assert(make().a[1]==2);int main(){auto r=make();return r.a[0]+r.a[1];}""")
 
+    accepts("typedef struct {int i;} Pair; constexpr Pair p{42}; static_assert(p.i==42);")
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -582,7 +582,7 @@ export namespace luna::native
         return pack;
     }
 
-    auto Record(Workspace& w, Id flags, Id alignment) noexcept -> Id;
+    auto Record(Workspace& w, Id flags, Id alignment, bool alias = false) noexcept -> Id;
     auto ConstTruth(Workspace& w, Word value, Id type) noexcept -> bool;
     auto ConstDecision(Workspace& w) noexcept -> bool;
     auto ConstStep(Workspace& w, Id id, Id op, bool postfix) noexcept -> Word;
@@ -4753,7 +4753,9 @@ export namespace luna::native
 
     auto Typedef(Workspace& w, Id flags) noexcept -> void
     {
-        Id base = BaseType(w);
+        bool record = At(w, "struct") || At(w, "class") || At(w, "union");
+        bool definition = record && (w.Stream[w.Position + 1].Kind == '{' || w.Stream[w.Position + 2].Kind == '{');
+        Id base = definition ? Record(w, flags, 0, true) : BaseType(w);
         if (!base)
         {
             Fail(w, "unknown typedef target");
@@ -5696,7 +5698,7 @@ export namespace luna::native
         }
     }
 
-    auto Record(Workspace& w, Id flags, Id alignment) noexcept -> Id
+    auto Record(Workspace& w, Id flags, Id alignment, bool alias) noexcept -> Id
     {
         bool shared = At(w, "union");
         bool hidden = At(w, "class");
@@ -5780,7 +5782,7 @@ export namespace luna::native
             if (owner && !name && shared) AnonymousUnion(w, owner, type, flags, alignment);
             return 0;
         }
-        if (w.Current && !owner && !w.Specializing) return type;
+        if (alias || (w.Current && !owner && !w.Specializing)) return type;
         do
         {
             Id key = Name(w);
