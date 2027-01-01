@@ -41,6 +41,21 @@ export namespace luna::native
         scope.FirstFriend = grant;
     }
 
+    auto GrantTemplate(Workspace& w, Id kind, Id name, Id pattern) noexcept -> void
+    {
+        auto& scope = w.Regions[w.ScopeId];
+        Id parent = scope.Parent;
+        while (parent > 1 && (!w.Regions[parent].Owner || w.Regions[parent].Record))
+            parent = w.Regions[parent].Parent;
+        Id grant = Declare(w, w.ScopeId, 0, kind, 0, 0);
+        auto& item = w.Names[grant];
+        item.Previous = parent;
+        item.TokenId = name;
+        item.Offset = pattern;
+        item.Member = scope.FirstFriend;
+        scope.FirstFriend = grant;
+    }
+
     auto CheckAccess(Workspace& w, Id symbol) noexcept -> bool
     {
         return CanAccess(w, symbol) || Fail(w, "member is inaccessible in this context");
@@ -1019,10 +1034,13 @@ export namespace luna::native
         Id fuel = 1000000;
         Word value = 0;
         Id previous = w.ConstantReturn;
+        Id caller = w.ConstantFunction;
+        w.ConstantFunction = item.Offset;
         w.ConstantReturn = 0;
         if (!ConstBlock(w, value, fuel)) Fail(w, "constant function is missing a return");
         if (item.TypeId == Auto && w.ConstantReturn) w.Names[id].TypeId = w.ConstantReturn;
         w.ConstantReturn = previous;
+        w.ConstantFunction = caller;
         ConstContracts(w, fn, true, value);
         w.Position = resume;
         w.ScopeId = scope;
@@ -4474,7 +4492,7 @@ export namespace luna::native
         {
             if (Eat(w, "class") || Eat(w, "struct"))
             {
-                Name(w);
+                GrantTemplate(w, GenericRecord, Name(w), index);
                 Need(w, ';');
                 return;
             }
@@ -4649,6 +4667,7 @@ export namespace luna::native
         Id symbol = Declare(w, w.ScopeId, name, record ? GenericRecord : GenericFunction, 0, flags);
         w.Names[symbol].Offset = index;
         pattern.SymbolId = symbol;
+        if (owner && !pattern.Owner && !record) GrantTemplate(w, GenericFunction, name, index);
         if (Kind(w) == '{') Group(w);
         else if (!Take(w, ';')) Fail(w, "missing template declaration");
         if (record) Take(w, ';');

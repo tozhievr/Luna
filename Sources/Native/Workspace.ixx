@@ -423,6 +423,7 @@ export namespace luna::native
         Id EmittedSymbols;
         Id Recursion;
         Id ConstantReturn;
+        Id ConstantFunction;
         Id ReflectionCount;
         Id Reflections[SymbolLimit];
         Id InitializationDepth;

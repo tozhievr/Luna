@@ -356,19 +356,62 @@ export namespace luna::native
         return 0;
     }
 
+    auto FriendTemplate(Workspace& w, const Symbol& grant, Id target) noexcept -> bool
+    {
+        const auto& item = w.Names[target];
+        if (!target || grant.Kind != item.Kind || grant.TokenId != item.Name ||
+            grant.Previous != item.Scope) return false;
+        const auto& a = w.Patterns[grant.Offset];
+        const auto& b = w.Patterns[item.Offset];
+        if (a.Count != b.Count || a.Pack != b.Pack) return false;
+        for (Id i = 0; i < a.Count; ++i)
+            if (a.Types[i] != b.Types[i] || a.Templates[i] != b.Templates[i]) return false;
+        if (grant.Kind == GenericRecord) return true;
+        // Compare the parameter types modulo a renaming of template
+        // parameters. A different overload of the same name is not a friend.
+        Id left = a.Arguments + 1;
+        Id right = b.Arguments + 1;
+        Id end = w.Stream[a.Arguments].Link;
+        Id limit = w.Stream[b.Arguments].Link;
+        while (left < end && right < limit)
+        {
+            const auto& x = w.Stream[left++];
+            const auto& y = w.Stream[right++];
+            if (x.Kind != y.Kind) return false;
+            if (x.Kind != Identifier || x.Link == y.Link) continue;
+            Id i = 0;
+            while (i < a.Count && a.Names[i] != x.Link) ++i;
+            if (i < a.Count && b.Names[i] == y.Link) continue;
+            if (left <= a.Arguments + 2 || w.Stream[left - 2].Kind == ',' ||
+                (left < end && w.Stream[left].Kind != ',')) return false;
+        }
+        return left == end && right == limit;
+    }
+
     auto CanAccess(Workspace& w, Id symbol) noexcept -> bool
     {
         const auto& member = w.Names[symbol];
         if (!(member.Flags & (PrivateMember | ProtectedMember))) return true;
         const auto& owner = w.Regions[member.Scope];
         if (!owner.Record) return true;
+        Id function = w.ConstantFunction ? w.ConstantFunction : w.Current;
+        for (Id grant = owner.FirstFriend; grant; grant = w.Names[grant].Member)
+            if (w.Names[grant].Kind == GenericFunction &&
+                FriendTemplate(w, w.Names[grant], w.Routines[function].Origin)) return true;
         for (Id scope = w.ScopeId; scope; scope = w.Regions[scope].Parent)
         {
             Id record = w.Regions[scope].Record;
             if (!record) continue;
             if (record == owner.Record) return true;
             for (Id grant = owner.FirstFriend; grant; grant = w.Names[grant].Member)
-                if (w.Names[grant].TypeId == record) return true;
+            {
+                const auto& permission = w.Names[grant];
+                if (permission.TypeId == record) return true;
+                Id instance = w.Shapes[record].Generic;
+                if (permission.Kind == GenericRecord && instance &&
+                    FriendTemplate(w, permission, w.Patterns[w.Instances[instance].PatternId].SymbolId))
+                    return true;
+            }
             if (member.Flags & ProtectedMember)
                 for (Id base = w.Shapes[record].Base; base; base = w.Shapes[base].Base)
                     if (base == owner.Record) return true;

@@ -620,6 +620,19 @@ def check(folder, driver):
     static_assert(std::is_constructible_v<X,Tag,int,double>);
     static_assert(!std::is_constructible_v<X,int,int>);""")
 
+    program("""struct Vault {
+        private: int n=42;
+        template<class T> friend int read(T& v);
+    };
+    template<class U> int read(U& value){return value.n;}
+    int main(){Vault v;return read(v);}""")
+    rejects("""struct V{private:int x;template<class T>friend int read(T& v);};
+    template<class T> int other(T& v){return v.x;}
+    int main(){V v;return other(v);}""")
+    rejects("""struct V{private:int x;template<class T>friend int read(T& v);};
+    template<class T> int read(T* v){return v->x;}
+    int main(){V v;return read(&v);}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
