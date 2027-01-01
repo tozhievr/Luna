@@ -808,6 +808,34 @@ export namespace luna::native
 
     auto ConstBindings(Workspace& w, Id flags, bool reference = false) noexcept -> void;
 
+    auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver = 0,
+        Id object = 0, Id* referent = nullptr) noexcept -> Word;
+
+    auto ConstReference(Workspace& w, Id name, Id type) noexcept -> Id
+    {
+        Id source = Qualified(w);
+        const auto& original = w.Names[source];
+        if (original.Kind != Constant) return Fail(w, "expected a constant lvalue");
+        Id target = source;
+        Id conversion = Find(w, w.Shapes[original.TypeId].Scope, ConversionBase + type);
+        if (conversion && w.Names[conversion].Kind == Routine)
+        {
+            const auto& fn = w.Routines[w.Names[conversion].Offset];
+            if ((fn.Flags & ExplicitMember) || fn.Count) return Fail(w, "invalid implicit reference conversion");
+            if (!CheckAccess(w, conversion)) return 0;
+            if ((original.Flags & Immediate) && !(fn.Flags & ReadOnly))
+                return Fail(w, "non-const conversion on a constant object");
+            ConstInvoke(w, conversion, nullptr, 0, original.Value, source, &target);
+        }
+        if (!target || !ConstantLifetime(w, target)) return Fail(w, "invalid constant reference target");
+        Id actual = w.Names[target].TypeId;
+        if (Plain(w, type) != Auto && !SameValueType(w, Plain(w, type), actual))
+            return Fail(w, "incompatible constant reference types");
+        Id alias = Declare(w, w.ScopeId, name, ObjectAlias, actual, 0);
+        w.Names[alias].Offset = target;
+        return alias;
+    }
+
     auto ConstVariable(Workspace& w, Id type, bool immediate) noexcept -> Id
     {
         Id key = DeclaredName(w);
@@ -835,6 +863,9 @@ export namespace luna::native
             return local;
         }
         if (Kind(w) != '{' && Kind(w) != '(') Need(w, '=');
+        if (w.Shapes[type].Kind == ReferenceType && !RValueReference(w, type) &&
+            Kind(w) == Identifier && (w.Stream[w.Position + 1].Kind == ';' || w.Stream[w.Position + 1].Kind == ','))
+            return ConstReference(w, key, type);
         Word initial = 0;
         Id source = Int;
         if (Kind(w) == '{' && w.Shapes[type].Kind == RecordType)
@@ -1389,7 +1420,14 @@ export namespace luna::native
                     }
                     w.ConstantReturn = target;
                 }
-                else result = ConstExpr(w, 2, false, &w.ConstantReturn);
+                else
+                {
+                    Id target = w.Names[w.Routines[w.ConstantFunction].SymbolId].TypeId;
+                    if (w.Shapes[target].Kind == ReferenceType && Kind(w) == Identifier &&
+                        w.Stream[w.Position + 1].Kind == ';')
+                        w.ConstantReferent = Lookup(w, w.ScopeId, w.Stream[w.Position].Link);
+                    result = ConstExpr(w, 2, false, &w.ConstantReturn);
+                }
                 Need(w, ';');
                 w.ScopeId = outer;
                 return true;
@@ -1689,8 +1727,8 @@ export namespace luna::native
     }
 
 
-    auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver = 0,
-        Id object = 0) noexcept -> Word
+    auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver,
+        Id object, Id* referent) noexcept -> Word
     {
         const auto& item = w.Names[id];
         const auto& fn = w.Routines[item.Offset];
@@ -1757,7 +1795,7 @@ export namespace luna::native
                 continue;
             }
             Id param = Declare(w, w.ScopeId, arg.Name, Constant, arg.TypeId, 0);
-            w.Names[param].Value = Truncate(w, args[i], arg.TypeId);
+            w.Names[param].Value = StoredRecord(w, arg.TypeId) ? args[i] : Truncate(w, args[i], arg.TypeId);
         }
         if (fn.PackName)
         {
@@ -1772,6 +1810,8 @@ export namespace luna::native
         Word value = 0;
         Id previous = w.ConstantReturn;
         Id caller = w.ConstantFunction;
+        Id previousTarget = w.ConstantReferent;
+        w.ConstantReferent = 0;
         w.ConstantFunction = item.Offset;
         w.ConstantReturn = 0;
         if (!ConstBlock(w, value, fuel) && item.TypeId != VoidType)
@@ -1806,6 +1846,8 @@ export namespace luna::native
         }
         if (item.TypeId == Auto && w.ConstantReturn) w.Names[id].TypeId = w.ConstantReturn;
         w.ConstantReturn = previous;
+        if (referent) *referent = w.ConstantReferent;
+        w.ConstantReferent = previousTarget;
         w.ConstantFunction = caller;
         if (!w.ConstantFlow) ConstContracts(w, fn, true, value);
         w.Position = resume;

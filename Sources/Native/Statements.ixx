@@ -276,6 +276,16 @@ export namespace luna::native
                 }
                 else type = binding ? w.Tree[init].TypeId : Decay(w, w.Tree[init].TypeId);
             }
+            if (w.Shapes[type].Kind == ReferenceType && w.Shapes[w.Tree[init].TypeId].Conversion == type)
+            {
+                Id method = Find(w, w.Shapes[w.Tree[init].TypeId].Scope, ConversionBase + type);
+                if (w.Names[method].Flags & ExplicitMember)
+                {
+                    Fail(w, "explicit reference conversion requires a cast");
+                    return;
+                }
+                init = Call(w, method, AddressOf(w, init), 0);
+            }
             CheckInitializer(w, type, init);
             if (w.Shapes[type].Kind == ReferenceType) ReferenceBinding(w, type, init, cv, base == Auto);
             if (w.Shapes[type].Kind == PointerType && base != Auto &&

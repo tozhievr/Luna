@@ -1776,6 +1776,18 @@ def check(folder, driver):
     rejects("""struct x{int n;};constexpr int f(){x* p=nullptr;return p->n;}
         static_assert(f()==0);""")
 
+    program("""struct id{int n;constexpr operator int&(){return n;}};
+        constexpr int f(){id a{3};int& n=a;n++;return a.n;}
+        static_assert(f()==4);int main(){return f()+38;}""")
+    program("""struct id{int k,n;constexpr operator int&(){return n;}};
+        void inc(int& n){n++;}int main(){id a{20,21};inc(a);return a.k+a.n;}""")
+    program("""constexpr int f(){int i=40;int& a=i;a+=2;return i;}
+        static_assert(f()==42);int main(){return f();}""")
+    rejects("""struct id{int n;explicit operator int&(){return n;}};
+        int main(){id a{1};int& i=a;return i;}""")
+    rejects("""struct id{int n;constexpr operator int&(){int j=2;return j;}};
+        constexpr int f(){id a{1};int& i=a;return i;}static_assert(f()==2);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

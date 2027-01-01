@@ -159,7 +159,7 @@ export namespace luna::native
     {
         const auto& shape = w.Shapes[type];
         if (shape.Kind != RecordType) return false;
-        if (shape.Size > 8) return true;
+        if (shape.Size > 8 || w.Shapes[shape.Conversion].Kind == ReferenceType) return true;
         for (Id i = shape.First; i; i = w.Names[i].Member)
         {
             Id kind = w.Shapes[w.Names[i].TypeId].Kind;

@@ -308,9 +308,11 @@ export namespace luna::native
                     w.Tree[object].Slot = FrameSpace(w, expected);
                     arg = object;
                 }
-                if (source.Conversion && w.Shapes[type].Kind != ReferenceType)
+                if (source.Conversion && (w.Shapes[type].Kind != ReferenceType || source.Conversion == type))
                 {
                     Id conversion = Find(w, source.Scope, ConversionBase + source.Conversion);
+                    if (w.Names[conversion].Flags & ExplicitMember)
+                        return Fail(w, "explicit conversion requires a cast");
                     arg = Call(w, conversion, AddressOf(w, arg), 0);
                 }
                 arg = Convert(w, type, arg);
