@@ -5086,6 +5086,29 @@ export namespace luna::native
         return valid;
     }
 
+    // Only an ellipsis at the outer argument level belongs to this
+    // pack. An inner template-id may expand an unrelated pack of its own.
+    auto ArgumentExpansion(Workspace& w) noexcept -> Id
+    {
+        Id depth = 0;
+        for (Id at = w.Position; at <= w.Tokens; ++at)
+        {
+            Id op = w.Stream[at].Kind;
+            if (!op || op == ';' || op == ')' || op == '}') break;
+            if (!depth && op == ',') break;
+            if (!depth && op == Dots && w.Stream[at + 1].Kind != '[') return at;
+            if (op == '(' || op == '[' || op == '{') at = w.Stream[at].Link;
+            else if (op == '<') ++depth;
+            else if (op == '>' || op == ShiftRight)
+            {
+                Id amount = op == ShiftRight ? 2 : 1;
+                if (depth < amount) break;
+                depth -= amount;
+            }
+        }
+        return 0;
+    }
+
     auto Specialize(Workspace& w, Id symbol, Id supplied) noexcept -> Id
     {
         const auto& entry = w.Names[symbol];
@@ -5109,12 +5132,36 @@ export namespace luna::native
             if (pattern.Pack == i + 1)
             {
                 Id n = 0;
+                bool separator = i != 0;
                 while (Kind(w) && Kind(w) != '>' && Kind(w) != ShiftRight && !w.Status)
                 {
-                    if (i || n) Need(w, ',');
+                    if (separator) Need(w, ',');
+                    separator = true;
+                    Id expansion = ArgumentExpansion(w);
                     Id marker = Kind(w) == Identifier
                         ? Lookup(w, w.ScopeId, w.Stream[w.Position].Link) : 0;
-                    if (!pattern.Types[i] && At(w, "typename") && w.Substituting)
+                    if (expansion && expansion != w.Position + 1)
+                    {
+                        Id start = w.Position;
+                        Id pack = PackIn(w, start, expansion);
+                        Id saved = w.Expansion;
+                        Id half = w.HalfAngle;
+                        for (Id j = 0; j < w.Names[pack].Value && !w.Status; ++j)
+                        {
+                            if (pattern.Count + n >= GenericLimit)
+                                return Limit(w, "template argument pack too large");
+                            w.Expansion = j + 1;
+                            w.Position = start;
+                            w.HalfAngle = half;
+                            Word value = pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w, true);
+                            if (w.Position != expansion || (!value && !pattern.Types[i]))
+                                return Fail(w, "invalid expanded template argument");
+                            keys[pattern.Count + n++] = value;
+                        }
+                        w.Expansion = saved;
+                        w.Position = expansion + 1;
+                    }
+                    else if (!pattern.Types[i] && At(w, "typename") && w.Substituting)
                     {
                         // An absent dependent member is a failed match in
                         // an immediate context (e.g. void_t<typename T::x>).
@@ -5123,25 +5170,6 @@ export namespace luna::native
                         Id member = TypeName(w, true);
                         if (!member) return 0;
                         keys[pattern.Count + n++] = member;
-                    }
-                    else if (pattern.Types[i] && (At(w, "sizeof") || At(w, "alignof"))
-                        && w.Stream[w.Position + 1].Kind == '('
-                        && w.Stream[w.Stream[w.Position + 1].Link + 1].Kind == Dots)
-                    {
-                        Id start = w.Position;
-                        Id end = w.Stream[start + 1].Link;
-                        Id pack = PackIn(w, start + 2, end);
-                        Id saved = w.Expansion;
-                        for (Id j = 0; j < w.Names[pack].Value && !w.Status; ++j)
-                        {
-                            if (pattern.Count + n >= GenericLimit)
-                                return Limit(w, "template argument pack too large");
-                            w.Position = start;
-                            w.Expansion = j + 1;
-                            keys[pattern.Count + n++] = ConstExpr(w, 2, true);
-                        }
-                        w.Expansion = saved;
-                        w.Position = end + 2;
                     }
                     else if (w.Names[marker].Kind == PackArgument &&
                         w.Stream[w.Position + 1].Kind == Dots)

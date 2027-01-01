@@ -588,6 +588,13 @@ def check(folder, driver):
         return *v;
     }""")
 
+    accepts("""template<class... T> struct Count {static constexpr int n=sizeof...(T);};
+    template<class T> using Wrap=T*;
+    template<class... T> using Test=Count<Wrap<T>...,int>;
+    template<class... T> using Refs=Count<T&&...>;
+    static_assert(Test<int,long>::n==3 && Test<>::n==1);
+    static_assert(Refs<int,long>::n==2);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
