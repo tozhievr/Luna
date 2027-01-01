@@ -74,6 +74,36 @@ def check(root):
     error = compile_source('-I', 'first', '-I', 'second', 'Query.cpp', status=1)
     assert b'module name does not match import path' in error.stderr
 
+    # The declared name is independent of source spelling and input order.
+    (root / 'first/Part.cppm').write_text(
+        'export module product.math:ops; export int add(int x){return x+2;}')
+    (root / 'second/API.cppm').write_text(
+        'module; export module product.math; export import :ops;')
+    (root / 'Details.cppm').write_text(
+        'export module product.detail; export int n(); module :private; '
+        'int secret(){return 40;} int n(){return secret();}')
+    (root / 'User.cpp').write_text(
+        'import product.detail; import product.math; int main(){return add(n());}')
+    inputs = ['User.cpp', 'first/Part.cppm', 'second/API.cppm', 'Details.cppm']
+    for order in (inputs, reversed(inputs)):
+        compile_source(*order, '-o', 'modules')
+        execute(root, './modules', status=42)
+    compile_source('--emit=bmi', 'Details.cppm')
+    assert (root / 'Details.bmi').is_file()
+    (root / 'Other.cpp').write_text('import product.detail; int main(){return n()+2;}')
+    compile_source('-fmodule-file=product.detail=Details.bmi', 'Other.cpp', '-o', 'private')
+    execute(root, './private', status=42)
+    (root / 'Other.cpp').write_text('import product.detail; int main(){return secret();}')
+    compile_source('Details.cppm', 'Other.cpp', status=1)
+    compile_source('Details.cppm', 'Details.cppm', 'Other.cpp', status=1)
+    compile_source('--emit=bmi', 'Details.cppm', '-o', 'Details.cppm', status=1)
+    assert (root / 'Details.cppm').read_text().startswith('export module')
+    for source in ['module; int main(){}', 'export module trial; module :private; export int n;',
+                   'export module trial:part; module :private;', 'import :ops;',
+                   'export module trial; module :private; module :private;']:
+        (root / 'BadModule.cpp').write_text(source)
+        compile_source('--check', 'BadModule.cpp', status=1)
+
     (root / 'Base.ixx').write_text('''export namespace base {
         int Sum(int x, int y){return x+y;}
         int Sum(int x){return x;}

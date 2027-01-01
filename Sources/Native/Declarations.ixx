@@ -4857,6 +4857,24 @@ export namespace luna::native
                 if (ConstBlock(w, result, fuel)) Fail(w, "return in consteval block");
                 continue;
             }
+            auto& file = w.Files[w.File];
+            if (file.Named && At(w, "module") && w.Stream[w.Position + 1].Kind == ':')
+            {
+                w.Position += 2;
+                if (owner || w.ScopeId != 1 || file.PrivateFragment || file.Stem + 4 != file.Length ||
+                    !Eat(w, "private") || !Need(w, ';'))
+                {
+                    Fail(w, "invalid private module fragment");
+                    return;
+                }
+                file.PrivateFragment = true;
+                continue;
+            }
+            if (file.PrivateFragment && At(w, "export"))
+            {
+                Fail(w, "cannot export from a private module fragment");
+                return;
+            }
             Id modifiers = flags;
             Id alignment = 0;
             Word annotations = 0;

@@ -11,7 +11,8 @@ export namespace luna::native
     // describe the same external entity share a body or a storage label.
     auto UnitSymbol(Workspace& w, const Symbol& item) noexcept -> bool
     {
-        if (!item.Name || (item.Flags & Static) || !w.Files[item.ModuleId].Input ||
+        const auto& file = w.Files[item.ModuleId];
+        if (!item.Name || (item.Flags & Static) || (!file.Input && !file.Named) ||
             w.Regions[item.Scope].Record) return false;
         if (item.Kind == Global)
             return !(item.Flags & (ReadOnly | Immediate)) || (item.Flags & (External | Inline));

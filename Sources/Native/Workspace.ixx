@@ -52,6 +52,9 @@ export namespace luna::native
         Id State;
         bool Input;
         bool Named;
+        bool PrivateFragment;
+        Id Prefix;
+        Id Stem;
         Word Visible[ModuleLimit / 64];
         Word Exports[ModuleLimit / 64];
     };

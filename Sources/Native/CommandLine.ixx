@@ -13,6 +13,7 @@ export namespace luna::native
     struct Invocation
     {
         const char* Inputs[ModuleLimit];
+        Id Units[ModuleLimit];
         const char* Output;
         const char* Expression;
         const char* Library;
@@ -35,7 +36,7 @@ export namespace luna::native
 
     auto Usage(Workspace& w) noexcept -> int
     {
-        Say(w, "usage: luna [--target=linux|windows|macos|nextos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp ...]] [-o output]\n");
+        Say(w, "usage: luna [--target=linux|windows|macos|nextos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp|module.cppm ...]] [-o output]\n");
         Say(w, "       luna [--std=26|29] [--stdlib-dir=dir|--stdlib=none] [--color=never] --check module.ixx\n");
         Say(w, "       luna --target=nextos [--entry=name] [--vela-package=id] [--vela-page=4096|16384] [--vela-publisher=hex] main.cpp [-o app.vela]\n");
         Say(w, "       luna [--check|--emit=exe] -e source [-o output]\n");
@@ -178,12 +179,13 @@ export namespace luna::native
         if ((w.Options & AbiInfo) && (!job.Object || job.Target >= 2 || job.Check)) return Usage(w);
         if (job.Object) w.Options |= ObjectFile;
         for (Id i = 0; i < job.Count; ++i)
-            if (!InterfaceSource(job.Inputs[i], Length(job.Inputs[i]), job.Check)) return MissingOption(w, job.Inputs[i]);
+            if (!InterfaceSource(job.Inputs[i], Length(job.Inputs[i]), job.Check || job.Count > 1)) return MissingOption(w, job.Inputs[i]);
         if (!job.Output && job.Count)
         {
             if (job.Object || archives.Emit)
             {
-                Id n = Length(job.Inputs[0]) - 3;
+                Id n = Length(job.Inputs[0]);
+                n -= Same(job.Inputs[0] + n - 5, ".cppm", 5) ? 4 : 3;
                 for (Id i = 0; i < n; ++i) job.DefaultName[i] = job.Inputs[0][i];
                 const char* ext = archives.Emit ? "bmi" : job.Target == 1 ? "obj" : "o";
                 for (Id i = 0; i <= Length(ext); ++i) job.DefaultName[n + i] = ext[i];
@@ -283,17 +285,23 @@ export namespace luna::native
                 w.Root[i] = path[i];
                 if (path[i] == '/' || path[i] == '\\') w.RootLength = i + 1;
             }
-            bool primary = archives.Emit || (job.Check && Same(path + length - 4, ".ixx", 4));
-            if (primary) InterfaceRoot(w, path, length);
+            if (archives.Emit || !Same(path + length - 4, ".cpp", 4))
+                InterfaceRoot(w, path, length);
             Id source = ModuleId(w, path, length);
             if (!source) break;
-            if (w.Files[source].State)
+            if (w.Files[source].Input)
             {
                 Fail(w, "duplicate translation unit");
                 break;
             }
-            w.Files[source].Input = true;
-            Visit(w, source, false, primary);
+            job.Units[unit] = source;
+            if (!RegisterInput(w, source)) break;
+        }
+        for (Id unit = 0; unit < job.Count && !w.Status; ++unit)
+        {
+            Id source = job.Units[unit];
+            InputRoot(w, w.Files[source]);
+            Visit(w, source, false);
         }
         if (w.Status || !Index(w) || !AllocationSupport(w, job))
         {

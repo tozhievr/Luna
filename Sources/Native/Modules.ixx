@@ -24,25 +24,58 @@ export namespace luna::native
         return id;
     }
 
-    auto ImportName(Workspace& w, Module* primary = nullptr) noexcept -> Id
+    auto ImportName(Workspace& w, Module* primary = nullptr, bool header = false) noexcept -> Id
     {
         char path[224];
         Id length = w.RootLength;
         for (Id i = 0; i < length; ++i) path[i] = w.Root[i];
+        auto& unit = w.Files[w.File];
+        Id stem = 0;
+        if (!header && Take(w, ':'))
+        {
+            if (!unit.Named || !unit.Stem) return Fail(w, "partition outside a named module");
+            stem = unit.Stem;
+            if (stem < unit.Prefix || length + (stem - unit.Prefix) >= 215)
+                return Limit(w, "partition path too long");
+            for (Id i = unit.Prefix; i < stem; ++i) path[length++] = unit.Path[i];
+            path[length++] = '-';
+        }
         for (;;)
         {
             if (!Take(w, Identifier)) return Fail(w, "expected file-based module name");
             const auto& part = w.Stream[w.Position - 1];
             if (length > 215 || part.Length > 215 - length) return Limit(w, "import path too long");
             for (Id i = 0; i < part.Length; ++i) path[length++] = w.Source[part.Begin + i];
-            if (!Take(w, '.')) break;
-            path[length++] = '/';
+            if (Take(w, '.')) path[length++] = '/';
+            else if (header && !stem && Take(w, ':'))
+            {
+                stem = length;
+                path[length++] = '-';
+            }
+            else break;
         }
         if (!Need(w, ';')) return 0;
+        if (header)
+        {
+            unit.Named = true;
+            unit.Prefix = w.RootLength;
+            unit.Stem = stem ? stem : length;
+        }
         path[length++] = '.';
         path[length++] = 'i';
         path[length++] = 'x';
         path[length++] = 'x';
+        // Explicit inputs can live in different directories. Their
+        // declared names have priority over implicit file-based imports.
+        for (Id i = 1; i <= w.Modules; ++i)
+        {
+            const auto& file = w.Files[i];
+            if (!file.Input || !file.Named || (primary && i == w.File)) continue;
+            if (file.Length - file.Prefix != length - w.RootLength ||
+                !Same(file.Path + file.Prefix, path + w.RootLength, length - w.RootLength)) continue;
+            if (primary) return Fail(w, "duplicate module interface");
+            return i;
+        }
         if (primary)
         {
             // A primary interface can be compiled under any source name.
@@ -55,9 +88,41 @@ export namespace luna::native
         return ModuleId(w, path, length);
     }
 
+    auto ModuleHeader(Workspace& w, const Module& file) noexcept -> bool
+    {
+        w.Position = file.First;
+        if (At(w, "module") && w.Stream[w.Position + 1].Kind == ';')
+        {
+            w.Position += 2;
+            if (!At(w, "export") || !Is(w, w.Position + 1, "module"))
+                return Fail(w, "expected named interface after global module fragment");
+        }
+        return true;
+    }
+
+    // Register identities before resolving imports so that neither the
+    // command-line order nor the physical file name determines visibility.
+    auto RegisterInput(Workspace& w, Id id) noexcept -> bool
+    {
+        auto& file = w.Files[id];
+        w.File = id;
+        w.Position = 0;
+        file.Input = true;
+        file.Prefix = w.RootLength;
+        if (!Read(w, file, false) || !Scan(w, file) || !ModuleHeader(w, file)) return false;
+        if (Eat(w, "export") && Eat(w, "module")) return ImportName(w, &file, true) == id;
+        return true;
+    }
+
+    auto InputRoot(Workspace& w, const Module& file) noexcept -> void
+    {
+        w.RootLength = file.Prefix;
+        for (Id i = 0; i < file.Prefix; ++i) w.Root[i] = file.Path[i];
+    }
+
     // Only export import contributes to the transitive interface. A module
     // reached twice shares tokens, names and code, even in a diamond graph.
-    auto Visit(Workspace& w, Id id, bool imported, bool primary = false) noexcept -> bool
+    auto Visit(Workspace& w, Id id, bool imported) noexcept -> bool
     {
         auto& file = w.Files[id];
         if (file.State == 2) return true;
@@ -66,19 +131,23 @@ export namespace luna::native
         w.File = id;
         w.Position = 0;
         // A command-line source already occupies its range in the input pool.
-        if (!file.End && (imported ? !ReadImport(w, file) : !Read(w, file, false))) return false;
-        if (!Scan(w, file)) return false;
-        w.Position = file.First;
+        if (!file.First)
+        {
+            if (!file.End && (imported ? !ReadImport(w, file) : !Read(w, file, false))) return false;
+            if (!Scan(w, file)) return false;
+            file.Prefix = w.RootLength;
+        }
+        if (!ModuleHeader(w, file)) return false;
         file.Exports[id / 64] |= 1ull << (id % 64);
         file.Visible[id / 64] |= 1ull << (id % 64);
         // A named interface may repeat the identity of its import path.
-        if ((imported || primary) && At(w, "export"))
+        if (At(w, "export"))
         {
             Id first = w.Position++;
             if (Eat(w, "module"))
             {
-                file.Named = true;
-                if (ImportName(w, primary ? &file : nullptr) != id)
+                Module* identity = !file.Named && !imported ? &file : nullptr;
+                if (ImportName(w, identity, true) != id)
                     return Fail(w, "module name does not match import path");
             }
             else w.Position = first;
@@ -87,6 +156,11 @@ export namespace luna::native
         {
             Id start = w.Position;
             bool reexport = Eat(w, "export");
+            if (file.Named && At(w, "module") && w.Stream[w.Position + 1].Kind == ':')
+            {
+                w.Position = start;
+                break;
+            }
             if (At(w, "module")) return Fail(w, "module identity comes from the file path");
             if (!Eat(w, "import"))
             {
@@ -95,7 +169,10 @@ export namespace luna::native
             }
             Id dependency = ImportName(w);
             Id resume = w.Position;
-            if (!dependency || !Visit(w, dependency, true)) return false;
+            if (!dependency) return false;
+            if (w.Files[dependency].Input) InputRoot(w, w.Files[dependency]);
+            if (!Visit(w, dependency, true)) return false;
+            if (w.Files[dependency].Input) InputRoot(w, file);
             w.File = id;
             w.Position = resume;
             for (Id i = 0; i < ModuleLimit / 64; ++i)
