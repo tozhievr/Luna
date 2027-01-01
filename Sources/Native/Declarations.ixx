@@ -2547,10 +2547,57 @@ export namespace luna::native
         return ReflectDeclaration(w, result);
     }
 
+    auto StaticArray(Workspace& w, Id* resultType) noexcept -> Word
+    {
+        Need(w, '(');
+        Id start = w.Position;
+        Id type = TypeName(w);
+        if (!type || Kind(w) != '{')
+        {
+            w.Position = start;
+            Word range = ConstExpr(w, 2, false, &type);
+            Need(w, ')');
+            if (!MetaSpan(w, type)) return Fail(w, "expected a constant range");
+            return MetaSubscript(w, type, range, resultType);
+        }
+        const auto& instance = w.Instances[w.Shapes[type].Generic];
+        const auto& model = w.Names[w.Patterns[instance.PatternId].SymbolId];
+        Id element = static_cast<Id>(instance.Keys[0]);
+        if (!Is(w, model.Name, "initializer_list") || !Is(w, w.Regions[model.Scope].Owner, "std") ||
+            !element || element > w.Types || !w.Shapes[element].Size || w.Shapes[element].Size > 8 ||
+            w.Shapes[element].Kind == PointerType || w.Shapes[element].Kind == ReferenceType)
+            return Fail(w, "expected an initializer_list of small constant values");
+        Need(w, '{');
+        start = w.Position;
+        Id count = 0;
+        while (Kind(w) && Kind(w) != '}' && !w.Status)
+        {
+            ++count;
+            SkipValue(w);
+            if (!Take(w, ',')) break;
+        }
+        Id first = StaticWords(w, count);
+        w.Position = start;
+        for (Id i = 0; i < count && !w.Status; ++i)
+        {
+            if (i) Need(w, ',');
+            Id from = 0;
+            Word value = ConstExpr(w, 2, false, &from);
+            w.StaticData[first + i] = ConstantCast(w, value, from, element);
+        }
+        if (count) Take(w, ',');
+        Need(w, '}');
+        Need(w, ')');
+        Id pointer = PointerTo(w, element);
+        if (resultType) *resultType = pointer;
+        return ConstField(w, pointer, StaticPointer(w, element, first, count), resultType);
+    }
+
     auto MetaCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
     {
         const auto& function = w.Names[id];
         Id name = function.Name;
+        if (Is(w, name, "define_static_array")) return StaticArray(w, resultType);
         if (function.Kind == GenericFunction) return MetaConstant(w, name, resultType);
         if (resultType) *resultType = function.TypeId;
         Need(w, '(');
@@ -2567,12 +2614,6 @@ export namespace luna::native
         {
             if (argument != ReflectionInfo) return Fail(w, "expected a reflection");
             return Substitute(w, info, Is(w, name, "can_substitute"));
-        }
-        if (Is(w, name, "define_static_array"))
-        {
-            Need(w, ')');
-            if (!MetaSpan(w, argument)) return Fail(w, "expected a constant reflection range");
-            return MetaSubscript(w, argument, info, resultType);
         }
         Id access = CurrentAccess;
         if (w.Routines[function.Offset].Count > 1 && Take(w, ',')) access = MetaContext(w);

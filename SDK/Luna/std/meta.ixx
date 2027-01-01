@@ -4,6 +4,8 @@
     Author Email : tozhievr@gmail.com
 */
 
+export import std.utility;
+
 export namespace std::meta
 {
     using info = decltype(^^::);
@@ -200,6 +202,9 @@ export namespace std::meta
 
 export namespace std
 {
+    template <typename t>
+    consteval const t* define_static_array(initializer_list<t> values);
+
     consteval meta::info_span define_static_array(meta::info_span values);
     consteval const char* define_static_string(const char* value);
 

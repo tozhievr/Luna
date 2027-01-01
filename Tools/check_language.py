@@ -985,6 +985,15 @@ def check(folder, driver):
         int main() { return *p == ^^int && saved == name && saved[4] == 'a' ? 42 : 0; }
     """)
 
+    program("""
+        import std.meta;
+        constexpr auto a = std::define_static_array(std::initializer_list<int>{-4, 3 * 7, 2, });
+        static_assert(a[0] == -4 && a[2] == 2);
+        int main() { int i=1; return a[i]*a[i+1]; }
+    """)
+    rejects("import std.meta; constexpr auto a=std::define_static_array(std::initializer_list<int>{}); "
+            "static_assert(a[0]);")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
