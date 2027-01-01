@@ -39,6 +39,12 @@ export namespace luna::native
         return kind == GenericAlias || kind == GenericRecord || kind == GenericValue || kind == Concept;
     }
 
+    auto TemplateMatches(Id parameter, Id argument) noexcept -> bool
+    {
+        return parameter == GenericRecord ? argument == GenericRecord || argument == GenericAlias :
+            parameter == argument;
+    }
+
     auto GrantAccess(Workspace& w, Id type) noexcept -> void
     {
         type = Unqualified(w, type);
@@ -5607,9 +5613,10 @@ export namespace luna::native
                     else Group(w);
                 }
                 if (depth) Need(w, '>');
-                if (!Eat(w, "class") && !Eat(w, "typename"))
-                    Fail(w, "expected a template template parameter");
-                pattern.Templates[i] = 1;
+                if (Eat(w, "class") || Eat(w, "typename")) pattern.Templates[i] = GenericRecord;
+                else if (Eat(w, "auto")) pattern.Templates[i] = GenericValue;
+                else if (Eat(w, "concept")) pattern.Templates[i] = Concept;
+                else Fail(w, "expected a template template parameter");
             }
             else if (!Eat(w, "class") && !Eat(w, "typename"))
             {
@@ -5794,8 +5801,21 @@ export namespace luna::native
                 {
                     for (Id i = 0; i < pattern.Count; ++i)
                     {
+                        if (pattern.Defaults[i] && first.Defaults[i])
+                            Fail(w, "template argument already has a default");
                         if (!pattern.Defaults[i]) pattern.Defaults[i] = first.Defaults[i];
                     }
+                }
+            }
+            if (Kind(w) != '<')
+            {
+                bool defaults = false;
+                for (Id i = 0; i < pattern.Count && !w.Status; ++i)
+                {
+                    if (pattern.Packs[i] && i + 1 != pattern.Count)
+                        Fail(w, "a class template parameter pack must be last");
+                    if (pattern.Defaults[i]) defaults = true;
+                    else if (defaults && !pattern.Packs[i]) Fail(w, "missing template parameter default");
                 }
             }
             if (Kind(w) == '<')
@@ -5887,6 +5907,7 @@ export namespace luna::native
             if (!name) name = w.Stream[w.Position - 1].Link;
             if (owner && name == w.Regions[w.Shapes[owner].Scope].Owner)
                 name = OperatorBase + '{';
+            if (flags & Virtual) Fail(w, "a member function template cannot be virtual");
             pattern.Arguments = w.Position;
             Id primary = Find(w, w.ScopeId, name);
             if (!owner && w.Names[primary].Kind == GenericRecord
@@ -6489,7 +6510,7 @@ export namespace luna::native
         if (pattern.Templates[slot])
         {
             Id id = ReflectedSymbol(w, info);
-            if (!TemplateName(w.Names[id].Kind)) return false;
+            if (!TemplateMatches(pattern.Templates[slot], w.Names[id].Kind)) return false;
             key = id;
         }
         else if (pattern.Types[slot])
@@ -6737,7 +6758,7 @@ export namespace luna::native
             else if (pattern.Templates[i])
             {
                 keys[i] = Qualified(w);
-                if (!keys[i] || !TemplateName(w.Names[static_cast<Id>(keys[i])].Kind))
+                if (!keys[i] || !TemplateMatches(pattern.Templates[i], w.Names[static_cast<Id>(keys[i])].Kind))
                     return Fail(w, "invalid template template argument");
             }
             else if (pattern.Types[i]) keys[i] = ValueKey(w, pattern.Types[i]);

@@ -1384,6 +1384,17 @@ def check(folder, driver):
     program("""constexpr int f(){auto p=new int[2]{40,2};int r=p[0]+p[1];
         delete[] p;return r;}static_assert(f()==42); int main(){return f();}""")
 
+    accepts("""template<class T> concept Tiny=sizeof(T)==1;
+        template<class T> constexpr auto size=sizeof(T);
+        template<template<class> concept C> constexpr bool test=C<char>;
+        template<template<class> auto V> constexpr auto value=V<char>;
+        static_assert(test<Tiny> && value<size> == 1);""")
+    rejects('template<class T>struct X{};template<template<class> auto V>struct Y{};Y<X> y;')
+    rejects('template<class T=int,class U>struct X{};')
+    rejects('template<class... T,class U>struct X{};')
+    rejects('template<class T=int>struct X;template<class T=int>struct X{};')
+    rejects('struct A{template<class T> virtual void f(T);};')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
