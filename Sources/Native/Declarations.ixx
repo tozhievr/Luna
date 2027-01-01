@@ -601,31 +601,14 @@ export namespace luna::native
         return false;
     }
 
-    auto ConstCall(Workspace& w, Id id) noexcept -> Word
+    auto ConstInvoke(Workspace& w, Id id, Word* args, Id count) noexcept -> Word
     {
         const auto& item = w.Names[id];
         const auto& fn = w.Routines[item.Offset];
         if (!fn.Body || !(fn.Flags & Immediate))
             return Fail(w, "constant evaluation requires a constexpr definition");
         if (++w.Recursion > 128) return Limit(w, "constant call depth exceeded");
-        Word args[ArgumentLimit]{};
-        Id count = 0;
-        Need(w, '(');
-        while (Kind(w) && Kind(w) != ')')
-        {
-            if (count == fn.Count) return Fail(w, "too many constant arguments");
-            Id param = w.Arguments[fn.First + count].TypeId;
-            if (w.Shapes[Plain(w, param)].Kind == ArrayType)
-            {
-                Id source = Qualified(w);
-                if (w.Names[source].Kind != Global)
-                    return Fail(w, "constant array reference requires a global");
-                args[count++] = source;
-            }
-            else args[count++] = ConstExpr(w, 2);
-            if (!Take(w, ',')) break;
-        }
-        Need(w, ')');
+        if (count > fn.Count) return Fail(w, "too many constant arguments");
         Id resume = w.Position;
         Id file = w.File;
         Id scope = w.ScopeId;
@@ -649,6 +632,13 @@ export namespace luna::native
             Id param = Declare(w, w.ScopeId, arg.Name, Constant, arg.TypeId, 0);
             w.Names[param].Value = Truncate(w, args[i], arg.TypeId);
         }
+        if (fn.PackName)
+        {
+            Id start = w.Symbols + 1 - fn.PackCount;
+            Id pack = Declare(w, w.ScopeId, fn.PackName, PackArgument, 0, 0);
+            w.Names[pack].Offset = start;
+            w.Names[pack].Value = fn.PackCount;
+        }
         w.Position = fn.Body;
         Id fuel = 1000000;
         Word value = 0;
@@ -658,6 +648,55 @@ export namespace luna::native
         w.File = file;
         --w.Recursion;
         return Truncate(w, value, item.TypeId);
+    }
+
+    auto ConstCall(Workspace& w, Id id) noexcept -> Word
+    {
+        const auto& fn = w.Routines[w.Names[id].Offset];
+        Word args[ArgumentLimit]{};
+        Id count = 0;
+        Need(w, '(');
+        while (Kind(w) && Kind(w) != ')')
+        {
+            if (count == fn.Count) return Fail(w, "too many constant arguments");
+            Id param = w.Arguments[fn.First + count].TypeId;
+            if (w.Shapes[Plain(w, param)].Kind == ArrayType)
+            {
+                Id source = Qualified(w);
+                if (w.Names[source].Kind != Global)
+                    return Fail(w, "constant array reference requires a global");
+                args[count++] = source;
+            }
+            else args[count++] = ConstExpr(w, 2);
+            if (!Take(w, ',')) break;
+        }
+        Need(w, ')');
+        return ConstInvoke(w, id, args, count);
+    }
+
+    auto ConstPackCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
+    {
+        Id index = w.Names[id].Offset;
+        Word keys[GenericLimit]{};
+        Word args[ArgumentLimit]{};
+        Id count = 0;
+        Need(w, '(');
+        while (Kind(w) && Kind(w) != ')' && !w.Status)
+        {
+            if (count + 1 >= GenericLimit || count >= ArgumentLimit)
+                return Limit(w, "too many constant arguments in pack");
+            Id type = 0;
+            args[count] = ConstExpr(w, 2, false, &type);
+            keys[++count] = Decay(w, type);
+            if (!Take(w, ',')) break;
+        }
+        Need(w, ')');
+        keys[0] = count;
+        Id routine = Instantiate(w, index, keys);
+        if (!routine || w.Names[routine].Kind != Routine)
+            return Fail(w, "cannot deduce constant function pack");
+        if (resultType) *resultType = w.Names[routine].TypeId;
+        return ConstInvoke(w, routine, args, count);
     }
 
     auto Requirements(Workspace& w) noexcept -> bool;
@@ -1353,7 +1392,17 @@ export namespace luna::native
             Id dereferences = 0;
             while (Take(w, '*')) ++dereferences;
             type = TypeName(w);
-            if (!type) type = w.Names[Qualified(w)].TypeId;
+            if (!type)
+            {
+                Id symbol = Qualified(w);
+                if (w.Names[symbol].Kind == PackArgument && !w.Names[symbol].Member)
+                {
+                    Id position = PackPosition(w, symbol);
+                    if (!position) return Fail(w, "unexpanded pack in sizeof");
+                    symbol = w.Names[symbol].Offset + position - 1;
+                }
+                type = w.Names[symbol].TypeId;
+            }
             while (dereferences && !w.Status)
             {
                 type = Decay(w, type);
@@ -1450,6 +1499,9 @@ export namespace luna::native
             w.Position = saved;
             const auto& shape = w.Shapes[w.Names[arg].TypeId];
             const auto& pattern = w.Patterns[w.Names[id].Offset];
+            if (pattern.Count == 1 && pattern.Pack && !pattern.Types[0] &&
+                w.Stream[pattern.Arguments + 1].Link == pattern.Names[0])
+                return ConstPackCall(w, id, resultType);
             if (shape.Kind == ArrayType && pattern.Count == 1 && pattern.Types[0])
             {
                 Word keys[GenericLimit]{};

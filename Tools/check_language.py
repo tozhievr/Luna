@@ -57,6 +57,14 @@ def check(folder, driver):
     rejects('template<class...T> using Bad=T...[2]; using X=Bad<int,char>;')
     rejects('template<class...T> int get(T...v){return v...[2];} int main(){return get(1,2);}')
 
+    program("""template<class... T> constexpr int second(T... values) {
+        return values...[1] + sizeof(values...[0]);
+    }
+    static_assert(second(12,38) == 42);
+    static_assert(second(2ull,34) == 42);
+    int main(){return second(12,38);}""")
+    rejects('template<class...T> constexpr int at(T... v){return v...[1];} static_assert(at(42)==42);')
+
     print('Native language checks passed')
 
 
