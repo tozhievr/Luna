@@ -2574,6 +2574,8 @@ export namespace luna::native
                     else if (w.Shapes[expected].Kind == RecordType)
                     {
                         Id source = Decay(w, type);
+                        if (binding == '&' && !Is(w, first + 1, "const") &&
+                            !Is(w, first - 1, "const") && w.Shapes[source].Kind != RecordType) return 0;
                         if (w.Shapes[source].Conversion != expected &&
                             !Constructible(w, expected, &source, 1, false, false)) return 0;
                     }
@@ -2685,6 +2687,9 @@ export namespace luna::native
                     for (Id i = 0; i < pattern.Count; ++i)
                     {
                         if (token.Link != pattern.Names[i]) continue;
+                        // The nested-name-specifier of T::member is a
+                        // non-deduced context. Another parameter supplies T.
+                        if (w.Stream[pos + 1].Kind == Qualify) continue;
                         if (pattern.Pack == i + 1)
                         {
                             // A nested use in an alias such as format_string<T...>

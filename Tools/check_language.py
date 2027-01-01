@@ -2091,6 +2091,12 @@ def check(folder, driver):
         int main() { Cursor first{1}; Cursor second{42}; first = second; return first.n; }
     """)
 
+    program("""
+        struct Context { using iterator = int*; int n; };
+        template<class T> int read(typename T::iterator it, T const& ctx) { return *it + ctx.n; }
+        int main() { int n = 19; return read(&n, Context{23}); }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
