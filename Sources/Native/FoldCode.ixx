@@ -94,6 +94,8 @@ export namespace luna::native
     auto PackedFold(Workspace& w, const ArrayFold& fold, Id lanes) noexcept -> void
     {
         bool pair = fold.Second && fold.Second != fold.First;
+        bool unaligned = (w.Features & CpuSse3) != 0;
+        bool multiply = (w.Features & CpuSse41) != 0;
         Emit(w, 0xc0ef0f66, 4); // pxor xmm0,xmm0
         Emit(w, 0xc9ef0f66, 4); // pxor xmm1,xmm1
         if (fold.Mask)
@@ -108,7 +110,8 @@ export namespace luna::native
         Here(w, loop);
         for (Id i = 0; i < lanes; i += 4)
         {
-            Emit(w, 0x88546f0f41f3ull, 6); // movdqu xmm2,[r8+rcx*4+disp8]
+            // LDDQU is available for unaligned loads starting with SSE3.
+            Emit(w, unaligned ? 0x8854f00f41f2ull : 0x88546f0f41f3ull, 6);
             One(w, static_cast<Byte>(4 * i));
             if (fold.Mask)
             {
@@ -124,8 +127,17 @@ export namespace luna::native
             }
             if (pair)
             {
-                Emit(w, 0x895c6f0f41f3ull, 6); // movdqu xmm3,[r9+rcx*4+disp8]
+                Emit(w, unaligned ? 0x895cf00f41f2ull : 0x895c6f0f41f3ull, 6);
                 One(w, static_cast<Byte>(4 * i));
+            }
+            if (fold.Second && multiply)
+            {
+                // PMULLD keeps precisely the low 32 bits of all four lanes.
+                Emit(w, pair ? 0xd340380f66ull : 0xd240380f66ull, 5);
+                Emit(w, (i & 4) ? 0xcafe0f66 : 0xc2fe0f66, 4);
+            }
+            else if (pair)
+            {
                 Emit(w, 0xf5e2700f66ull, 5); // pshufd xmm4,xmm2,245
                 Emit(w, 0xf5eb700f66ull, 5); // pshufd xmm5,xmm3,245
                 Emit(w, 0xd3f40f66, 4); // pmuludq xmm2,xmm3
@@ -144,10 +156,10 @@ export namespace luna::native
             else Emit(w, (i & 4) ? 0xcafe0f66 : 0xc2fe0f66, 4);
         }
         NextPackedGroup(w, lanes, loop);
-        HorizontalFold(w, fold.Second != 0);
+        HorizontalFold(w, fold.Second && !multiply);
     }
 
-    // Explicit architecture profiles only. EVEX disp8 is scaled by the
+    // EVEX disp8 is scaled by the
     // vector width. VEX disp8 is a byte offset. Keep XMM6..15 preserved.
     auto WideFold(Workspace& w, const ArrayFold& fold, Id lanes) noexcept -> void
     {

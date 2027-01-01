@@ -178,7 +178,8 @@ def check(folder, driver, architecture):
     for level, scalar in [(0, False), (1, False), (2, False), (3, False), (3, True)]:
         path = folder / f'loops{level}-{int(scalar)}'
         obj = path.with_suffix('.o')
-        options = [f'-march={architecture or "x86-64"}']
+        wide = architecture in ('x86-64-v3', 'x86-64-v4')
+        options = [f'-march={architecture}'] if architecture != 'sse3' else ['-march=x86-64', '-msse3']
         if scalar:
             options.append('-fno-vectorize')
         execute(folder, driver, '-c', f'-O{level}', *options, source, '-o', obj)
@@ -193,9 +194,11 @@ def check(folder, driver, architecture):
             assert ('(%r8,%rcx,4)' in code) == eligible, (symbol, level)
             packed = eligible and symbol != 'partial' and not scalar
             assert ('paddd' in code) == packed, (symbol, level)
-            product = 'vpmulld' if architecture else 'pmuludq'
+            product = 'vpmulld' if wide else 'pmulld' if architecture == 'x86-64-v2' else 'pmuludq'
+            assert ('lddqu' in code) == (packed and architecture in ('sse3', 'x86-64-v2'))
+            assert ('pmuludq' in code) == (packed and symbol != 'sum' and product == 'pmuludq')
             assert (product in code) == (packed and symbol != 'sum'), (symbol, level)
-            assert ('vzeroupper' in code) == bool(packed and architecture)
+            assert ('vzeroupper' in code) == (packed and wide)
             assert ('%zmm' in code) == (packed and architecture == 'x86-64-v4')
             assert not re.search(r'\bmfence\b', code)
         print(f'O{level} scalar={scalar} ordered folds, masks, empty inputs and aliasing passed')
@@ -204,7 +207,8 @@ def check(folder, driver, architecture):
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--driver', type=Path, default=ROOT / 'build/luna')
-    parser.add_argument('--arch', choices=['x86-64-v3', 'x86-64-v4'])
+    parser.add_argument('--arch', default='x86-64',
+                        choices=['x86-64', 'sse3', 'x86-64-v2', 'x86-64-v3', 'x86-64-v4'])
     args = parser.parse_args()
     with TemporaryDirectory(prefix='luna-loops-') as directory:
         check(Path(directory), args.driver.resolve(), args.arch)

@@ -261,7 +261,7 @@ export namespace luna::native
         Id loop = w.CodeSize;
         for (Id i = 0; i < 4; ++i)
         {
-            Emit(w, 0x646f0ff3, 4); // movdqu xmm4,[rdi+rcx*8+disp]
+            Emit(w, (w.Features & CpuSse3) ? 0x64f00ff2 : 0x646f0ff3, 4); // lddqu or movdqu
             One(w, 0xcf);
             One(w, static_cast<Byte>(16 * i));
             if (odd)
