@@ -40,17 +40,16 @@ export namespace std
 
 namespace luna::text_detail
 {
-    inline void compile_error_invalid_format() noexcept
-    {
-    }
-
-    [[noreturn]] inline void fail_format(char const* msg)
+    [[noreturn]] constexpr void fail_format(char const* msg)
     {
         if consteval
         {
-            compile_error_invalid_format();
+            throw msg;
         }
-        throw std::format_error(msg);
+        else
+        {
+            throw std::format_error(msg);
+        }
     }
 
     [[nodiscard]] constexpr auto cstr_len(char const* s) noexcept -> std::size_t
@@ -1399,7 +1398,12 @@ export namespace std
             int v = 0;
             while (it < end && *it >= char_t('0') && *it <= char_t('9'))
             {
-                v = v * 10 + static_cast<int>(*it - char_t('0'));
+                int digit = static_cast<int>(*it - char_t('0'));
+                if (v > (numeric_limits<int>::max() - digit) / 10)
+                {
+                    return false;
+                }
+                v = v * 10 + digit;
                 ++it;
             }
             out_val = v;
@@ -2623,6 +2627,25 @@ export namespace std
         template <typename... args_t>
         struct format_validator
         {
+            template <typename t>
+            static constexpr void validate_width(size_t current, size_t target)
+            {
+                using type = decay_t<t>;
+                if constexpr (!is_integral_v<type> || is_same_v<type, bool> || is_same_v<type, char>)
+                {
+                    if (current == target)
+                    {
+                        luna::text_detail::fail_format("width or precision requires an integer");
+                    }
+                }
+            }
+
+            static constexpr void check_width(size_t target)
+            {
+                size_t current = 0u;
+                (validate_width<args_t>(current++, target), ...);
+            }
+
             static constexpr void check_field(
                 size_t id,
                 string_view spec,
@@ -2746,7 +2769,8 @@ export namespace std
                             string_view sub_id = spec_part.substr(k + 1u, nc - (k + 1u));
                             if (sub_id.empty())
                             {
-                                (void)pc.next_arg_id();
+                                size_t width_id = pc.next_arg_id();
+                                format_validator<args_t...>::check_width(width_id);
                             }
                             else
                             {
@@ -2758,6 +2782,7 @@ export namespace std
                                     luna::text_detail::fail_format("invalid nested argument id");
                                 }
                                 pc.check_arg_id(static_cast<size_t>(sid));
+                                format_validator<args_t...>::check_width(static_cast<size_t>(sid));
                             }
                             k = nc;
                         }

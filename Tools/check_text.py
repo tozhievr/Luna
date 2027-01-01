@@ -153,7 +153,33 @@ int main()
 }
 """
 
+PRINT = r"""import std.text;
+
+int main()
+{
+    std::print("Luna {} ", 29);
+    std::println("{{{0}}} {1:04x}", "Moon", 42);
+    std::println("{1} {0}", 7, 19);
+    std::println("{} {} {}", true, -17, 18446744073709551615ull);
+    std::println("{:>{}} {:.{}f}", 42, 5, 3.14159, 2);
+    std::println("{0:.{1}f}", 3.14159, 3);
+    std::println("Привет, {}", "мир");
+    auto dynamic = std::input();
+    std::println(std::runtime_format(dynamic), 42);
+    try
+    {
+        std::println(std::runtime_format("{"), 1);
+        return 1;
+    }
+    catch (std::format_error const&)
+    {
+        return 0;
+    }
+}
+"""
+
 CASES = (
+    ('Print', PRINT, b"result={}\n", "Luna 29 {Moon} 002a\n19 7\ntrue -17 18446744073709551615\n   42 3.14\n3.142\nПривет, мир\nresult=42\n".encode()),
     ('ScanResult', SCANRESULT, b"", b""),
     ('Numbers', NUMBERS, b"", b""),
     ('Match', MATCH, b"", b""),
@@ -163,9 +189,26 @@ CASES = (
 )
 
 
+REJECTED = (
+    ('"{"', "unclosed"),
+    ('"}"', "unmatched"),
+    ('"{} {}", 1', "argument index out of range"),
+    ('"{0} {}", 1, 2', "indexing"),
+    ('"{:d}", "word"', "invalid format type"),
+    ('"{:>{}}", 42, "wide"', "width or precision requires an integer"),
+    ('"{0:.{1}f}", 3.14, false', "width or precision requires an integer"),
+    ('"{9999999999999999}", 1', "invalid argument id"),
+)
+
+
 def check(folder, driver, sdk, wine=False):
     for std in (26, 29):
         options = (driver, f'--std={std}', f'--stdlib-dir={sdk}')
+        for arguments, message in REJECTED:
+            source = 'import std.text;\nint main() { std::println(' + arguments + '); }'
+            result = execute(folder, *options, '--check', '-e', source, status=1)
+            assert b'<command-line>:2:' in result.stderr, result.stderr
+            assert message.encode() in result.stderr, result.stderr
         for name, program, data, expected in CASES:
             source = folder / f'{name}.cpp'
             source.write_text(program)
