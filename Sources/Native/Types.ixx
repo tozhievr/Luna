@@ -83,7 +83,9 @@ export namespace luna::native
     constexpr Id CppLinkage = 2147483648u;
     constexpr Id Variadic = 4194304;
     constexpr Id NoUniqueAddress = 2097152;
+    // This bit has separate meanings on variables and routines.
     constexpr Id ConstInit = 1048576;
+    constexpr Id ImmediateOnly = 1048576;
     constexpr Id SecondaryBase = 524288;
     constexpr Id RayExport = 262144;
     constexpr Id NoThrow = 131072;

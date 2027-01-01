@@ -4144,7 +4144,8 @@ export namespace luna::native
             }
             else if (Eat(w, "mutable")) flags |= MutableMember;
             else if (Eat(w, "inline")) flags |= Inline;
-            else if (Eat(w, "constexpr") || Eat(w, "consteval")) flags |= Immediate;
+            else if (Eat(w, "constexpr")) flags |= Immediate;
+            else if (Eat(w, "consteval")) flags |= Immediate | ImmediateOnly;
             else if (Eat(w, "constinit")) flags |= ConstInit;
             else if (Eat(w, "static")) flags |= Static;
             else if (Eat(w, "extern"))
@@ -4856,7 +4857,8 @@ export namespace luna::native
         if (flags & ClosureBody)
         {
             if (!Eat(w, "mutable")) flags |= ReadOnly;
-            if (Eat(w, "constexpr") || Eat(w, "consteval")) flags |= Immediate;
+            if (Eat(w, "constexpr")) flags |= Immediate;
+            else if (Eat(w, "consteval")) flags |= Immediate | ImmediateOnly;
         }
         Id memberCv = Qualifiers(w);
         if (memberCv & 1) flags |= ReadOnly;
@@ -5152,6 +5154,8 @@ export namespace luna::native
                     Id target = Qualified(w);
                     if (w.Names[target].Kind == Routine && (Kind(w) == ';' || Kind(w) == ','))
                     {
+                        if (w.Routines[w.Names[target].Offset].Flags & ImmediateOnly)
+                            Fail(w, "cannot store the address of an immediate function");
                         item.Kind = ObjectAlias;
                         item.Offset = target;
                         return;

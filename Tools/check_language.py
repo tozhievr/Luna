@@ -1472,6 +1472,15 @@ def check(folder, driver):
             return count==4?42:count;
         }""")
 
+    program("""consteval int mode(int v){if consteval {return v+1;}else{return 0;}}
+        int main(){return mode(40+1);}""")
+    rejects('consteval int f(int n){return n;} int g(int n){return f(n);}')
+    rejects('consteval int f(){return 42;} constexpr auto p=&f;')
+    rejects('constexpr auto t=^^int; auto p=&t;')
+
+    program("""consteval int f(int n){auto p=new int(n);int x=*p;delete p;return x;}
+        int main(){constexpr int x=42;return f(x);}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

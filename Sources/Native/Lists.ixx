@@ -11,6 +11,12 @@ export namespace luna::native
     auto ConstantNumber(Workspace& w, Id node, Word& value) noexcept -> bool
     {
         const auto& item = w.Tree[node];
+        if (item.Op == VariableNode && (w.Names[item.Left].Flags & Immediate) &&
+            w.Names[item.Left].Kind == Local && item.TypeId <= Double)
+        {
+            value = w.Names[item.Left].Value;
+            return true;
+        }
         if (item.Op == ImmediateNode)
         {
             value = item.Value;
@@ -146,10 +152,12 @@ export namespace luna::native
 
     auto CheckInitializer(Workspace& w, Id type, Id value) noexcept -> void
     {
-        if (type == Auto || !value) return;
+        if (!value) return;
         const auto& node = w.Tree[value];
         bool list = node.Op == ListNode && (node.Flags & Braced) && !node.TypeId;
         Id source = list ? w.Tree[node.Left].TypeId : node.TypeId;
+        if (w.Shapes[source].Kind == PointerType && w.Shapes[source].Base == ReflectionInfo)
+            Fail(w, "reflection pointers must remain constant expressions");
         if (ScopedEnumeration(w, source) && (type <= ULong || Floating(type)))
             Fail(w, "scoped enumeration requires an explicit conversion");
         if (list) CheckList(w, type, node.Left, true);

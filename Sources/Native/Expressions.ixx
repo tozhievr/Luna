@@ -77,6 +77,7 @@ export namespace luna::native
         const auto& item = w.Names[symbol];
         const auto& fn = w.Routines[item.Offset];
         if (fn.Owner && !member) return Fail(w, "expected a static function");
+        if (fn.Flags & ImmediateOnly) return Fail(w, "cannot store the address of an immediate function");
         Id type = NewType(w, FunctionType, 8, 8);
         w.Shapes[type].Base = item.TypeId;
         w.Shapes[type].Count = item.Offset;
@@ -141,7 +142,36 @@ export namespace luna::native
             if (!match || !FitsCallback(w, type, match))
                 return Fail(w, "no overload matches the function pointer signature");
         }
+        if (w.Routines[w.Names[match].Offset].Flags & ImmediateOnly)
+            return Fail(w, "cannot store the address of an immediate function");
         return Make(w, FunctionNode, type, w.Names[match].Offset);
+    }
+
+    auto ImmediateCall(Workspace& w, const Function& fn, Id args) noexcept -> Id
+    {
+        Word words[ArgumentLimit]{};
+        Id count = 0;
+        for (Id arg = args; arg && !w.Status; arg = w.Tree[arg].Next)
+        {
+            if (count >= fn.Count || !ConstantNumber(w, arg, words[count]))
+                return Fail(w, "immediate function needs constant arguments");
+            Id type = Plain(w, w.Arguments[fn.First + count].TypeId);
+            words[count] = ConstantCast(w, words[count], w.Tree[arg].TypeId, type);
+            ++count;
+        }
+        Id before = w.LiveAllocations;
+        ++w.EvaluationDepth;
+        Word value = ConstInvoke(w, fn.SymbolId, words, count);
+        --w.EvaluationDepth;
+        if (w.LiveAllocations != before) return Fail(w, "allocation survives immediate invocation");
+        Id result = w.Names[fn.SymbolId].TypeId;
+        if (w.Shapes[result].Kind == PointerType && PointerObject(w, value))
+        {
+            Id id = Declare(w, w.ScopeId, 0, Constant, result, Immediate);
+            w.Names[id].Value = value;
+            return Variable(w, id);
+        }
+        return Value(w, result, value);
     }
 
     auto Call(Workspace& w, Id symbol, Id receiver, Id args, Id target = 0) noexcept -> Id
@@ -190,6 +220,8 @@ export namespace luna::native
         if (!index) return 0;
         const auto& fn = w.Routines[index];
         const auto& entry = w.Names[fn.SymbolId];
+        if ((fn.Flags & ImmediateOnly) && !fn.Owner && !(w.Routines[w.Current].Flags & ImmediateOnly))
+            return ImmediateCall(w, fn, args);
         if (Plain(w, entry.TypeId) == Auto) InferResult(w, fn.SymbolId);
         if (fn.Owner && !receiver)
         {
