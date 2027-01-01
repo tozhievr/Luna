@@ -3903,17 +3903,32 @@ export namespace std
         }
     };
 
-    template <typename facet_t>
-    [[nodiscard]] inline auto use_facet(locale const&) -> facet_t const&
+    // These are the two facets installed by the built-in locale.
+    namespace detail
     {
-        static facet_t const instance;
-        return instance;
+        template <typename facet_t>
+        inline constexpr bool installed_facet_v =
+            is_same_v<facet_t, ctype<char>> || is_same_v<facet_t, ctype<wchar_t>>;
     }
 
     template <typename facet_t>
     [[nodiscard]] inline auto has_facet(locale const&) noexcept -> bool
     {
-        return true;
+        return detail::installed_facet_v<facet_t>;
+    }
+
+    template <typename facet_t>
+    [[nodiscard]] inline auto use_facet(locale const&) -> facet_t const&
+    {
+        if constexpr (detail::installed_facet_v<facet_t>)
+        {
+            static facet_t const instance;
+            return instance;
+        }
+        else
+        {
+            throw bad_cast();
+        }
     }
 
     template <typename char_t>

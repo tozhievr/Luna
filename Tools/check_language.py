@@ -1993,6 +1993,22 @@ def check(folder, driver):
             static_assert(!std::is_aggregate_v<User> && std::is_empty_v<Child>);
         """, revision)
 
+    program("""
+        import std.text;
+        import std.exception;
+        struct Missing : std::locale::facet { Missing() = delete; };
+        int main() {
+            std::locale loc;
+            if (!std::has_facet<std::ctype<char>>(loc)) return 1;
+            if (!std::has_facet<std::ctype<wchar_t>>(loc)) return 2;
+            if (std::has_facet<Missing>(loc)) return 3;
+            if (std::use_facet<std::ctype<char>>(loc).toupper('b') != 'B') return 4;
+            try { std::use_facet<Missing>(loc); }
+            catch (std::bad_cast const&) { return 42; }
+            return 5;
+        }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
