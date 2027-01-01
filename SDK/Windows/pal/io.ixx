@@ -9,6 +9,17 @@ import Luna.IO;
 
 export namespace luna::pal
 {
+    [[noreturn]] void process_exit(i32 status) noexcept
+    {
+        (void)luna_exit(status);
+        __builtin_trap();
+    }
+
+    [[noreturn]] void process_abort() noexcept
+    {
+        process_exit(3);
+    }
+
     auto console_read_stdin(void* data, u64 size) noexcept -> u64
     {
         long n = luna_read(0, data, size);

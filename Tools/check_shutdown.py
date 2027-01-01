@@ -97,7 +97,29 @@ extern "C" int run()
 CASES = ((GLOBALS, b'CBA'), (LOCALS, b'CXYBA'), (NESTED, b'BXJA'), (ZERO, b'42'))
 
 
+def explicit_exit(folder, driver, sdk):
+    source = r'''import std;
+void finish() { std::println("complete"); }
+int main()
+{
+    if (std::atexit(finish)) return 1;
+    std::print("started ");
+    TERMINATE
+}
+'''
+    cases = (('std::exit(42);', b'started complete\n'), ('std::_Exit(42);', b''))
+    for terminate, expected in cases:
+        exe = folder / 'exit'
+        out = folder / 'out'
+        execute(folder, driver, '-O3', f'--stdlib-dir={sdk}/Luna', '-e',
+                source.replace('TERMINATE', terminate), '-o', exe)
+        with out.open('wb') as writer:
+            result = subprocess.run([exe], stdout=writer, timeout=10)
+        assert result.returncode == 42 and out.read_bytes() == expected, terminate
+
+
 def check(folder, driver, sdk):
+    explicit_exit(folder, driver, sdk)
     caller = folder / 'caller.c'
     caller.write_text('int run(void); int main(void) { return run(); }\n')
     options = (driver, '-I', sdk / 'Linux')

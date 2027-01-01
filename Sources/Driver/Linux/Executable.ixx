@@ -61,7 +61,10 @@ export namespace luna::native
             else if (fn.Count == 2 && Is(w, name, "luna_munmap")) number = 11;
             else if (!fn.Count && Is(w, name, "luna_yield")) number = 24;
             else if (!fn.Count && Is(w, name, "luna_fork")) number = 57;
+            else if (!fn.Count && Is(w, name, "luna_getpid")) number = 39;
             else if (fn.Count == 1 && Is(w, name, "luna_exit")) number = 60;
+            else if (fn.Count == 2 && Is(w, name, "luna_kill")) number = 62;
+            else if (fn.Count == 1 && Is(w, name, "luna_exit_group")) number = 231;
             else if (fn.Count == 4 && Is(w, name, "luna_wait4")) number = 61;
             else if (!fn.Count && Is(w, name, "luna_gettid")) number = 186;
             else if (fn.Count == 2 && Is(w, name, "luna_thread"))
@@ -137,8 +140,8 @@ export namespace luna::native
         }
         else Emit(w, 0xc789, 2); // mov edi,eax
         One(w, 0xb8);
-        Emit(w, 60, 4);
-        Emit(w, 0x0b0f050f, 4); // exit, ud2
+        Emit(w, 231, 4);
+        Emit(w, 0x0b0f050f, 4); // exit_group, ud2
         return !w.Status;
     }
 

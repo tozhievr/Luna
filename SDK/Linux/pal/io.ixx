@@ -41,6 +41,23 @@ export namespace luna::pal
         return result == 0 && (metadata[3] & 0xf000u) == 0x8000u;
     }
 
+    extern "C" long luna_exit_group(long status);
+    extern "C" long luna_getpid();
+    extern "C" long luna_kill(long pid, long signal);
+
+    [[noreturn]] void process_exit(i32 status) noexcept
+    {
+        (void)luna_exit_group(status);
+        __builtin_trap();
+    }
+
+    [[noreturn]] void process_abort() noexcept
+    {
+        long const self = luna_getpid();
+        if (self > 0) (void)luna_kill(self, 6);
+        process_exit(134);
+    }
+
     auto console_read_stdin(void* data, u64 size) noexcept -> u64
     {
         long n = Read(0, data, size);

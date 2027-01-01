@@ -42,6 +42,8 @@ export namespace luna::native
             else if (fn.Count == 2 && Is(w, name, "luna_munmap")) number = 73;
             else if (!fn.Count && Is(w, name, "luna_yield")) number = 158;
             else if (fn.Count == 1 && Is(w, name, "luna_exit")) number = 1;
+            else if (!fn.Count && Is(w, name, "luna_getpid")) number = 20;
+            else if (fn.Count == 3 && Is(w, name, "luna_kill")) number = 37;
             else if (!fn.Count && Is(w, name, "luna_gettid")) number = 286;
             else if (fn.Count == 2 && Is(w, name, "luna_clock_gettime")) number = 266;
             else if (fn.Count == 3 && Is(w, name, "luna_getrandom")) number = 500;
