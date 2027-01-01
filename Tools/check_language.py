@@ -1694,6 +1694,20 @@ def check(folder, driver):
         template<class T>constexpr int tag(T*){return 1;}
         static_assert(tag((int*)nullptr)==1);""")
 
+    accepts("""template<class T>auto pick(int)->typename T::result;
+        template<class T>char pick(...); struct X{using result=long;};
+        static_assert(sizeof(pick<int>(0))==sizeof(char));
+        static_assert(sizeof(pick<X>(0))==sizeof(long));""")
+    accepts("""template<class T>auto f(T v)->decltype(v.data());char f(...);
+        struct X{int data();};static_assert(sizeof(f(0))==1 && sizeof(f(X{}))==sizeof(int));""")
+
+    program("""template<class T>auto f(T v)->decltype(v.data()){return v.data();}
+        int f(...){return 2;} struct X{int data(){return 40;}};
+        int main(){return f(1)+f(X{});}""")
+    program("""template<class T>auto pick(int)->typename T::result{return 40;}
+        template<class T>int pick(...){return 2;} struct X{using result=int;};
+        int main(){return pick<int>(1)+pick<X>(0);}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

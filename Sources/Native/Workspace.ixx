@@ -105,6 +105,7 @@ export namespace luna::native
         Id PatternId;
         Id Result;
         Id Next;
+        bool Rejected;
     };
 
     struct Type

@@ -231,7 +231,11 @@ export namespace luna::native
         if (symbol && !target)
         {
             Id existing = Select(w, symbol, args, false, receiver);
-            if (!existing)
+            const auto& candidate = w.Routines[existing];
+            Id extra = args;
+            if (candidate.Flags & Variadic)
+                for (Id i = 0; i < candidate.Count && extra; ++i) extra = w.Tree[extra].Next;
+            if (!existing || ((candidate.Flags & Variadic) && extra))
             {
                 Id generic = BestTemplate(w, symbol, args);
                 if (generic)

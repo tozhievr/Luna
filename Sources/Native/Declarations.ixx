@@ -371,7 +371,7 @@ export namespace luna::native
                 }
             }
             else type = Unevaluated(w, 3);
-            if (!type) return Fail(w, "unknown decltype operand");
+            if (!type && !w.Substituting) return Fail(w, "unknown decltype operand");
             w.Position = end + 1;
         }
         else if (Eat(w, "__builtin_va_list"))
@@ -522,7 +522,7 @@ export namespace luna::native
                     if (init && !(w.Routines[init].Flags & NoThrow)) *safe = false;
                 }
             }
-            while (safe && type && (Kind(w) == '.' || Kind(w) == Arrow))
+            while ((safe || w.Substituting) && type && (Kind(w) == '.' || Kind(w) == Arrow))
             {
                 type = Plain(w, type);
                 if (Take(w, Arrow)) type = w.Shapes[type].Base;
@@ -4382,9 +4382,9 @@ export namespace luna::native
             if (!type)
             {
                 Id symbol = Qualified(w);
-                if (w.Names[symbol].Kind == Routine)
+                if (w.Names[symbol].Kind == Routine || w.Names[symbol].Kind == GenericFunction)
                 {
-                    if (Kind(w) != '(') return Fail(w, "size of a function");
+                    if (Kind(w) != '(' && Kind(w) != '<') return Fail(w, "size of a function");
                     type = RequiredCall(w, 0, symbol);
                     if (!type) return Fail(w, "no matching call in unevaluated operand");
                 }
@@ -5529,7 +5529,36 @@ export namespace luna::native
         }
         if (Take(w, Arrow))
         {
+            Id outer = w.ScopeId;
+            auto& instance = w.Instances[w.ActiveInstance];
+            Id origin = w.Patterns[instance.PatternId].SymbolId;
+            bool substitution = w.ActiveInstance && w.Names[origin].Kind == GenericFunction;
+            if (substitution) ++w.Substituting;
+            if (At(w, "decltype"))
+            {
+                w.ScopeId = NewScope(w, outer);
+                for (Id i = 0; i < fn.Count; ++i)
+                {
+                    const auto& arg = w.Arguments[fn.First + i];
+                    if (arg.Name) Declare(w, w.ScopeId, arg.Name, Local, arg.TypeId, 0);
+                }
+            }
             type = TypeName(w);
+            w.ScopeId = outer;
+            if (substitution)
+            {
+                --w.Substituting;
+                if (!type && !w.Status)
+                {
+                    instance.Rejected = true;
+                    if (index == w.Functions)
+                    {
+                        fn = Function{};
+                        --w.Functions;
+                    }
+                    return;
+                }
+            }
             if (type && CallbackDeclarator(w))
             {
                 Id unused = 0;
@@ -7084,6 +7113,7 @@ export namespace luna::native
         Id instance = InstanceFor(w, index, keys, capacity);
         if (!instance) return 0;
         auto& item = w.Instances[instance];
+        if (item.Rejected) return 0;
         if (item.Result) return item.Result;
         const auto& pattern = w.Patterns[index];
         const auto& original = w.Names[pattern.SymbolId];
@@ -7196,11 +7226,11 @@ export namespace luna::native
             w.Names[value].Value = satisfied;
         }
         else Declarators(w, pattern.Owner, original.Flags, 0);
-        Id result = Find(w, w.ScopeId, original.Name);
-        if (!result) Fail(w, "invalid template instance");
+        Id result = item.Rejected ? 0 : Find(w, w.ScopeId, original.Name);
+        if (!result && !item.Rejected) Fail(w, "invalid template instance");
         if (!guide && original.Kind == GenericRecord) w.Shapes[w.Names[result].TypeId].Generic = instance;
         item.Result = result;
-        if (original.Kind == GenericFunction)
+        if (result && original.Kind == GenericFunction)
         {
             auto& fn = w.Routines[w.Names[result].Offset];
             fn.Origin = pattern.SymbolId;
@@ -7993,8 +8023,28 @@ export namespace luna::native
                 target != source) return 0;
             return Constructible(w, target, &source, 1, false, false) ? target : 0;
         }
+        Id choices[ArgumentLimit]{};
+        Id size = 0;
+        bool explicitArgs = w.Names[symbol].Kind == GenericFunction && Kind(w) == '<';
+        if (explicitArgs)
+        {
+            Id start = w.Position;
+            const auto& first = w.Patterns[w.Names[symbol].Offset];
+            for (Id id = symbol; id && !w.Status; id = w.Names[id].Next)
+            {
+                const auto& other = w.Names[id];
+                if (other.Kind != GenericFunction || other.Name != name || other.Scope != w.Names[symbol].Scope)
+                    continue;
+                const auto& pattern = w.Patterns[other.Offset];
+                if (pattern.Count != first.Count || pattern.Pack != first.Pack) continue;
+                if (size == ArgumentLimit) return Limit(w, "too many candidate functions");
+                w.Position = start;
+                Id match = Specialize(w, id);
+                if (match) choices[size++] = match;
+            }
+        }
         if (Kind(w) != '(') return w.Names[symbol].TypeId;
-        symbol = ObjectMethod(w, type, symbol);
+        if (!explicitArgs) symbol = ObjectMethod(w, type, symbol);
         Id types[ArgumentLimit]{};
         Id count = 0;
         Need(w, '(');
@@ -8022,7 +8072,7 @@ export namespace luna::native
             if (!Take(w, ',')) break;
         }
         Need(w, ')');
-        if (w.Names[symbol].Kind == GenericFunction)
+        if (!explicitArgs && w.Names[symbol].Kind == GenericFunction)
         {
             const auto& pattern = w.Patterns[w.Names[symbol].Offset];
             if (Is(w, pattern.Arguments + 1, "this") && pattern.Count == count + 1)
@@ -8033,12 +8083,22 @@ export namespace luna::native
                 symbol = Instantiate(w, w.Names[symbol].Offset, keys);
             }
         }
-        Id selected = 0;
-        Id score = 0xffffffffu;
-        for (Id id = symbol; id; id = w.Names[id].Next)
+        bool generic = false;
+        for (Id id = explicitArgs ? 0 : symbol; id; id = w.Names[id].Next)
         {
             const auto& item = w.Names[id];
-            if (item.Name != name || item.Scope != w.Names[symbol].Scope || item.Kind != Routine) continue;
+            if (item.Name != name || item.Scope != w.Names[symbol].Scope) continue;
+            if (item.Kind == GenericFunction) generic = true;
+            if (item.Kind != Routine) continue;
+            if (size == ArgumentLimit) return Limit(w, "too many candidate functions");
+            choices[size++] = id;
+        }
+        Id selected = 0;
+        Id score = 0xffffffffu;
+        for (Id candidate = 0; candidate < size; ++candidate)
+        {
+            Id id = choices[candidate];
+            const auto& item = w.Names[id];
             const auto& fn = w.Routines[item.Offset];
             if ((count > fn.Count && !(fn.Flags & Variadic)) ||
                 (count < fn.Count && !w.Arguments[fn.First + count].Init)) continue;
@@ -8059,6 +8119,11 @@ export namespace luna::native
             score = rank;
             selected = id;
         }
+        if (generic && score && !w.Status)
+        {
+            Id deduced = ConstDeduce(w, symbol, types, count);
+            if (deduced) selected = deduced;
+        }
         if (!selected) return 0;
         const auto& target = w.Routines[w.Names[selected].Offset];
         if (safe && !(target.Flags & NoThrow)) *safe = false;
@@ -8077,7 +8142,9 @@ export namespace luna::native
             return literal ? w.Names[literal].TypeId : type;
         }
         if (Eat(w, "true") || Eat(w, "false")) return Boolean;
-        return w.Names[Qualified(w)].TypeId;
+        Id id = Qualified(w);
+        if (w.Names[id].Kind == Alias && (Kind(w) == '{' || Kind(w) == '(')) Group(w);
+        return w.Names[id].TypeId;
     }
 
     auto RequiredBinary(Workspace& w, Id op, Id left, Id right, bool* safe) noexcept -> Id
