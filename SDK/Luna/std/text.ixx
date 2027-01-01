@@ -303,98 +303,83 @@ export namespace std
     }
 
         template <integral t>
+        constexpr auto read_digits(
+            char const* first,
+            char const* p,
+            char const* last,
+            t& value,
+            int base,
+            bool neg
+        ) noexcept -> from_chars_result
+        {
+            using u_t = make_unsigned_t<t>;
+            u_t const max_mag = [&]() constexpr noexcept -> u_t
+            {
+                if constexpr (is_signed_v<t>)
+                {
+                    u_t const pos_max = static_cast<u_t>(numeric_limits<t>::max());
+                    return neg ? static_cast<u_t>(pos_max + u_t(1)) : pos_max;
+                }
+                else
+                {
+                    return static_cast<u_t>(numeric_limits<t>::max());
+                }
+            }();
+            u_t const ub = static_cast<u_t>(base);
+            u_t const cutoff = max_mag / ub;
+            u_t const cutlim = max_mag % ub;
+
+            u_t acc = u_t(0);
+            bool any = false;
+            bool overflow = false;
+            while (p < last)
+            {
+                int const d = luna::text_detail::digit_val(*p);
+                if (d < 0 || d >= base)
+                {
+                    break;
+                }
+                any = true;
+                u_t const ud = static_cast<u_t>(d);
+                if (!overflow)
+                {
+                    if (acc > cutoff || (acc == cutoff && ud > cutlim))
+                    {
+                        overflow = true;
+                    }
+                    else
+                    {
+                        acc = static_cast<u_t>(acc * ub + ud);
+                    }
+                }
+                ++p;
+            }
+            if (!any)
+            {
+                return from_chars_result(first, errc::invalid_argument);
+            }
+            if (overflow)
+            {
+                return from_chars_result(p, errc::result_out_of_range);
+            }
+            value = static_cast<t>(neg ? static_cast<u_t>(0) - acc : acc);
+            return from_chars_result(p, errc());
+        }
+
+        template <integral t>
         constexpr auto from_chars_int_impl(
             char const* first,
             char const* last,
             t& value,
             int base
         ) noexcept -> from_chars_result
-    {
-        if (base < 2 || base > 36 || first >= last)
         {
-            return from_chars_result(first, errc::invalid_argument);
-        }
-        char const* p = first;
-        bool neg = false;
-        if constexpr (is_signed_v<t>)
-        {
-            if (*p == '-')
+            if (base < 2 || base > 36 || first >= last)
             {
-                neg = true;
-                ++p;
-                if (p >= last)
-                {
-                    return from_chars_result(first, errc::invalid_argument);
-                }
+                return from_chars_result(first, errc::invalid_argument);
             }
-        }
-
-        using u_t = make_unsigned_t<t>;
-        u_t const max_mag = [&]() constexpr noexcept -> u_t
-        {
-            if constexpr (is_signed_v<t>)
-            {
-                u_t const pos_max = static_cast<u_t>(numeric_limits<t>::max());
-                return neg ? static_cast<u_t>(pos_max + u_t(1)) : pos_max;
-            }
-            else
-            {
-                return static_cast<u_t>(numeric_limits<t>::max());
-            }
-        }();
-        u_t const ub = static_cast<u_t>(base);
-        u_t const cutoff = max_mag / ub;
-        u_t const cutlim = max_mag % ub;
-
-        u_t acc = u_t(0);
-        bool any = false;
-        bool overflow = false;
-        while (p < last)
-        {
-            int const d = luna::text_detail::digit_val(*p);
-            if (d < 0 || d >= base)
-            {
-                break;
-            }
-            any = true;
-            u_t const ud = static_cast<u_t>(d);
-            if (!overflow)
-            {
-                if (acc > cutoff || (acc == cutoff && ud > cutlim))
-                {
-                    overflow = true;
-                }
-                else
-                {
-                    acc = static_cast<u_t>(acc * ub + ud);
-                }
-            }
-            ++p;
-        }
-        if (!any)
-        {
-            return from_chars_result(first, errc::invalid_argument);
-        }
-        if (overflow)
-        {
-            return from_chars_result(p, errc::result_out_of_range);
-        }
-        if constexpr (is_signed_v<t>)
-        {
-            if (neg)
-            {
-                value = static_cast<t>(static_cast<u_t>(0) - acc);
-            }
-            else
-            {
-                value = static_cast<t>(acc);
-            }
-        }
-        else
-        {
-            value = static_cast<t>(acc);
-        }
-        return from_chars_result(p, errc());
+            bool const neg = is_signed_v<t> && *first == '-';
+            return read_digits(first, first + (neg ? 1 : 0), last, value, base, neg);
         }
     }
 
@@ -3179,136 +3164,155 @@ export namespace std
             s = s.substr(i);
         }
 
-        inline auto parse_one(string_view& src, string_view, char next_lit, string& out) -> scan_error
+        inline auto invalid_spec() noexcept -> scan_error
         {
-            skip_ws(src);
-            if (src.empty())
-            {
-                return scan_error(scan_error::end_of_range, "unexpected end of input");
-            }
-            size_t i = 0u;
-            while (i < src.size() && !luna::text_detail::is_ascii_space(src[i])
-                   && (next_lit == 0 || src[i] != next_lit))
-            {
-                ++i;
-            }
-            if (i == 0u)
-            {
-                return scan_error(scan_error::invalid_scanned_value, "expected string token");
-            }
-            out = string(src.substr(0u, i));
-            src = src.substr(i);
-            return scan_error();
+            return scan_error(scan_error::invalid_format_string, "invalid scan specifier for argument type");
         }
 
-        inline auto parse_one(string_view& src, string_view, char next_lit, string_view& out) -> scan_error
+        inline auto failure(errc code, char const* expected) noexcept -> scan_error
         {
-            skip_ws(src);
-            if (src.empty())
+            if (code == errc::result_out_of_range)
             {
-                return scan_error(scan_error::end_of_range, "unexpected end of input");
+                return scan_error(scan_error::value_out_of_range, "number outside the target range");
             }
-            size_t i = 0u;
-            while (i < src.size() && !luna::text_detail::is_ascii_space(src[i])
-                   && (next_lit == 0 || src[i] != next_lit))
-            {
-                ++i;
-            }
-            if (i == 0u)
-            {
-                return scan_error(scan_error::invalid_scanned_value, "expected string_view token");
-            }
-            out = src.substr(0u, i);
-            src = src.substr(i);
-            return scan_error();
+            return scan_error(scan_error::invalid_scanned_value, expected);
         }
 
-        inline auto parse_one(string_view& src, string_view, char, char& out) -> scan_error
+        inline auto numeric_type(char ch) noexcept -> bool
         {
-            if (src.empty())
-            {
-                return scan_error(scan_error::end_of_range, "unexpected end of input");
-            }
-            out = src[0];
-            src = src.substr(1u);
-            return scan_error();
-        }
-
-        inline auto parse_one(string_view& src, string_view, char, bool& out) -> scan_error
-        {
-            skip_ws(src);
-            if (src.size() >= 4u && src.substr(0u, 4u) == string_view("true"))
-            {
-                out = true;
-                src = src.substr(4u);
-                return scan_error();
-            }
-            if (src.size() >= 5u && src.substr(0u, 5u) == string_view("false"))
-            {
-                out = false;
-                src = src.substr(5u);
-                return scan_error();
-            }
-            if (!src.empty() && (src[0] == '1' || src[0] == '0'))
-            {
-                out = (src[0] == '1');
-                src = src.substr(1u);
-                return scan_error();
-            }
-            return scan_error(scan_error::invalid_scanned_value, "expected bool");
+            return ch == 'd' || ch == 'i' || ch == 'u' || ch == 'o' ||
+                ch == 'b' || ch == 'B' || ch == 'x' || ch == 'X';
         }
 
         template <integral t>
-            requires (!is_same_v<t, bool> && !is_same_v<t, char>)
-        inline auto parse_one(string_view& src, string_view spec, char, t& out) -> scan_error
+        inline auto integer(string_view& src, char kind, t& out) -> scan_error
         {
-            skip_ws(src);
-            if (src.empty())
+            if (kind != 0 && !numeric_type(kind))
             {
-                return scan_error(scan_error::end_of_range, "unexpected end of input");
+                return invalid_spec();
             }
-            int base = 10;
-            if (spec.size() == 1u)
+            bool const neg = src[0] == '-';
+            if (neg && (kind == 'u' || !is_signed_v<t>))
             {
-                if (spec[0] == 'x' || spec[0] == 'X')
+                return scan_error(scan_error::invalid_scanned_value, "expected an unsigned value");
+            }
+            size_t pos = neg || src[0] == '+' ? 1u : 0u;
+            int base = 10;
+            if (kind == 'x' || kind == 'X')
+            {
+                base = 16;
+            }
+            else if (kind == 'b' || kind == 'B')
+            {
+                base = 2;
+            }
+            else if (kind == 'o')
+            {
+                base = 8;
+            }
+            if (pos + 1u < src.size() && src[pos] == '0')
+            {
+                char const prefix = src[pos + 1u];
+                bool const detect = kind == 'i' || kind == 'u';
+                if ((detect || base == 16) && (prefix == 'x' || prefix == 'X'))
                 {
                     base = 16;
+                    pos += 2u;
                 }
-                else if (spec[0] == 'b' || spec[0] == 'B')
+                else if ((detect || base == 2) && (prefix == 'b' || prefix == 'B'))
                 {
                     base = 2;
+                    pos += 2u;
                 }
-                else if (spec[0] == 'o')
+                else if (detect)
                 {
                     base = 8;
                 }
             }
-            auto res = from_chars(src.data(), src.data() + src.size(), out, base);
+            auto res = detail::read_digits(src.data(), src.data() + pos,
+                src.data() + src.size(), out, base, neg);
             if (!res)
             {
-                return scan_error(
-                    res.ec == errc::result_out_of_range
-                        ? scan_error::value_out_of_range
-                        : scan_error::invalid_scanned_value,
-                    "expected integer"
-                );
+                return failure(res.ec, "expected an integer");
             }
             src = src.substr(static_cast<size_t>(res.ptr - src.data()));
             return scan_error();
         }
 
-        template <floating_point f_t>
-        inline auto parse_one(string_view& src, string_view, char, f_t& out) -> scan_error
+        inline auto boolean(string_view& src, char kind, bool& out) -> scan_error
         {
-            skip_ws(src);
-            if (src.empty())
+            if (kind == 0 || kind == 's')
             {
-                return scan_error(scan_error::end_of_range, "unexpected end of input");
+                if (src.substr(0u, 4u) == "true")
+                {
+                    out = true;
+                    src = src.substr(4u);
+                    return scan_error();
+                }
+                if (src.substr(0u, 5u) == "false")
+                {
+                    out = false;
+                    src = src.substr(5u);
+                    return scan_error();
+                }
+                if (kind == 's')
+                {
+                    return scan_error(scan_error::invalid_scanned_value, "expected true or false");
+                }
             }
-            auto res = from_chars(src.data(), src.data() + src.size(), out);
+            unsigned int value = 0u;
+            auto err = integer(src, kind, value);
+            if (err)
+            {
+                return err;
+            }
+            if (value > 1u)
+            {
+                return scan_error(scan_error::invalid_scanned_value, "expected 0 or 1");
+            }
+            out = value == 1u;
+            return scan_error();
+        }
+
+        template <floating_point t>
+        inline auto floating(string_view& src, char kind, t& out) -> scan_error
+        {
+            chars_format mode = chars_format::general;
+            if (kind == 'e' || kind == 'E')
+            {
+                mode = chars_format::scientific;
+            }
+            else if (kind == 'f' || kind == 'F')
+            {
+                mode = chars_format::fixed;
+            }
+            else if (kind == 'a' || kind == 'A')
+            {
+                mode = chars_format::hex;
+            }
+            else if (kind != 0 && kind != 'g' && kind != 'G')
+            {
+                return invalid_spec();
+            }
+            bool const neg = src[0] == '-';
+            size_t pos = neg || src[0] == '+' ? 1u : 0u;
+            if (mode == chars_format::hex && pos + 1u < src.size() && src[pos] == '0' &&
+                (src[pos + 1u] == 'x' || src[pos + 1u] == 'X'))
+            {
+                pos += 2u;
+            }
+            if (pos >= src.size() || src[pos] == '-' || src[pos] == '+')
+            {
+                return scan_error(scan_error::invalid_scanned_value, "missing floating-point value");
+            }
+            auto res = from_chars(src.data() + pos, src.data() + src.size(), out, mode);
             if (!res)
             {
-                return scan_error(scan_error::invalid_scanned_value, "expected floating-point number");
+                return failure(res.ec, "expected a floating-point number");
+            }
+            if (neg)
+            {
+                out = -out;
             }
             src = src.substr(static_cast<size_t>(res.ptr - src.data()));
             return scan_error();
@@ -3369,6 +3373,194 @@ export namespace std
                 text = text.substr(1u);
             }
             return true;
+        }
+
+        struct field_spec
+        {
+            char kind = 0;
+            char fill = ' ';
+            char align = 0;
+            size_t minimum = 0u;
+            size_t maximum = string_view::npos;
+        };
+
+        inline auto alignment(char ch) noexcept -> bool
+        {
+            return ch == '<' || ch == '>' || ch == '^';
+        }
+
+        inline auto read_spec(string_view spec, field_spec& field) noexcept -> bool
+        {
+            if (spec.size() >= 2u && alignment(spec[1]))
+            {
+                if (spec[0] == '{' || spec[0] == '}')
+                {
+                    return false;
+                }
+                field.fill = spec[0];
+                field.align = spec[1];
+                spec = spec.substr(2u);
+            }
+            else if (!spec.empty() && alignment(spec[0]))
+            {
+                field.align = spec[0];
+                spec = spec.substr(1u);
+            }
+            if (!spec.empty() && spec[0] >= '0' && spec[0] <= '9')
+            {
+                if (spec[0] == '0' || !read_number(spec, field.minimum))
+                {
+                    return false;
+                }
+            }
+            if (!spec.empty() && spec[0] == '.')
+            {
+                spec = spec.substr(1u);
+                if (!read_number(spec, field.maximum) || field.maximum < field.minimum)
+                {
+                    return false;
+                }
+            }
+            if (spec.size() > 1u)
+            {
+                return false;
+            }
+            field.kind = spec.empty() ? 0 : spec[0];
+            return true;
+        }
+
+        inline void skip_fill(string_view& src, char fill) noexcept
+        {
+            while (!src.empty() && src[0] == fill)
+            {
+                src = src.substr(1u);
+            }
+        }
+
+        inline auto word(string_view& src, char kind, char next, string_view& out) -> scan_error
+        {
+            size_t n = 0u;
+            if (kind == 'c')
+            {
+                n = src.size();
+            }
+            else if (kind == 0 || kind == 's')
+            {
+                while (n < src.size() && !luna::text_detail::is_ascii_space(src[n]) &&
+                    (next == 0 || src[n] != next))
+                {
+                    ++n;
+                }
+            }
+            else
+            {
+                return invalid_spec();
+            }
+            if (!n)
+            {
+                return scan_error(scan_error::invalid_scanned_value, "expected a string");
+            }
+            out = src.substr(0u, n);
+            src = src.substr(n);
+            return scan_error();
+        }
+
+        template <typename t>
+        inline auto read_value(string_view& src, char kind, char next, t& out) -> scan_error
+        {
+            if constexpr (is_same_v<t, string_view>)
+            {
+                return word(src, kind, next, out);
+            }
+            else if constexpr (is_same_v<t, string>)
+            {
+                string_view token;
+                auto err = word(src, kind, next, token);
+                if (!err)
+                {
+                    out = string(token);
+                }
+                return err;
+            }
+            else if constexpr (is_same_v<t, bool>)
+            {
+                return boolean(src, kind, out);
+            }
+            else if constexpr (is_floating_point_v<t>)
+            {
+                return floating(src, kind, out);
+            }
+            else if constexpr (is_integral_v<t>)
+            {
+                if (kind == 'c' || (kind == 0 && is_same_v<t, char>))
+                {
+                    out = static_cast<t>(src[0]);
+                    src = src.substr(1u);
+                    return scan_error();
+                }
+                if constexpr (is_same_v<t, char>)
+                {
+                    unsigned char ch = 0;
+                    auto err = integer(src, kind, ch);
+                    out = static_cast<char>(ch);
+                    return err;
+                }
+                else
+                {
+                    return integer(src, kind, out);
+                }
+            }
+            else
+            {
+                static_assert(false, "no scanner for this type");
+            }
+        }
+
+        template <typename t>
+        inline auto parse_one(string_view& src, string_view spec, char next, t& out) -> scan_error
+        {
+            field_spec field;
+            if (!read_spec(spec, field))
+            {
+                return invalid_spec();
+            }
+            if constexpr (is_same_v<t, string> || is_same_v<t, string_view>)
+            {
+                if (field.kind == 'c' && field.maximum == string_view::npos)
+                {
+                    return invalid_spec();
+                }
+            }
+            if (field.kind != 'c' && !(field.kind == 0 && is_same_v<t, char>))
+            {
+                skip_ws(src);
+            }
+            string_view part = src.substr(0u, field.maximum);
+            size_t const total = part.size();
+            if (field.align == '>' || field.align == '^')
+            {
+                skip_fill(part, field.fill);
+            }
+            if (part.empty())
+            {
+                return scan_error(scan_error::end_of_range, "unexpected end of input");
+            }
+            auto err = read_value(part, field.kind, next, out);
+            if (err)
+            {
+                return err;
+            }
+            if (field.align == '<' || field.align == '^')
+            {
+                skip_fill(part, field.fill);
+            }
+            size_t const consumed = total - part.size();
+            if (consumed < field.minimum)
+            {
+                return scan_error(scan_error::invalid_scanned_value, "field shorter than minimum width");
+            }
+            src = src.substr(consumed);
+            return scan_error();
         }
 
         template <size_t i, typename tuple_t>

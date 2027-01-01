@@ -68,7 +68,60 @@ int main()
 }
 """
 
+NUMBERS = r"""import std.text;
+
+int main()
+{
+    auto values = std::scan<int, int, unsigned, short, signed char>(
+        "+42 -0X2a 0b101010 052 -128", "{} {:x} {:b} {:i} {}");
+    if (!values) return 1;
+    auto [a, b, c, d, e] = values->values();
+    if (a != 42 || b != -42 || c != 42 || d != 42 || e != -128) return 2;
+
+    auto extremes = std::scan<long long, unsigned long long>(
+        "-9223372036854775808 18446744073709551615", "{} {}");
+    if (!extremes) return 3;
+    auto [lo, hi] = extremes->values();
+    if (lo != -9223372036854775807LL-1LL || hi != 18446744073709551615ull) return 4;
+    auto tiny = std::scan<signed char>("-129", "{}");
+    auto negative = std::scan<unsigned>("-1", "{}");
+    auto big = std::scan<unsigned long long>("18446744073709551616", "{}");
+    if (tiny || tiny.error().error_code() != std::scan_error::value_out_of_range) return 5;
+    if (negative || negative.error().error_code() != std::scan_error::invalid_scanned_value) return 6;
+    if (big || big.error().error_code() != std::scan_error::value_out_of_range) return 7;
+
+    auto floats = std::scan<double, float, double>("+4.2e1 -0x1.5p5 3.50e3", "{:e} {:a} {:f}");
+    if (!floats) return 8;
+    auto [x, y, z] = floats->values();
+    if (int(x) != 42 || y != -42.0 || z != 3.5 || floats->range() != "e3") return 9;
+
+    auto padded = std::scan<int, int>("__42___ 4243", "{:_^7d} {:.2d}");
+    if (!padded) return 10;
+    auto [left, right] = padded->values();
+    if (left != 42 || right != 42 || padded->range() != "43") return 11;
+    auto word = std::scan<std::string, std::string_view, char>(" abc def!*", "{:.4c} {}!{}");
+    if (!word) return 12;
+    auto [s, t, ch] = word->values();
+    if (s != " abc" || t != "def" || ch != '*') return 13;
+
+    auto flags = std::scan<bool, bool, bool>("false 0b1 true", "{:s} {:i} {}");
+    if (!flags) return 14;
+    auto [off, on, yes] = flags->values();
+    if (off || !on || !yes) return 15;
+    const char* bad[] = {"{:s}", "{:xyz}", "{:.}", "{:5.3}", "{:0}", "{:d0}"};
+    for (auto fmt : bad)
+    {
+        auto result = std::scan<int>("42", fmt);
+        if (result || result.error().error_code() != std::scan_error::invalid_format_string) return 16;
+    }
+    auto short_field = std::scan<int>("42", "{:3}");
+    if (short_field || short_field.error().error_code() != std::scan_error::invalid_scanned_value) return 17;
+    return 0;
+}
+"""
+
 CASES = (
+    ('Numbers', NUMBERS, b"", b""),
     ('Match', MATCH, b"", b""),
     ('Read', READ,
      b'Moon-Luna-interop-is-a-long-name:42 test case\n19 23!\r\n37 bytes\n45,3\nx\ry\r\n',
