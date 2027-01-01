@@ -1312,10 +1312,24 @@ def check(folder, driver):
 
     accepts("enum class Bits:unsigned{r=1,w=2,rw=r|w};")
 
+    accepts("""static_assert(!(false && (1/0)));
+        static_assert(true || (1/0));
+        static_assert(false && 1/0 || 2==2);
+        template<class T> concept Small=sizeof(T)==1 || T::flag;
+        static_assert(Small<char>);
+        constexpr int test(){int n=0;return (++n,++n,n*5);}
+        static_assert(test()==10);""")
+    accepts("""struct X {constexpr explicit operator bool()const{return true;}};
+        static_assert(X{} && true);""")
     accepts('static_assert(0xffffffffu+1u==0);')
     rejects('constexpr int a=2147483647+1;')
     rejects('constexpr int a=50000*50000;')
     rejects('constexpr int a=1<<32;')
+    rejects('static_assert(true || );')
+
+    accepts("""struct B{int n; constexpr explicit operator bool()const{return n==42;}};
+        static_assert(B{42}); static_assert(!B{2} && B{42});""")
+    rejects("struct X{};static_assert(X{});")
 
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()

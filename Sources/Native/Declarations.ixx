@@ -156,6 +156,7 @@ export namespace luna::native
     auto SignatureType(Workspace& w, Id result) noexcept -> Id;
     auto ReflectionOperand(Workspace& w) noexcept -> Id;
     auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
+    auto ConstCondition(Workspace& w) noexcept -> bool;
 
     auto ValueKey(Workspace& w, Id expected) noexcept -> Word
     {
@@ -887,7 +888,7 @@ export namespace luna::native
                     if (!fuel--) return Limit(w, "constant expression loop limit");
                     w.Position = test;
                     Need(w, '(');
-                    bool run = ConstExpr(w, 2) != 0;
+                    bool run = ConstCondition(w);
                     Need(w, ')');
                     if (!run)
                     {
@@ -941,7 +942,7 @@ export namespace luna::native
                         return false;
                     }
                     w.Position = test;
-                    if (Kind(w) != ';' && !ConstExpr(w, 2)) break;
+                    if (Kind(w) != ';' && !ConstCondition(w)) break;
                     Need(w, ';');
                     Id update = w.Position;
                     w.Position = body;
@@ -969,7 +970,7 @@ export namespace luna::native
                 {
                     Eat(w, "constexpr");
                     Need(w, '(');
-                    run = ConstExpr(w, 2) != 0;
+                    run = ConstCondition(w);
                     Need(w, ')');
                 }
                 for (Id i = 0; i < 2 && !w.Status; ++i)
@@ -990,7 +991,7 @@ export namespace luna::native
             else if (Eat(w, "contract_assert"))
             {
                 Need(w, '(');
-                if (!ConstExpr(w, 2)) Fail(w, "constant contract assertion failed");
+                if (!ConstCondition(w)) Fail(w, "constant contract assertion failed");
                 Need(w, ')');
                 Need(w, ';');
             }
@@ -1065,7 +1066,7 @@ export namespace luna::native
                 Id value = Declare(w, w.ScopeId, name, Constant, type, Immediate);
                 w.Names[value].Value = Truncate(w, result, type);
             }
-            if (!ConstExpr(w, 2)) Fail(w, post ? "constant postcondition failed" :
+            if (!ConstCondition(w)) Fail(w, post ? "constant postcondition failed" :
                                                "constant precondition failed");
             Need(w, ')');
             w.ScopeId = scope;
@@ -2179,10 +2180,10 @@ export namespace luna::native
     auto ConstAggregate(Workspace& w, Id type) noexcept -> Word
     {
         const auto& shape = w.Shapes[type];
-        bool elements = AggregateElements(w, type);
-        bool empty = shape.Kind == RecordType && shape.Size && !shape.First && !shape.Base &&
-            !shape.Constructor && !shape.DispatchCount && !(shape.Flags & UnionType);
-        if ((!elements && !empty) || shape.Size > 8)
+        Complete(w, type);
+        bool record = shape.Kind == RecordType && shape.Size && !shape.Base && !shape.Constructor &&
+            !shape.DispatchCount && !(shape.Flags & UnionType);
+        if ((!record && shape.Kind != ArrayType) || shape.Size > 8)
             return Fail(w, "expected a small aggregate in constant evaluation");
         Need(w, '{');
         Word object = 0;
@@ -2508,6 +2509,21 @@ export namespace luna::native
         if (op == '/' || op == '%') overflow = a == 0 - high && b == ~0ull;
         if (overflow) return Fail(w, "signed overflow in constant expression");
         return true;
+    }
+
+    auto ConstTruth(Workspace& w, Word value, Id type) noexcept -> bool
+    {
+        if (w.Shapes[type].Kind != RecordType) return ConstantCast(w, value, type, Boolean);
+        Id method = Find(w, w.Shapes[type].Scope, ConversionBase + Boolean);
+        if (!method || !CheckAccess(w, method)) return Fail(w, "missing constant conversion to bool");
+        return ConstInvoke(w, method, nullptr, 0, value) != 0;
+    }
+
+    auto ConstCondition(Workspace& w) noexcept -> bool
+    {
+        Id type = 0;
+        Word value = ConstExpr(w, 2, false, &type);
+        return ConstTruth(w, value, type);
     }
 
     auto ConstBinary(Workspace& w, Id op, Word value, Id& left, Word right, Id type) noexcept -> Word
@@ -3309,7 +3325,7 @@ export namespace luna::native
             Id source = Int;
             Word operand = ConstAtom(w, &source);
             if (resultType) *resultType = Boolean;
-            return !ConstantCast(w, operand, source, Boolean);
+            return !ConstTruth(w, operand, source);
         }
         if (kind == '(')
         {
@@ -3317,6 +3333,7 @@ export namespace luna::native
             if (ReadFold(w, plan)) return ConstFold(w, plan, resultType);
             ++w.Position;
             Word value = ConstExpr(w, 2, false, resultType);
+            while (Take(w, ',')) value = ConstExpr(w, 2, false, resultType);
             Need(w, ')');
             return value;
         }
@@ -3527,6 +3544,42 @@ export namespace luna::native
     // Keep the promoted type alongside the bits. In particular a negative
     // signed operand must not turn into an unsigned maximum when evaluating
     // concepts, array bounds or a compile-time branch.
+    // Leave lower-precedence operations for the enclosing expression.
+    // In particular a constraint in a discarded operand must not be
+    // instantiated merely to locate the next && or ||.
+    auto SkipLogicalOperand(Workspace& w, Id prec, bool angle) noexcept -> void
+    {
+        Id start = w.Position;
+        Id depth = 0;
+        while (Kind(w))
+        {
+            Id op = Kind(w);
+            if (op == ';' || op == ')' || op == ']' || op == '}' || op == ':') break;
+            if (!depth && (op == ',' || (angle && (op == '>' || op == ShiftRight)))) break;
+            Id level = Precedence(op);
+            if (!depth && level && level <= prec) break;
+            if (op == '<' && w.Position > start && w.Stream[w.Position - 1].Kind == Identifier)
+            {
+                Id sym = Lookup(w, w.ScopeId, w.Stream[w.Position - 1].Link);
+                Id kind = w.Names[sym].Kind;
+                if (depth || kind == GenericFunction || kind == GenericRecord || kind == Concept ||
+                    kind == GenericValue || kind == GenericAlias) ++depth;
+            }
+            else if (op == '>' && depth) --depth;
+            else if (op == ShiftRight && depth)
+            {
+                if (depth == 1 && angle)
+                {
+                    w.HalfAngle = w.Position;
+                    break;
+                }
+                depth = depth > 1 ? depth - 2 : 0;
+            }
+            Group(w);
+        }
+        if (w.Position == start) Fail(w, "missing operand of logical operator");
+    }
+
     auto ConstExpr(Workspace& w, Id minimum, bool angle, Id* resultType) noexcept -> Word
     {
         Id left = Int;
@@ -3551,9 +3604,20 @@ export namespace luna::native
                 if (!Floating(result)) return value ? yes : no;
                 return value ? ConstantCast(w, yes, a, result) : ConstantCast(w, no, b, result);
             }
+            if (op == Both || op == Either)
+            {
+                value = ConstTruth(w, value, left);
+                left = Boolean;
+                if ((op == Both && !value) || (op == Either && value))
+                {
+                    SkipLogicalOperand(w, prec, angle);
+                    continue;
+                }
+            }
             Id type = Int;
             Word right = ConstExpr(w, prec + 1, angle, &type);
-            value = ConstBinary(w, op, value, left, right, type);
+            if (op == Both || op == Either) value = ConstTruth(w, right, type);
+            else value = ConstBinary(w, op, value, left, right, type);
         }
         if (resultType) *resultType = left;
         return value;
@@ -5139,7 +5203,7 @@ export namespace luna::native
     auto StaticAssertion(Workspace& w) noexcept -> void
     {
         Need(w, '(');
-        bool passed = ConstExpr(w, 2) != 0;
+        bool passed = ConstCondition(w);
         if (Take(w, ',')) AssertionMessage(w, !passed);
         Need(w, ')');
         Need(w, ';');
