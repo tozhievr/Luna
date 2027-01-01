@@ -15,7 +15,8 @@ export namespace luna::native
         if (!item.Name || (item.Flags & Static) || (!file.Input && !file.Named) ||
             w.Regions[item.Scope].Record) return false;
         if (item.Kind == Global)
-            return !(item.Flags & (ReadOnly | Immediate)) || (item.Flags & (External | Inline));
+            return (!(item.Flags & (ReadOnly | Immediate)) && !(item.ObjectCv & 1)) ||
+                (item.Flags & (External | Inline));
         if (item.Kind != Routine || (item.Flags & External)) return false;
         const auto& fn = w.Routines[item.Offset];
         return !fn.Owner && !fn.Origin && !Abbreviated(w, fn.SymbolId);
@@ -27,7 +28,7 @@ export namespace luna::native
         const auto& right = w.Routines[b];
         if (left.Count != right.Count || ((left.Flags ^ right.Flags) & Variadic)) return false;
         for (Id p = 0; p < left.Count; ++p)
-            if (w.Arguments[left.First + p].TypeId != w.Arguments[right.First + p].TypeId) return false;
+            if (!SameParameter(w, w.Arguments[left.First + p], w.Arguments[right.First + p])) return false;
         return true;
     }
 

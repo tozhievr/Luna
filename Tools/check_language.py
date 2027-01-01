@@ -1091,6 +1091,10 @@ def check(folder, driver):
     rejects('struct X{static int f(X);}; int main(){return f(X{});}')
     rejects('struct X{friend int f(int){return 1;}}; int main(){return f(0);}')
 
+    accepts('struct X{}; int f(const X&){return 1;} int f(X&){return 2;}')
+    accepts('int f(const int*){return 1;} int f(int*){return 2;}')
+    rejects('int f(const int){return 1;} int f(int){return 2;}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

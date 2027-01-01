@@ -3688,6 +3688,14 @@ export namespace luna::native
 
     auto Callback(Workspace& w, Id result, Id& name) noexcept -> Id;
 
+    // In a function type, top-level cv on a by-value parameter is
+    // ignored. Referent and pointee qualifications remain significant.
+    auto SameParameter(Workspace& w, const Parameter& a, const Parameter& b) noexcept -> bool
+    {
+        if (a.TypeId != b.TypeId || a.PointedCv != b.PointedCv) return false;
+        return w.Shapes[a.TypeId].Kind != ReferenceType || a.ObjectCv == b.ObjectCv;
+    }
+
     auto Parameters(Workspace& w, Function& fn) noexcept -> void
     {
         // Resolving a parameter type can instantiate a class and append
@@ -3991,8 +3999,8 @@ export namespace luna::native
             if (w.Names[inherited.SymbolId].Name != name || fn.Count != inherited.Count
                 || ((fn.Flags ^ inherited.Flags) & ReadOnly)) continue;
             Id j = 0;
-            while (j < fn.Count && w.Arguments[inherited.First + j].TypeId
-                == w.Arguments[fn.First + j].TypeId) ++j;
+            while (j < fn.Count && SameParameter(w, w.Arguments[inherited.First + j],
+                w.Arguments[fn.First + j])) ++j;
             if (j != fn.Count) continue;
             fn.VirtualSlot = i;
             fn.Flags |= Virtual;
@@ -4127,8 +4135,8 @@ export namespace luna::native
             if (old.Count != fn.Count || old.Body || old.Owner != fn.Owner) continue;
             if ((old.Flags ^ fn.Flags) & (ReadOnly | VolatileMember | LValueMethod | RValueMethod)) continue;
             Id i = 0;
-            while (i < fn.Count && w.Arguments[old.First + i].TypeId
-                == w.Arguments[fn.First + i].TypeId) ++i;
+            while (i < fn.Count && SameParameter(w, w.Arguments[old.First + i],
+                w.Arguments[fn.First + i])) ++i;
             if (i != fn.Count) continue;
             if (!fn.Contracts && old.Contracts)
             {
@@ -4370,8 +4378,8 @@ export namespace luna::native
             auto& old = w.Routines[item.Offset];
             if (old.Count != fn.Count || old.Body || ((old.Flags ^ fn.Flags) & ReadOnly)) continue;
             Id i = 0;
-            while (i < fn.Count && w.Arguments[old.First + i].TypeId
-                == w.Arguments[fn.First + i].TypeId) ++i;
+            while (i < fn.Count && SameParameter(w, w.Arguments[old.First + i],
+                w.Arguments[fn.First + i])) ++i;
             if (i != fn.Count) continue;
             fn.VirtualSlot = old.VirtualSlot;
             fn.Flags |= old.Flags;
@@ -4443,7 +4451,8 @@ export namespace luna::native
                 return;
             }
         }
-        Id base = BaseType(w);
+        Id baseCv = 0;
+        Id base = BaseType(w, false, &baseCv);
         if (!base)
         {
             Fail(w, "unknown declaration type");
@@ -4458,7 +4467,9 @@ export namespace luna::native
         }
         do
         {
-            Id type = Declarator(w, base);
+            Id cv = baseCv;
+            Id pointed = 0;
+            Id type = Declarator(w, base, false, &cv, &pointed);
             Id name = 0;
             if (CallbackDeclarator(w)) type = Callback(w, type, name);
             else if (!owner || Kind(w) != ':') name = Eat(w, "operator") ? OperatorName(w) : Name(w);
@@ -4507,6 +4518,8 @@ export namespace luna::native
             Id symbol = Declare(w, w.ScopeId, name, field ? Field : constant ? Constant : Global, type, flags);
             auto& item = w.Names[symbol];
             item.Alignment = alignment;
+            item.ObjectCv = cv;
+            item.PointedCv = pointed;
             if (Take(w, ':'))
             {
                 Id baseType = Underlying(w, type);
@@ -4847,8 +4860,8 @@ export namespace luna::native
         auto& fn = w.Routines[entity.Offset];
         Id i = 0;
         if (fn.Count == signature.Count)
-            while (i < fn.Count && w.Arguments[fn.First + i].TypeId ==
-                w.Arguments[signature.First + i].TypeId) ++i;
+            while (i < fn.Count && SameParameter(w, w.Arguments[fn.First + i],
+                w.Arguments[signature.First + i])) ++i;
         if (i != fn.Count || i != signature.Count || ((fn.Flags ^ signature.Flags) & Variadic))
             Fail(w, "incompatible template parameter list");
         else if (fn.ExplicitDefinition) Fail(w, "duplicate template instantiation");
