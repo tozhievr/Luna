@@ -87,28 +87,22 @@ export namespace luna::pal::winnt
 
     [[nodiscard]] inline auto peb() noexcept -> u8*
     {
-        u8* value = nullptr;
-        __asm__ volatile("movq %%gs:0x60, %0" : "=r"(value));
-        return value;
+        return reinterpret_cast<u8*>(__luna_load_gs64(0x60));
     }
 
     [[nodiscard]] inline auto teb_thread_id() noexcept -> u64
     {
-        u64 value = 0;
-        __asm__ volatile("movq %%gs:0x48, %0" : "=r"(value));
-        return value;
+        return __luna_load_gs64(0x48);
     }
 
     [[nodiscard]] inline auto teb_process_id() noexcept -> u64
     {
-        u64 value = 0;
-        __asm__ volatile("movq %%gs:0x40, %0" : "=r"(value));
-        return value;
+        return __luna_load_gs64(0x40);
     }
 
     inline void cpu_pause() noexcept
     {
-        __asm__ volatile("pause" : : : "memory");
+        __builtin_ia32_pause();
     }
 
     [[nodiscard]] inline auto current_process() noexcept -> void*
