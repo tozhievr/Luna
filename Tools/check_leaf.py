@@ -35,6 +35,10 @@ def programs():
                                 'if(b[j]&1) v+=b[j]; else v+=2;']):
         body = 'unsigned long v=0;for(long j=0;j<count;j++){' + update + '}return v;'
         yield f'A{i}', 'unsigned long* b,long count', body, True
+    yield ('Access', 'const volatile unsigned long* b,long count',
+           'unsigned long v=0;for(long j=0;j<count;j++){if(b[j]>v)v=b[j];}return v;', True)
+    yield ('AccessSum', 'const volatile unsigned long* b,long count',
+           'unsigned long v=0;for(long j=0;j<count;j++){v+=b[j];}return v;', True)
 
 
 def check(tmp, flags):
@@ -64,6 +68,11 @@ int main(){
         result = subprocess.run([ROOT / 'build/luna', f'-O{level}', *flags], input=source.read_bytes(),
                                 stdout=subprocess.PIPE, check=True, timeout=15)
         obj.write_bytes(result.stdout)
+        asm = subprocess.check_output(['llvm-objdump', '-d', obj], text=True)
+        for symbol in ('Access', 'AccessSum'):
+            code = asm.split(f'<{symbol}>:', 1)[1].split('\n\n', 1)[0]
+            assert 'xmm' not in code and 'ymm' not in code and 'zmm' not in code
+            assert 'cmov' not in code and '(%rdi,%rcx,8)' not in code
         subprocess.run(['clang++', '-no-pie', '-Wl,-z,noexecstack', runner, obj, reference, '-o', exe], check=True)
         status = subprocess.run([exe], timeout=10).returncode
         if status:

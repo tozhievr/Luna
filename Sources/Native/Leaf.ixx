@@ -234,7 +234,8 @@ export namespace luna::native
         const auto& load = w.Tree[id];
         if (load.Op != IndirectNode || MachineType(w, load.TypeId) != ULong) return false;
         const auto& address = w.Tree[load.Left];
-        if (address.Op != '+' || !LocalUse(w, address.Left, w.Leaf.First)) return false;
+        if (address.Op != '+' || !LocalUse(w, address.Left, w.Leaf.First)
+            || (PointedQualifiers(w, address.Left) & 2)) return false;
         Id index = w.Leaf.Local[1];
         if (!distance) return LocalUse(w, address.Right, index);
         const auto& offset = w.Tree[address.Right];
@@ -434,6 +435,12 @@ export namespace luna::native
             fn.Count != 2 || fn.Owner || fn.PackName || fn.ObjectName || fn.Contracts || (fn.Flags & MsAbi)
             || MachineType(w, w.Names[fn.SymbolId].TypeId) != ULong || w.SiteCount || w.Active.Handle
             || w.CodeSize > ImageLimit - 4096 || w.Nodes > 128 || w.LabelCount < labels) return;
+        // A volatile local or argument must retain every observable access.
+        for (Id i = 0; i < p.Count + 2; ++i)
+        {
+            const auto& item = w.Names[i == 0 ? p.First : i == 1 ? p.Second : p.Local[i - 2]];
+            if ((item.ObjectCv | w.Shapes[item.TypeId].Cv) & 2) return;
+        }
         // Restrict the control flow to constructs recorded by the statement parser.
         Id guards = 0;
         Id loops = 0;
