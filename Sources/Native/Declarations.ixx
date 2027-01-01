@@ -1905,6 +1905,7 @@ export namespace luna::native
         const auto& item = w.Names[symbol];
         Id pos = item.Init;
         Id type = item.TypeId;
+        Id bitField = 0;
         while (!w.Status && (Kind(w) == '[' || Kind(w) == '.'))
         {
             const auto& shape = w.Shapes[type];
@@ -1943,6 +1944,7 @@ export namespace luna::native
                     id = w.Names[id].Member;
                 }
                 if (!id) return Fail(w, "unknown constant member");
+                if (w.Names[id].BitWidth) bitField = id;
                 type = w.Names[id].TypeId;
             }
             if (!pos) continue;
@@ -1975,7 +1977,7 @@ export namespace luna::native
         w.File = file;
         w.ScopeId = scope;
         w.Position = resume;
-        return Truncate(w, value, type);
+        return bitField ? NarrowField(w, w.Names[bitField], value) : Truncate(w, value, type);
     }
 
     // Static layout queries read the completed type, never host ABI metadata.
@@ -2021,6 +2023,19 @@ export namespace luna::native
         return member.TypeId == expected && member.Offset == value;
     }
 
+    auto BitMask(Id width) noexcept -> Word
+    {
+        return ~Word(0) >> (64 - width);
+    }
+
+    auto NarrowField(Workspace& w, const Symbol& field, Word value) noexcept -> Word
+    {
+        if (!field.BitWidth) return Truncate(w, value, field.TypeId);
+        Word bits = value & BitMask(field.BitWidth);
+        Word sign = Word(1) << (field.BitWidth - 1);
+        return IsSigned(w, field.TypeId) ? (bits ^ sign) - sign : bits;
+    }
+
     // Pack small constexpr records by their target layout. Field offsets
     // include padding and writes must not change neighbouring bytes.
     auto PutConstantField(Workspace& w, Id field, Word object, Word value) noexcept -> Word
@@ -2029,8 +2044,8 @@ export namespace luna::native
         Id size = w.Shapes[member.TypeId].Size;
         if (member.Kind != Field || !size || size > 8 || member.Offset > 8 - size)
             return Fail(w, "constant field does not fit in one word");
-        Id shift = member.Offset * 8;
-        Word mask = ~Word(0) >> (64 - size * 8);
+        Id shift = member.Offset * 8 + member.BitShift;
+        Word mask = BitMask(member.BitWidth ? member.BitWidth : size * 8);
         return (object & ~(mask << shift)) | ((value & mask) << shift);
     }
 
@@ -2116,7 +2131,7 @@ export namespace luna::native
         {
             const auto& member = w.Names[field];
             Id param = Declare(w, w.ScopeId, member.Name, Constant, member.TypeId, 0);
-            w.Names[param].Value = Truncate(w, before >> (8 * member.Offset), member.TypeId);
+            w.Names[param].Value = NarrowField(w, member, before >> (8 * member.Offset + member.BitShift));
         }
         Word result = 0;
         Id fuel = 1000000;
@@ -2357,7 +2372,7 @@ export namespace luna::native
             if (field.Kind != Field || field.Offset >= 8)
                 return Fail(w, "expected a constant data member");
             type = field.TypeId;
-            value = Truncate(w, value >> (8 * field.Offset), type);
+            value = NarrowField(w, field, value >> (8 * field.Offset + field.BitShift));
         }
         if (resultType) *resultType = type;
         return value;
@@ -2636,6 +2651,7 @@ export namespace luna::native
         Id name = 0;
         Id flags = 0;
         Id alignment = 0;
+        Id width = 0;
         while (Kind(w) && Kind(w) != '}' && !w.Status)
         {
             Need(w, '.');
@@ -2648,6 +2664,13 @@ export namespace luna::native
                 if (value > DataLimit || (value & (value - 1))) return Fail(w, "invalid member alignment");
                 alignment = static_cast<Id>(value);
             }
+            else if (Is(w, option, "width"))
+            {
+                Id number = Underlying(w, type);
+                if (number < Boolean || number > ULong || value > w.Shapes[type].Size * 8)
+                    return Fail(w, "invalid data member width");
+                width = static_cast<Id>(value);
+            }
             else if (Is(w, option, "no_unique_address"))
             {
                 if (value) flags |= NoUniqueAddress;
@@ -2659,7 +2682,9 @@ export namespace luna::native
         Need(w, ')');
         if (!name) return Fail(w, "missing data member name");
         Id spec = Declare(w, 0, name, Field, type, flags);
+        if (width && (alignment || flags)) return Fail(w, "invalid bit-field options");
         w.Names[spec].Alignment = alignment;
+        w.Names[spec].BitWidth = width;
         return ReflectedMemberSpec + spec;
     }
 
@@ -2689,6 +2714,7 @@ export namespace luna::native
                 return Fail(w, "duplicate generated member name");
             Id id = Declare(w, shape.Scope, spec.Name, Field, spec.TypeId, spec.Flags);
             w.Names[id].Alignment = spec.Alignment;
+            w.Names[id].BitWidth = spec.BitWidth;
             Member(w, type, id, spec.Alignment);
             if (!Take(w, ',')) break;
         }
@@ -2745,18 +2771,25 @@ export namespace luna::native
             return ConstField(w, function.TypeId, IdentifierText(w, identifier), resultType);
         }
         if (Is(w, name, "is_accessible")) return MetaAccess(w, ReflectedSymbol(w, info), access);
+        if (Is(w, name, "is_bit_field") || Is(w, name, "bit_size_of"))
+        {
+            const auto& member = w.Names[ReflectedSymbol(w, info)];
+            if (Is(w, name, "is_bit_field")) return member.Kind == Field && member.BitWidth;
+            if (member.Kind == Field)
+                return member.BitWidth ? member.BitWidth : w.Shapes[member.TypeId].Size * 8;
+        }
         if (Is(w, name, "offset_of"))
         {
             const auto& member = w.Names[ReflectedSymbol(w, info)];
             if (member.Kind != Field) return Fail(w, "expected a data member");
             Need(w, '.');
             if (resultType) *resultType = Long;
-            if (Eat(w, "bytes")) return member.Offset;
-            if (Eat(w, "bits")) return 0;
+            if (Eat(w, "bytes")) return member.Offset + member.BitShift / 8;
+            if (Eat(w, "bits")) return member.BitShift % 8;
             if (!Eat(w, "total_bits")) return Fail(w, "expected a member offset property");
             Need(w, '(');
             Need(w, ')');
-            return member.Offset * 8;
+            return member.Offset * 8 + member.BitShift;
         }
         if (Is(w, name, "is_type")) return type != 0;
         if (Is(w, name, "is_type_alias")) return type && info > ReflectedName;
@@ -2896,6 +2929,7 @@ export namespace luna::native
             if (w.Names[id].Kind == Field)
             {
                 const auto& field = w.Names[id];
+                if (field.BitWidth) return Fail(w, "cannot take the address of a bit-field");
                 Id owner = w.Regions[field.Scope].Record;
                 if (resultType) *resultType = MemberPointerTo(w, owner, field.TypeId);
                 return field.Offset + 1;
@@ -3215,7 +3249,8 @@ export namespace luna::native
             Need(w, ',');
             Id field = Find(w, w.Shapes[type].Scope, Name(w));
             Need(w, ')');
-            if (w.Names[field].Kind != Field) return Fail(w, "expected field in offsetof");
+            if (w.Names[field].Kind != Field || w.Names[field].BitWidth)
+                return Fail(w, "expected addressable field in offsetof");
             return w.Names[field].Offset;
         }
         if (Eat(w, "static_cast"))
@@ -3458,6 +3493,53 @@ export namespace luna::native
             Group(w);
     }
 
+    // Win64 groups adjacent bit-fields into complete, equally sized
+    // units. SysV uses the next available bits within an aligned unit.
+    auto PlaceBits(Workspace& w, Type& record, Id symbol, Id alignment) noexcept -> void
+    {
+        auto& field = w.Names[symbol];
+        const auto& prev = w.Names[record.LastBits];
+        Id unit = w.Shapes[field.TypeId].Size;
+        Id bits = 8 * unit;
+        if (record.Flags & Packed)
+        {
+            Fail(w, "packed bit-fields are not supported");
+            return;
+        }
+        if (record.Flags & UnionType)
+        {
+            if (unit > record.Size) record.Size = unit;
+        }
+        else if (w.Options & MsAbiHost)
+        {
+            if (record.LastBits && unit == w.Shapes[prev.TypeId].Size &&
+                prev.BitShift + prev.BitWidth + field.BitWidth <= bits)
+            {
+                field.Offset = prev.Offset;
+                field.BitShift = prev.BitShift + prev.BitWidth;
+            }
+            else
+            {
+                field.Offset = Align(record.Size, alignment);
+                record.Size = field.Offset + unit;
+            }
+        }
+        else
+        {
+            Id byte = record.LastBits ? prev.Offset + (prev.BitShift + prev.BitWidth) / 8 : record.Size;
+            Id shift = record.LastBits ? (prev.BitShift + prev.BitWidth) % 8 : 0;
+            field.Offset = byte & ~(unit - 1);
+            field.BitShift = (byte - field.Offset) * 8 + shift;
+            if (field.BitShift + field.BitWidth > bits)
+            {
+                field.Offset += unit;
+                field.BitShift = 0;
+            }
+            record.Size = field.Offset + (field.BitShift + field.BitWidth + 7) / 8;
+        }
+        record.LastBits = symbol;
+    }
+
     auto Member(Workspace& w, Id owner, Id symbol, Id alignment) noexcept -> void
     {
         auto& record = w.Shapes[owner];
@@ -3468,7 +3550,13 @@ export namespace luna::native
         if (record.Flags & Packed) alignment = 1;
         else if (alignment < type.Align) alignment = type.Align;
         if (record.Align < alignment) record.Align = alignment;
-        if (record.Flags & UnionType)
+        if (!item.BitWidth) record.LastBits = 0;
+        if (item.BitWidth)
+        {
+            PlaceBits(w, record, symbol, alignment);
+            if (!item.Name) return;
+        }
+        else if (record.Flags & UnionType)
         {
             item.Offset = 0;
             if (type.Size > record.Size) record.Size = type.Size;
@@ -4144,6 +4232,14 @@ export namespace luna::native
         {
             item.Init = w.Position;
             InferBound(w, type);
+            if (Kind(w) == '&' && w.Stream[w.Position + 1].Kind == Identifier &&
+                w.Stream[w.Position + 2].Kind == Qualify)
+            {
+                Id start = w.Position++;
+                Id target = Qualified(w);
+                if (w.Names[target].BitWidth) Fail(w, "cannot take the address of a bit-field");
+                w.Position = start;
+            }
             if ((item.Flags & Immediate) && item.Kind == Global && w.Shapes[type].Kind == PointerType)
             {
                 Id start = w.Position;
@@ -4334,7 +4430,7 @@ export namespace luna::native
             Id type = Declarator(w, base);
             Id name = 0;
             if (CallbackDeclarator(w)) type = Callback(w, type, name);
-            else name = Eat(w, "operator") ? OperatorName(w) : Name(w);
+            else if (!owner || Kind(w) != ':') name = Eat(w, "operator") ? OperatorName(w) : Name(w);
             if (w.Specializing && Kind(w) == '<') w.Position = w.Specializing;
             if (!owner && Kind(w) == '<')
             {
@@ -4380,6 +4476,25 @@ export namespace luna::native
             Id symbol = Declare(w, w.ScopeId, name, field ? Field : constant ? Constant : Global, type, flags);
             auto& item = w.Names[symbol];
             item.Alignment = alignment;
+            if (Take(w, ':'))
+            {
+                Id baseType = Underlying(w, type);
+                Word width = ConstExpr(w, 2);
+                if (!field || baseType < Boolean || baseType > ULong || alignment ||
+                    (name && !width) || width > w.Shapes[type].Size * 8)
+                {
+                    Fail(w, "invalid bit-field type, width or alignment");
+                    return;
+                }
+                if (!width)
+                {
+                    auto& record = w.Shapes[owner];
+                    record.Size = Align(record.Size, w.Shapes[type].Align);
+                    record.LastBits = 0;
+                    continue;
+                }
+                item.BitWidth = static_cast<Id>(width);
+            }
             if (field) Member(w, owner, symbol, alignment);
             DeclaratorValue(w, symbol);
         }

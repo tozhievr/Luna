@@ -571,6 +571,25 @@ export namespace luna::native
         return first;
     }
 
+    auto InitializeMember(Workspace& w, const Symbol& field, Id value, bool zero) noexcept -> void
+    {
+        if (!field.BitWidth)
+        {
+            Initialize(w, field.TypeId, value, zero);
+            return;
+        }
+        if (w.Tree[value].Op == ListNode)
+        {
+            value = w.Tree[value].Left;
+            if (w.Tree[value].Next) Fail(w, "too many bit-field initializers");
+        }
+        Push(w);
+        if (value) Generate(w, Convert(w, field.TypeId, value));
+        else LoadValue(w, 0);
+        Pop(w, 7);
+        StoreBits(w, field);
+    }
+
     auto InitializeObject(Workspace& w, Id type, Id init, bool zero, bool base) noexcept -> void;
 
     auto Initialize(Workspace& w, Id type, Id init, bool zero, bool base) noexcept -> void
@@ -970,7 +989,7 @@ export namespace luna::native
                 else if (!value && !NeedsInitialization(w, field.TypeId)) continue;
                 Emit(w, 0x24048b48, 4);
                 Offset(w, field.Offset);
-                Initialize(w, field.TypeId, value, false);
+                InitializeMember(w, field, value, false);
                 if (shape.Flags & UnionType) break;
             }
         }
@@ -1035,7 +1054,7 @@ export namespace luna::native
             Emit(w, 0xc78948, 3); // mov rdi,rax
             Pop(w, 0);
             Normalize(w, type);
-            Store(w, type);
+            StoreObject(w, node.Left, type);
             return;
         }
         if (node.Op == '=') Location(w, node.Left);
@@ -1051,9 +1070,11 @@ export namespace luna::native
             Push(w);
             if (w.Tree[node.Right].Op == ListNode)
             {
-                Initialize(w, type, node.Right, true);
+                Id member = BitMember(w, node.Left);
+                if (member) InitializeMember(w, w.Names[member], node.Right, true);
+                else Initialize(w, type, node.Right, true);
                 Pop(w, 0);
-                Fetch(w, type);
+                FetchObject(w, node.Left, type);
                 return;
             }
             Id outer = w.Destination;
@@ -1079,7 +1100,7 @@ export namespace luna::native
             Location(w, node.Left);
             Pop(w, 1);
             Push(w);
-            Fetch(w, type);
+            FetchObject(w, node.Left, type);
             Cast(w, type, operation);
             if (Floating(operation))
             {
@@ -1090,14 +1111,14 @@ export namespace luna::native
         }
         if (w.Shapes[type].Kind != RecordType) Normalize(w, type);
         Pop(w, 7);
-        Store(w, type);
+        StoreObject(w, node.Left, type);
     }
 
     auto Step(Workspace& w, const Node& node) noexcept -> void
     {
         Location(w, node.Left);
         Emit(w, 0xc78948, 3); // mov rdi,rax
-        Fetch(w, node.TypeId);
+        FetchObject(w, node.Left, node.TypeId);
         if (node.Op == PostfixNode) Push(w);
         if (Floating(node.TypeId))
         {
@@ -1115,7 +1136,7 @@ export namespace luna::native
             Emit(w, step, 4);
         }
         Normalize(w, node.TypeId);
-        Store(w, node.TypeId);
+        StoreObject(w, node.Left, node.TypeId);
         if (node.Op == PostfixNode) Pop(w, 0);
     }
 
@@ -1201,7 +1222,7 @@ export namespace luna::native
             else
             {
                 Location(w, id);
-                Fetch(w, node.TypeId);
+                FetchObject(w, id, node.TypeId);
             }
         }
         else if (op == Population || op == PopulationWide)

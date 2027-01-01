@@ -163,7 +163,7 @@ export namespace luna::native
             }
             Generate(w, Variable(w, w.Self));
             Offset(w, w.Names[selected].Offset);
-            Initialize(w, type, init, true);
+            InitializeMember(w, w.Names[selected], init, true);
             w.ConstructedField = id;
             FinishExpression(w);
         }

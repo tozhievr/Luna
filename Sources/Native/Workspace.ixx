@@ -99,6 +99,7 @@ export namespace luna::native
         Id Scope;
         Id First;
         Id Last;
+        Id LastBits;
         Id DispatchCount;
         Id FirstMethod;
         Id VTable;
@@ -147,6 +148,8 @@ export namespace luna::native
         Id Next;
         Id Member;
         Id AnonymousUnion;
+        Id BitShift;
+        Id BitWidth;
         Word Annotations;
         Id Previous;
         Id InitFunction;

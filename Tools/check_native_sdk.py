@@ -272,7 +272,9 @@ def check(folder, driver, all_modules):
     for target, code, width in [('linux', 2, 8), ('windows', 1, 4), ('macos', 3, 8), ('nextos', 6, 8)]:
         (folder / 'Types.cpp').write_text(
             TYPES + f'static_assert(Info::current().code == {code});\n'
-            + f'static_assert(sizeof(long) == {width});\n')
+            + f'static_assert(sizeof(long) == {width});\n'
+            + 'struct bits { unsigned a:3; int b:5; char tail; };\n'
+            + f'static_assert(sizeof(bits)=={8 if target == "windows" else 4});\n')
         run('--target=' + target, '--check', 'Types.cpp')
         if target == 'linux':
             program('Types.cpp', 42)

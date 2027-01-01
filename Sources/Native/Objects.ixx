@@ -345,7 +345,20 @@ export namespace luna::native
                 else if (member)
                 {
                     const auto& field = w.Names[member];
-                    WriteConstant(w, field.TypeId, data + field.Offset);
+                    if (field.BitWidth)
+                    {
+                        bool nested = Take(w, '{');
+                        Word bits = nested && Kind(w) == '}' ? 0 : ConstExpr(w, 2);
+                        if (nested) Need(w, '}');
+                        Word mask = BitMask(field.BitWidth) << field.BitShift;
+                        Word part = (bits << field.BitShift) & mask;
+                        for (Id i = 0; i < w.Shapes[field.TypeId].Size; ++i)
+                        {
+                            auto& byte = data[field.Offset + i];
+                            byte = static_cast<Byte>((byte & ~(mask >> (i * 8))) | (part >> (i * 8)));
+                        }
+                    }
+                    else WriteConstant(w, field.TypeId, data + field.Offset);
                     member = field.Member;
                 }
                 else Fail(w, "too many static initializers");

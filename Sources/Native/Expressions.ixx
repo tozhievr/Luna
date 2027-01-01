@@ -1368,6 +1368,7 @@ export namespace luna::native
                     return FunctionValue(w, symbol, true);
                 if (field.Kind == Field)
                 {
+                    if (field.BitWidth) return Fail(w, "cannot take the address of a bit-field");
                     Id owner = w.Regions[field.Scope].Record;
                     return Value(w, MemberPointerTo(w, owner, field.TypeId), field.Offset + 1);
                 }

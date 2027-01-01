@@ -258,6 +258,63 @@ export namespace luna::native
         else Fail(w, "invalid scalar store");
     }
 
+    auto BitMember(Workspace& w, Id node) noexcept -> Id
+    {
+        const auto& value = w.Tree[node];
+        return value.Op == MemberNode && w.Names[value.Right].BitWidth ? value.Right : 0;
+    }
+
+    auto ExtractBits(Workspace& w, const Symbol& field) noexcept -> void
+    {
+        Id shift = 64 - field.BitWidth;
+        if (shift != field.BitShift)
+        {
+            Emit(w, 0xe0c148, 3); // shl rax,imm8
+            One(w, static_cast<Byte>(shift - field.BitShift));
+        }
+        if (shift)
+        {
+            Emit(w, IsSigned(w, field.TypeId) ? 0xf8c148 : 0xe8c148, 3);
+            One(w, static_cast<Byte>(shift)); // sar or shr rax,imm8
+        }
+    }
+
+    auto FetchObject(Workspace& w, Id node, Id type) noexcept -> void
+    {
+        Fetch(w, type);
+        Id member = BitMember(w, node);
+        if (member) ExtractBits(w, w.Names[member]);
+    }
+
+    // Merge the converted low bits with the adjacent fields. RDI holds
+    // the storage address and RAX returns the narrowed assignment result.
+    auto StoreBits(Workspace& w, const Symbol& field) noexcept -> void
+    {
+        if (field.BitShift)
+        {
+            Emit(w, 0xe0c148, 3);
+            One(w, static_cast<Byte>(field.BitShift));
+        }
+        Emit(w, 0xb948, 2);
+        Emit(w, BitMask(field.BitWidth) << field.BitShift, 8);
+        Emit(w, 0xc82148, 3); // and rax,rcx
+        Emit(w, 0xd1f748, 3); // not rcx
+        Emit(w, 0xc28948, 3); // mov rdx,rax
+        Emit(w, 0xf88948, 3); // mov rax,rdi
+        Fetch(w, field.TypeId);
+        Emit(w, 0xc82148, 3); // and rax,rcx
+        Emit(w, 0xd00948, 3); // or rax,rdx
+        Store(w, field.TypeId);
+        ExtractBits(w, field);
+    }
+
+    auto StoreObject(Workspace& w, Id node, Id type) noexcept -> void
+    {
+        Id member = BitMember(w, node);
+        if (member) StoreBits(w, w.Names[member]);
+        else Store(w, type);
+    }
+
     auto Clear(Workspace& w, Id bytes) noexcept -> void
     {
         Emit(w, 0xc031c78948ull, 5); // mov rdi,rax / xor eax,eax

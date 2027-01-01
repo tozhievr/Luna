@@ -222,6 +222,8 @@ export namespace luna::native
     auto AddressOf(Workspace& w, Id operand) noexcept -> Id
     {
         if (w.Tree[operand].Op == FunctionNode) return operand;
+        if (w.Tree[operand].Op == MemberNode && w.Names[w.Tree[operand].Right].BitWidth)
+            return Fail(w, "cannot take the address of a bit-field");
         Id type = w.Tree[operand].TypeId;
         Id result = PointerTo(w, type);
         if (w.Tree[operand].Op == IndirectNode) return w.Tree[operand].Left;

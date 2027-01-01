@@ -1025,6 +1025,49 @@ def check(folder, driver):
             'auto d=data_member_spec(^^int,{.name="x"}); define_aggregate(^^t,{d,d}); }')
     rejects("import std.meta; struct t {}; consteval { std::meta::define_aggregate(^^t,{}); }")
 
+    accepts("""
+        import std.meta;
+        using namespace std::meta;
+        struct packed_values { unsigned x:3; int y:5; unsigned z:10; };
+        static_assert(sizeof(packed_values) == 4 && is_bit_field(^^packed_values::x));
+        static_assert(bit_size_of(^^packed_values::y) == 5);
+        static_assert(offset_of(^^packed_values::z).total_bits() == 8);
+        static_assert(packed_values{3,-5,100}.y == -5 && packed_values{3,-5,100}.z == 100);
+        struct more { unsigned x:13; unsigned :0; unsigned y:4; };
+        static_assert(sizeof(more)==8 && offset_of(^^more::y).bytes==4);
+    """)
+    rejects("struct x { float n:3; };")
+    rejects("struct x { int n:0; };")
+    rejects("struct x { int n:3; }; int main(){x v; auto p = &v.n;}")
+    rejects("struct x { int n:3; }; int main(){auto p = &x::n;}")
+
+    program("""
+        struct bits { unsigned low:3; int mid:5; unsigned high:7; char tail; };
+        static_assert(sizeof(bits)==4);
+        constexpr bits start{6,-9,70,12};
+        static_assert(start.mid==-9 && start.high==70);
+        bits values{7,-11,75,4};
+        int main() {
+            bits v{3,-3,65,12};
+            if (v.low++!=3 || v.low!=4 || v.mid!=-3 || v.high!=65) return 1;
+            v.mid -= 4;
+            if (v.mid!=-7 || v.high!=65 || ++v.low!=5) return 2;
+            if ((v.high=130)!=2 || v.tail!=12 || v.low!=5 || v.mid!=-7) return 3;
+            if (values.low!=7 || values.mid!=-11 || values.high!=75 || values.tail!=4) return 4;
+            return 42;
+        }
+    """)
+    program("""
+        import std.meta;
+        using namespace std::meta;
+        struct fields;
+        consteval { define_aggregate(^^fields, {data_member_spec(^^int, {.name="x", .width=4}),
+                                                data_member_spec(^^unsigned, {.name="n", .width=5})}); }
+        struct packed { unsigned a:3; int b:4; packed(int n):a(6),b(n){} };
+        int main(){ fields p{-3,18}; packed q(-7); p.x = {-2}; return p.n - p.x + q.a - q.b + 9; }
+    """)
+    rejects("struct x{int n:3;}; auto p=&x::n;")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
