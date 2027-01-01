@@ -337,7 +337,14 @@ export namespace luna::native
                 w.File = decl.ModuleId;
                 for (Id j = 0; j < i; ++j)
                 {
-                    if (!pattern.Types[j])
+                    if (pattern.Templates[j])
+                    {
+                        Id source = static_cast<Id>(keys[j]);
+                        Id bound = Declare(w, w.ScopeId, pattern.Names[j], w.Names[source].Kind,
+                            w.Names[source].TypeId, 0);
+                        w.Names[bound].Offset = w.Names[source].Offset;
+                    }
+                    else if (!pattern.Types[j])
                         Declare(w, w.ScopeId, pattern.Names[j], Alias, static_cast<Id>(keys[j]), 0);
                     else
                     {
@@ -346,7 +353,8 @@ export namespace luna::native
                     }
                 }
                 w.Position = pattern.Defaults[i];
-                keys[i] = pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w);
+                keys[i] = pattern.Templates[i] ? Qualified(w)
+                    : pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w);
                 w.Position = saved;
                 w.ScopeId = outer;
                 w.File = file;

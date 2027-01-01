@@ -2678,7 +2678,28 @@ export namespace luna::native
                 return;
             }
             Id i = pattern.Count++;
-            if (!Eat(w, "class") && !Eat(w, "typename"))
+            if (Eat(w, "template"))
+            {
+                Need(w, '<');
+                Id depth = 1;
+                while (Kind(w) && depth)
+                {
+                    if (Take(w, '<')) ++depth;
+                    else if (Take(w, '>')) --depth;
+                    else if (Kind(w) == ShiftRight)
+                    {
+                        if (depth < 2) break;
+                        depth -= 2;
+                        ++w.Position;
+                    }
+                    else Group(w);
+                }
+                if (depth) Need(w, '>');
+                if (!Eat(w, "class") && !Eat(w, "typename"))
+                    Fail(w, "expected a template template parameter");
+                pattern.Templates[i] = 1;
+            }
+            else if (!Eat(w, "class") && !Eat(w, "typename"))
             {
                 Id point = w.Position;
                 Id declaration = Kind(w) == Identifier
@@ -3040,6 +3061,13 @@ export namespace luna::native
                 Id arg = Declare(w, w.ScopeId, pattern.Names[i], ObjectAlias,
                     w.Names[target].TypeId, Exported);
                 w.Names[arg].Offset = target;
+            }
+            else if (pattern.Templates[i])
+            {
+                Id source = static_cast<Id>(keys[i]);
+                Id bound = Declare(w, w.ScopeId, pattern.Names[i], w.Names[source].Kind,
+                    w.Names[source].TypeId, Exported);
+                w.Names[bound].Offset = w.Names[source].Offset;
             }
             else if (type)
             {
@@ -3497,8 +3525,10 @@ export namespace luna::native
                     {
                         if (pattern.Count + n >= GenericLimit)
                             return Limit(w, "template argument pack too large");
-                        Word value = pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w);
-                        if (!pattern.Types[i] && !value) return Fail(w, "expected a pack type");
+                        Word value = pattern.Templates[i] ? Qualified(w)
+                            : pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w);
+                        if (!pattern.Types[i] && !pattern.Templates[i] && !value)
+                            return Fail(w, "expected a pack type");
                         keys[pattern.Count + n++] = value;
                         if (!pattern.Types[i] && Kind(w) == '(')
                             keys[pattern.Count + n - 1] = SignatureType(w, static_cast<Id>(value));
@@ -3565,7 +3595,14 @@ export namespace luna::native
                 {
                     Id type = pattern.Types[j];
                     if (type >= TypeLimit) type = static_cast<Id>(keys[type - TypeLimit]);
-                    if (!type) Declare(w, w.ScopeId, pattern.Names[j], Alias,
+                    if (pattern.Templates[j])
+                    {
+                        Id source = static_cast<Id>(keys[j]);
+                        Id bound = Declare(w, w.ScopeId, pattern.Names[j], w.Names[source].Kind,
+                            w.Names[source].TypeId, 0);
+                        w.Names[bound].Offset = w.Names[source].Offset;
+                    }
+                    else if (!type) Declare(w, w.ScopeId, pattern.Names[j], Alias,
                         static_cast<Id>(keys[j]), 0);
                     else
                     {
@@ -3582,6 +3619,12 @@ export namespace luna::native
                 if (w.Names[target].Kind != Global && w.Names[target].Kind != Constant)
                     return Fail(w, "reference argument must name a static object");
                 keys[i] = target;
+            }
+            else if (pattern.Templates[i])
+            {
+                keys[i] = Qualified(w);
+                if (!keys[i] || !TemplateName(w.Names[static_cast<Id>(keys[i])].Kind))
+                    return Fail(w, "invalid template template argument");
             }
             else if (pattern.Types[i]) keys[i] = ConstExpr(w, 2, true);
             else
