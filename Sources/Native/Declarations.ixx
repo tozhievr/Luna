@@ -799,6 +799,7 @@ export namespace luna::native
     }
 
     auto Using(Workspace& w, Id flags) noexcept -> void;
+    auto StaticAssertion(Workspace& w) noexcept -> void;
     auto ConstBlock(Workspace& w, Word& result, Id& fuel, bool method = false) noexcept -> bool;
     auto SkipValue(Workspace& w) noexcept -> void;
 
@@ -1369,6 +1370,7 @@ export namespace luna::native
                 Need(w, ')');
                 Need(w, ';');
             }
+            else if (Eat(w, "static_assert")) StaticAssertion(w);
             else if (Eat(w, "using")) Using(w, 0);
             else
             {

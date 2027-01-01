@@ -1519,6 +1519,10 @@ def check(folder, driver):
     accepts("namespace outer::inline inner {constexpr int k=42;} static_assert(outer::k==42);")
     rejects("namespace a{int x;} namespace b{int x;} using namespace a; using namespace b; int y=x;")
 
+    program("""template<int n> consteval int f(){static_assert(n%2==1);return n+1;}
+        int main(){return f<41>();}""")
+    rejects('consteval int bad(){static_assert(false,"bad"); return 0;} constexpr int x=bad();')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
