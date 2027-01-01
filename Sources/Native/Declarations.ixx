@@ -3741,6 +3741,11 @@ export namespace luna::native
                 Id last = w.Stream[w.Position].Link;
                 for (Id i = w.Position + 2; i < last; ++i)
                 {
+                    if ((i == w.Position + 2 || w.Stream[i - 1].Kind == ',') &&
+                        w.Stream[i + 1].Kind == '(' && (Is(w, i, "maybe_unused") ||
+                        Is(w, i, "no_unique_address") || Is(w, i, "noreturn") ||
+                        Is(w, i, "likely") || Is(w, i, "unlikely") || Is(w, i, "fallthrough")))
+                        Fail(w, "this attribute takes no arguments");
                     if (Is(w, i, "luna_comptime")) flags |= Immediate;
                     if (Is(w, i, "luna_msabi")) flags |= MsAbi;
                     if (Is(w, i, "nextos_ray_export")) flags |= RayExport;
@@ -5354,7 +5359,9 @@ export namespace luna::native
             Id modifiers = flags;
             Id alignment = 0;
             Word annotations = 0;
+            bool attribute = Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[';
             Decorators(w, modifiers, alignment, &annotations);
+            if (attribute && Take(w, ';')) continue;
             Id first = w.Symbols + 1;
             if (Eat(w, "template"))
             {

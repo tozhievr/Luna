@@ -1340,6 +1340,11 @@ def check(folder, driver):
     rejects('int a[2]{}; auto [x]=a;')
     rejects('int a[2]{}; const auto& [x,y]=a; void f(){++x;}')
 
+    accepts('[[sample::annotation]]; [[maybe_unused]] int x;')
+    rejects('[[maybe_unused(1)]] int x;')
+    program('int main(){int x=42; [[assume(++x>0)]]; return x;}')
+    rejects('void f(){[[assume(missing)]];}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

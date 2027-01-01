@@ -1197,6 +1197,19 @@ export namespace luna::native
         while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '['
             && (Is(w, w.Position + 2, "likely") || Is(w, w.Position + 2, "unlikely")
             || Is(w, w.Position + 2, "fallthrough"))) Group(w);
+        if (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[' && Is(w, w.Position + 2, "assume"))
+        {
+            // The operand is checked but never evaluated.
+            w.Position += 3;
+            Need(w, '(');
+            Id test = Truth(w, Expression(w, 1));
+            if (w.Tree[test].TypeId == VoidType) Fail(w, "assume requires a boolean condition");
+            Need(w, ')');
+            Need(w, ']');
+            Need(w, ']');
+            Need(w, ';');
+            return;
+        }
         // Only straight-line expressions and one counted loop are eligible.
         if (w.Leaf.Result || (Kind(w) != '{' && !At(w, "return") && !At(w, "for")
             && !At(w, "if") && !At(w, "long") && !At(w, "unsigned")
