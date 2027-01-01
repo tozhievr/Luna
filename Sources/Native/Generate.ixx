@@ -129,9 +129,17 @@ export namespace luna::native
         {
             if (node.Right || NeedsInitialization(w, type))
             {
+                Id outer = w.AllocationGuard;
+                if (node.Value)
+                {
+                    FrameStore(w, ULong, node.Slot);
+                    w.AllocationGuard = static_cast<Id>(node.Value);
+                    w.Tree[w.AllocationGuard].Next = outer;
+                }
                 Push(w);
                 Initialize(w, type, node.Right, true);
                 Pop(w, 0);
+                w.AllocationGuard = outer;
             }
         }
         else
@@ -358,11 +366,25 @@ export namespace luna::native
         Id depth = w.Depth;
         AdjustStack(w, depth, false);
         bool cancel = !w.ActiveHandler && (w.ConstructedField || w.ConstructedBase);
-        if (w.CleanupCount > handler.Depth || w.TemporaryCount || cancel)
+        if (w.CleanupCount > handler.Depth || w.TemporaryCount || cancel || w.AllocationGuard)
         {
             Push(w);
             One(w, 0x52);
             ++w.Depth;
+            if (w.AllocationGuard)
+            {
+                // A second exception during unwinding terminates execution.
+                Id active = w.ActiveHandler;
+                Id target = w.ExceptionTarget;
+                Id guard = w.AllocationGuard;
+                w.ActiveHandler = 0;
+                w.ExceptionTarget = 0;
+                w.AllocationGuard = 0;
+                for (Id i = guard; i && !w.Status; i = w.Tree[i].Next) Generate(w, i);
+                w.AllocationGuard = guard;
+                w.ExceptionTarget = target;
+                w.ActiveHandler = active;
+            }
             Id temporaries = w.TemporaryCount;
             FinishExpression(w);
             w.TemporaryCount = temporaries;

@@ -731,7 +731,58 @@ export namespace luna::native
         return target;
     }
 
-    auto Allocate(Workspace& w) noexcept -> Id
+    // Lookup starts in class scope unless the new-expression is
+    // explicitly global. The matching delete has the same trailing
+    // parameter types, regardless of the placement expressions' types.
+    auto AllocationCleanup(Workspace& w, Id type, Id allocation, bool global) noexcept -> Id
+    {
+        const auto& fn = w.Routines[w.Tree[allocation].Left];
+        Id name = OperatorBase + 2101;
+        Id symbol = global ? 0 : Find(w, w.Shapes[type].Scope, name);
+        if (!symbol) symbol = Find(w, 1, name);
+        Id scope = w.Names[symbol].Scope;
+        Id best = 0;
+        for (Id i = symbol; i && !w.Status; i = w.Names[i].Next)
+        {
+            const auto& item = w.Names[i];
+            if (item.Scope != scope || item.Name != name || item.Kind != Routine || !Visible(w, i)) continue;
+            const auto& other = w.Routines[item.Offset];
+            if (!other.Count || fn.Count != other.Count) continue;
+            Id j = 1;
+            while (j < fn.Count && SameParameter(w, w.Arguments[fn.First + j], w.Arguments[other.First + j])) ++j;
+            if (j == fn.Count && (!best || other.Body)) best = i;
+        }
+        if (!best || !CheckAccess(w, best)) return 0;
+        const auto& item = w.Names[best];
+        if (w.Routines[item.Offset].Flags & Deleted) return Fail(w, "matching placement delete is deleted");
+        return w.Names[item.Linked ? item.Linked : best].Offset;
+    }
+
+    auto SaveAllocation(Workspace& w, Id node, Id cleanup) noexcept -> void
+    {
+        auto& allocation = w.Tree[node];
+        Id storage = SavedObject(w, ULong);
+        allocation.Slot = w.Names[storage].Offset;
+        Id first = Variable(w, storage);
+        Id last = first;
+        // Save already converted argument values in the caller's frame.
+        // Unwinding must not evaluate a placement expression twice.
+        Id prior = w.Tree[allocation.Left].Right;
+        while (prior && w.Tree[prior].Next && !w.Status)
+        {
+            Id argument = w.Tree[prior].Next;
+            Id saved = SavedObject(w, ULong);
+            Id store = Make(w, '=', ULong, Variable(w, saved), argument);
+            w.Tree[store].Next = w.Tree[argument].Next;
+            w.Tree[argument].Next = 0;
+            w.Tree[prior].Next = store;
+            prior = store;
+            AppendNode(w, first, last, Variable(w, saved));
+        }
+        allocation.Value = Make(w, CallNode, VoidType, cleanup, first);
+    }
+
+    auto Allocate(Workspace& w, bool global) noexcept -> Id
     {
         Id placement = Take(w, '(') ? Arguments(w, ')') : 0;
         Id type = TypeName(w);
@@ -764,11 +815,14 @@ export namespace luna::native
             }
         }
         Id pointer = PointerTo(w, type);
-        if (placement && !w.Tree[placement].Next &&
+        Id action = count ? 2102 : 2100;
+        Id allocator = global || shape.Kind != RecordType ? 0 : Find(w, shape.Scope, OperatorBase + action);
+        if (!allocator && placement && !w.Tree[placement].Next &&
             w.Shapes[Decay(w, w.Tree[placement].TypeId)].Kind == PointerType && !count)
             return Make(w, PlacementNode, pointer, placement, init);
         Id origin = w.File;
-        Id allocator = AllocationOperator(w, count ? 2102 : 2100);
+        if (!allocator) allocator = AllocationOperator(w, action);
+        if (allocator && !CheckAccess(w, allocator)) return 0;
         if (!allocator) return Fail(w, "allocation operator is not visible");
         Id bytes = Value(w, ULong, shape.Size);
         Id local = 0;
@@ -797,11 +851,14 @@ export namespace luna::native
         }
         w.Tree[bytes].Next = placement;
         Id allocate = Call(w, allocator, 0, bytes);
+        Id cleanup = !count && allocate && shape.Kind == RecordType ?
+            AllocationCleanup(w, type, allocate, global) : 0;
         w.File = origin;
         Id node = Make(w, AllocationNode, pointer, allocate, init);
         w.Tree[node].Third = count;
         w.Tree[node].Slot = w.Names[local].Offset;
         w.Tree[node].Value = prefix;
+        if (cleanup) SaveAllocation(w, node, cleanup);
         return node;
     }
 
@@ -979,7 +1036,7 @@ export namespace luna::native
         if (Eat(w, "this") && w.Self) return Receiver(w, 0);
         if (op == Qualify && (Is(w, w.Position + 1, "new") ||
             Is(w, w.Position + 1, "delete") || Is(w, w.Position + 1, "operator"))) ++w.Position;
-        if (Eat(w, "new")) return Allocate(w);
+        if (Eat(w, "new")) return Allocate(w, op == Qualify);
         if (Eat(w, "operator"))
         {
             Id name = OperatorName(w);
@@ -995,10 +1052,14 @@ export namespace luna::native
             Id type = Decay(w, w.Tree[pointer].TypeId);
             if (w.Shapes[type].Kind != PointerType) return Fail(w, "delete requires a pointer");
             Id origin = w.File;
-            Id symbol = AllocationOperator(w, array ? 2103 : 2101);
             Id object = w.Shapes[type].Base;
             Complete(w, object);
             const auto& pointee = w.Shapes[object];
+            Id action = array ? 2103 : 2101;
+            Id symbol = op == Qualify || pointee.Kind != RecordType ? 0 :
+                Find(w, pointee.Scope, OperatorBase + action);
+            if (!symbol) symbol = AllocationOperator(w, action);
+            if (symbol && !CheckAccess(w, symbol)) return 0;
             if (object == VoidType || !pointee.Size ||
                 (pointee.Kind == RecordType && !pointee.Generic && w.Names[pointee.Declaration].ModuleId == origin &&
                  pointee.DefinitionToken > w.Position))

@@ -1596,6 +1596,22 @@ def check(folder, driver):
     program("""int f(int){return 42;}int f(double){return 0;}
         int main(){short x=0;return f(x);}""")
 
+    rejects("""struct Pool{};struct S{S();void* operator new(decltype(sizeof(0)),Pool&);
+        void operator delete(void*,Pool&)=delete;};void f(Pool& p){new(p) S;}""")
+    program("""struct Pool{int space;int freed;};int calls;
+        Pool& next(Pool& p){++calls;return p;}
+        struct S{int n;
+            void* operator new(decltype(sizeof(0)),Pool& p){return &p.space;}
+            void operator delete(void* ptr,Pool& p){if(ptr==&p.space)++p.freed;}
+            S(int k):n(k){if(k<0)throw 1;}
+        };
+        int main(){Pool p{};S* x=new(next(p)) S(40);int n=x->n;
+            try{new(next(p)) S(-2);}catch(int e){return calls==2?n+p.freed+e:0;}return 0;}""")
+    program("""int storage;int calls;
+        struct S{int n;void* operator new(decltype(sizeof(0))){return &storage;}
+            void operator delete(void*){++calls;}};
+        int main(){S* s=new S{41};delete s;return storage+calls;}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

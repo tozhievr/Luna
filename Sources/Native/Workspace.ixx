@@ -472,6 +472,7 @@ export namespace luna::native
         Id EndCatch;
         Id Resume;
         Id ActiveHandler;
+        Id AllocationGuard;
         Id CaughtHandler;
         Id Rethrowing;
         Id ReleaseException;

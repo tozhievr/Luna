@@ -5165,6 +5165,7 @@ export namespace luna::native
         Id index = ++w.Functions;
         auto& fn = w.Routines[index];
         fn.First = w.Parameters + 1;
+        if (owner && name >= OperatorBase + 2100 && name <= OperatorBase + 2103) flags |= Static;
         if (!(flags & Static)) fn.Owner = owner;
         if (!(flags & ClosureBody) || Kind(w) == '(') Parameters(w, fn);
         if (flags & ClosureBody)
