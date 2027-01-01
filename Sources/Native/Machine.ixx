@@ -233,12 +233,20 @@ export namespace luna::native
 
     // RDI is the destination and RAX the normalized scalar or source
     // address. A record assignment evaluates to the destination object.
+    // The byte reserved for a stand-alone empty class is not a data
+    // member. A no_unique_address subobject can share it with a vptr.
+    auto EmptyObject(const Type& shape) noexcept -> bool
+    {
+        return shape.Kind == RecordType && !shape.First && !shape.Base && !shape.DispatchCount;
+    }
+
     auto Store(Workspace& w, Id type) noexcept -> void
     {
         const auto& t = w.Shapes[type];
         if (t.Kind == RecordType || t.Kind == ArrayType)
         {
             Emit(w, 0xf88948c68948ull, 6); // mov rsi,rax / mov rax,rdi
+            if (EmptyObject(t)) return;
             One(w, 0xb9);
             Emit(w, t.Size, 4);
             Emit(w, 0xa4f3, 2); // rep movsb

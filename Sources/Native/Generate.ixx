@@ -857,7 +857,7 @@ export namespace luna::native
             return;
         }
         Push(w);
-        if (zero) Clear(w, shape.Size);
+        if (zero && !EmptyObject(shape)) Clear(w, shape.Size);
         Id next = w.Tree[init].Left;
         // Constructor templates produce a routine in their private
         // instantiation scope, so the class can have no ordinary constructor.

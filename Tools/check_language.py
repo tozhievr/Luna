@@ -639,6 +639,30 @@ def check(folder, driver):
     };
     int main(){Box b{40}; return b.value;}""")
 
+    program("""struct Empty{};
+    struct X {
+        int i;
+        [[no_unique_address]] Empty tag;
+        X(Empty e):i(42),tag(e){}
+    };
+    static_assert(sizeof(X)==sizeof(int));
+    int main(){Empty e{};X x{e};return x.i;}""")
+
+    program("""import std;
+    int drops=0;
+    struct Guard{int n;Guard(int x):n(x){}~Guard(){++drops;}};
+    int main(){
+        {
+            auto p=std::make_shared<Guard>(42);
+            if (p.use_count()!=1) return 1;
+            auto q=p;
+            if (p.use_count()!=2 || q->n!=42) return 2;
+            p.reset();
+            if (drops || q.use_count()!=1) return 3;
+        }
+        return drops==1 ? 42 : 4;
+    }""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
