@@ -1113,6 +1113,23 @@ def check(folder, driver):
                template<class T> int call(T&& n){return f(std::forward<T>(n));}
                int main(){int const x=42; return call(x);}""")
 
+    rejects('template<class T> void dec(T& n){--n;} int main(){const int x=42;dec(x);return x;}')
+    rejects('int f(){const int x=0; x=1; return x;}')
+    rejects('int f(){const int x=0; int* p=&x; return *p;}')
+    rejects('void change(const int* p){*p=42;}')
+    rejects('void change(int const* p, int* q){q=p;}')
+    rejects('int f(){bool b=false; return ++b;}')
+    rejects('int f(){return ++42;}')
+    program("""struct Box{mutable int x=41; int read() const{++x;return x;}};
+               int main(){const Box a{};return a.read();}""")
+
+    program("""struct View{int const* data;};
+               void copy(int const src[1],int dest[1]){dest[0]=src[0];}
+               int main(){const int x=42; View view{&x};int out[1];copy(view.data,out);return out[0];}""")
+    rejects('int f(){const int a[]={3,2};a[1]=42;return a[1];}')
+    rejects('void change(int const p[4]){p[0]=42;}')
+    rejects('struct S{int n=1;void set() const{n=42;}};int f(){const S s;s.set();return s.n;}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

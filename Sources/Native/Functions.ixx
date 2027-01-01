@@ -232,7 +232,11 @@ export namespace luna::native
         Classify(w, fn, hidden, layout);
         if (w.Shapes[item.TypeId].Kind == RecordType)
             w.Result = Incoming(w, 0, PointerTo(w, item.TypeId), layout.Location[param++]);
-        if (fn.Owner) w.Self = Incoming(w, 0, PointerTo(w, fn.Owner), layout.Location[param++]);
+        if (fn.Owner)
+        {
+            w.Self = Incoming(w, 0, PointerTo(w, fn.Owner), layout.Location[param++]);
+            if (fn.Flags & ReadOnly) w.Names[w.Self].PointedCv = 1;
+        }
         if (fn.ObjectName)
         {
             Id object = Declare(w, w.ScopeId, fn.ObjectName, Local, ReferenceTo(w, fn.Owner), 0);

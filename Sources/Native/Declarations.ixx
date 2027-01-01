@@ -3820,7 +3820,11 @@ export namespace luna::native
             // any brackets at the point of use. Adjust exactly one extent
             // before publishing the signature. A reference keeps its bound.
             if (w.Shapes[argument].Kind == ArrayType)
+            {
+                parameter.PointedCv = parameter.ObjectCv;
+                parameter.ObjectCv = 0;
                 argument = Decay(w, argument);
+            }
             ParameterType(w, parameter, argument);
             if (Take(w, '='))
             {

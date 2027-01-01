@@ -217,6 +217,8 @@ export namespace luna::native
             {
                 Id global = Declare(w, w.ScopeId, name, Global, type, flags);
                 w.Names[global].Alignment = alignment;
+                w.Names[global].ObjectCv = cv | ((flags & Immediate) ? 1 : 0);
+                w.Names[global].PointedCv = pointedCv;
                 if (Take(w, '=') || Kind(w) == '{')
                 {
                     w.Names[global].Init = w.Position;
@@ -273,6 +275,9 @@ export namespace luna::native
                 else type = binding ? w.Tree[init].TypeId : Decay(w, w.Tree[init].TypeId);
             }
             if (w.Shapes[type].Kind == ReferenceType) ReferenceBinding(w, type, init, cv, base == Auto);
+            if (w.Shapes[type].Kind == PointerType && base != Auto &&
+                (PointedQualifiers(w, init) & ~pointedCv))
+                Fail(w, "pointer initialization discards qualifiers");
             bool folded = initializer && (flags & Immediate) && ScalarRecord(w, type)
                 && w.Stream[initializer].Kind != '{';
             Word value = 0;

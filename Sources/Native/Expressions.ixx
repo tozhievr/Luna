@@ -349,6 +349,11 @@ export namespace luna::native
 
     auto Combine(Workspace& w, Id op, Id left, Id right) noexcept -> Id
     {
+        if (Precedence(op) == 1 && (ObjectQualifiers(w, left) & 1))
+            return Fail(w, "assignment to a const object");
+        if (op == '=' && w.Shapes[w.Tree[left].TypeId].Kind == PointerType &&
+            (PointedQualifiers(w, right) & ~PointedQualifiers(w, left)))
+            return Fail(w, "pointer assignment discards qualifiers");
         const auto& shape = w.Shapes[w.Tree[left].TypeId];
         if (shape.Kind == RecordType)
         {
@@ -1215,7 +1220,11 @@ export namespace luna::native
         Id type = w.Tree[value].TypeId;
         const auto& shape = w.Shapes[type];
         if (shape.Kind != RecordType)
+        {
+            if (!Stable(w, value) || (ObjectQualifiers(w, value) & 1) || type == Boolean)
+                return Fail(w, "increment or decrement requires a modifiable lvalue");
             return Make(w, postfix ? PostfixNode : PrefixNode, type, value, op);
+        }
         Id method = Find(w, shape.Scope, OperatorBase + op);
         if (!method) return Fail(w, "missing increment or decrement operator");
         Id address = AddressOf(w, value);

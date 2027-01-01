@@ -56,14 +56,33 @@ export namespace luna::native
     constexpr Id BoundMethodNode = 1069;
     constexpr Id StaticObjectNode = 1070;
 
+    auto ObjectQualifiers(Workspace& w, Id value) noexcept -> Id;
+
     auto PointedQualifiers(Workspace& w, Id value) noexcept -> Id
     {
         const auto& node = w.Tree[value];
         if (w.Shapes[node.TypeId].Kind != PointerType) return 0;
         Id cv = w.Shapes[w.Shapes[node.TypeId].Base].Cv;
         if (node.Op == VariableNode) cv |= w.Names[node.Left].PointedCv;
-        if (node.Op == AddressNode && w.Tree[node.Left].Op == VariableNode)
-            cv |= w.Names[w.Tree[node.Left].Left].ObjectCv;
+        if (node.Op == MemberNode) cv |= w.Names[node.Right].PointedCv;
+        if (node.Op == AddressNode) cv |= ObjectQualifiers(w, node.Left);
+        if (node.Op == '+' || node.Op == '-')
+        {
+            Id pointer = w.Shapes[w.Tree[node.Left].TypeId].Kind == PointerType ||
+                w.Shapes[w.Tree[node.Left].TypeId].Kind == ArrayType ? node.Left : node.Right;
+            if (w.Shapes[w.Tree[pointer].TypeId].Kind == ArrayType)
+                cv |= ObjectQualifiers(w, pointer);
+            else cv |= PointedQualifiers(w, pointer);
+        }
+        if (node.Op == IndirectNode && w.Tree[node.Left].Op == '+')
+        {
+            const auto& array = w.Tree[w.Tree[node.Left].Left];
+            if (w.Shapes[array.TypeId].Kind == ArrayType)
+            {
+                if (array.Op == VariableNode) cv |= w.Names[array.Left].PointedCv;
+                if (array.Op == MemberNode) cv |= w.Names[array.Right].PointedCv;
+            }
+        }
         return cv;
     }
 
