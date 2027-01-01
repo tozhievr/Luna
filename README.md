@@ -27,11 +27,11 @@
 
 # Luna
 
-Luna is an independent compiler project from **Luna Labs**. Native Luna compiles contemporary C++ — **C++26** and the **C++29** draft — to static x86-64 images for Linux, Windows and macOS. The compiler is self-hosted: after the first seed, Luna rebuilds itself from `Sources/` with no libc, assembler or linker on the Native path.
+Luna is an independent compiler project from **Luna Labs**. Native Luna compiles contemporary C++ — **C++26** and the **C++29** draft — to static x86-64 images for Linux, Windows, macOS and NextOS. After the first build, Luna rebuilds itself from source and the SDK without libc, an external assembler or a linker.
 
 Luna is a modern-only language. Modules, concepts, compile-time evaluation and the C++26/29 surface are the contract. Older dialects from C++98 through C++23 sit outside that contract. Coverage of the shipping Native compiler and the wider recode samples is written up in [Documentations/en/language.md](Documentations/en/language.md).
 
-Version **1.0.0** is the first public release.
+See [VERSION](VERSION) for the source version. Run `luna --version` to check an installed compiler.
 
 ## Highlights
 
@@ -40,7 +40,7 @@ Version **1.0.0** is the first public release.
 - Contemporary C++26/29: modules, templates, concepts, classes, `constexpr`
 - File modules, `export import`, and a small platform SDK
 - PAL for the standard library on Windows, Linux, macOS and NextOS
-- Cross compilation from Linux with `--target=windows` and `--target=macos`
+- Cross compilation from Linux with `--target=windows`, `--target=macos` and `--target=nextos`
 - Measured against Clang on the Native x86-64 path
 
 ## Quick start
@@ -67,7 +67,10 @@ Cross compile from Linux:
 ```sh
 build/luna --target=windows -I SDK/Windows Examples/Windows/Main.cpp -o build/example.exe
 build/luna --target=macos -I SDK/MacOS Examples/MacOS/Main.cpp -o build/example.macho
+build/luna --target=nextos --vela-package=dev.example.sum -e 'int main(){return 42;}' -o build/Sum.vela
 ```
+
+In a full checkout, `python3 -m Tools.build --target nextos --test` builds both Vela images and runs them in the NextOS queue simulator on Linux.
 
 Windows and macOS packages ship a native `luna` that compiles `Sources/Driver/Windows` or `Sources/Driver/MacOS`.
 

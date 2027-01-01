@@ -27,11 +27,11 @@
 
 # Luna
 
-Luna — самостоятельный проект компилятора организации **Luna Labs**. Native Luna переводит современный C++ — **C++26** и черновик **C++29** — в статические образы x86-64 для Linux, Windows и macOS. Компилятор самособираемый: после первого посева Luna пересобирает себя из `Sources/` без libc, ассемблера и линкера на пути Native.
+Luna — самостоятельный проект компилятора организации **Luna Labs**. Native Luna переводит современный C++ — **C++26** и черновик **C++29** — в статические образы x86-64 для Linux, Windows, macOS и NextOS. После первой сборки Luna пересобирает себя из исходников и SDK без libc, внешнего ассемблера и компоновщика.
 
 Luna — язык только современного C++. Модули, концепты, вычисления при компиляции и поверхность C++26/29 составляют контракт. Более ранние диалекты от C++98 до C++23 лежат вне этого контракта. Покрытие выпускаемого Native и более широких выборок recode описано в [Documentations/ru/language.md](Documentations/ru/language.md).
 
-Версия **1.0.0** — первый публичный выпуск.
+Текущая версия указана в [VERSION](VERSION). Проверить установленный компилятор можно командой `luna --version`.
 
 ## Главное
 
@@ -40,7 +40,7 @@ Luna — язык только современного C++. Модули, ко�
 - Современный C++26/29: модули, шаблоны, концепты, классы, `constexpr`
 - Файловые модули, `export import` и небольшой платформенный SDK
 - PAL стандартной библиотеки для Windows, Linux, macOS и NextOS
-- Кросс-сборка с Linux через `--target=windows` и `--target=macos`
+- Кросс-сборка с Linux через `--target=windows`, `--target=macos` и `--target=nextos`
 - Замеры Native x86-64 рядом с Clang
 
 ## Быстрый старт
@@ -67,7 +67,10 @@ sh Tools/selfhost.sh
 ```sh
 build/luna --target=windows -I SDK/Windows Examples/Windows/Main.cpp -o build/example.exe
 build/luna --target=macos -I SDK/MacOS Examples/MacOS/Main.cpp -o build/example.macho
+build/luna --target=nextos --vela-package=dev.example.sum -e 'int main(){return 42;}' -o build/Sum.vela
 ```
+
+В полном репозитории команда `python3 -m Tools.build --target nextos --test` собирает оба образа Vela и выполняет их в симуляторе NextOS. Подробности приведены в [руководстве по Linux](Documentations/Linux.md).
 
 Пакеты Windows и macOS содержат свой `luna`, который собирает `Sources/Driver/Windows` или `Sources/Driver/MacOS`.
 
