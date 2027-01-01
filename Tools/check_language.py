@@ -1252,6 +1252,18 @@ def check(folder, driver):
     rejects('int operator+(int,int);')
     rejects('struct X{X operator++(long);};')
 
+    pair = 'struct Pair{int x,y;}; '
+    program(pair + 'int main(){Pair p{.y=40}; Pair a[2]={1,2,3,4}; return p.y+a[0].y;}')
+    for clauses in ('.y=1,.x=2', '.x=1,.x=2', '1,2,3', '.x=1,2', '1,.y=2', '.z=1'):
+        rejects(pair + 'Pair p{' + clauses + '};')
+    for bad in ('int x{2.5};', 'unsigned x{-1};', 'int n; bool b{&n};',
+                'void f(double n){float x{n};}', 'int a[2]={1,2,3};'):
+        rejects(bad)
+    accepts('float a{1.5}; unsigned b{1}; unsigned char c{255};')
+
+    accepts('float x{0.1};')
+    rejects('float x{1.0e100};')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

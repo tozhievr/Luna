@@ -42,6 +42,7 @@ export namespace luna::native
             else value = Expression(w, 1);
             if (w.Status) break;
             if (Kind(w) != ';' && Kind(w) != ',') return Fail(w, "unexpected token in global initializer");
+            CheckInitializer(w, type, value);
             if (w.Tree[value].Op == ListNode && !w.Tree[value].TypeId) value = w.Tree[value].Left;
             Id source = Decay(w, w.Tree[value].TypeId);
             if (shape.Kind == ArrayType && w.Tree[value].Op == StringNode &&

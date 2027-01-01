@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Intrinsics;
+export import Native.Lists;
 
 export namespace luna::native
 {
@@ -449,6 +449,7 @@ export namespace luna::native
         if (!braces) Need(w, '(');
         Id args = Arguments(w, braces ? '}' : ')');
         if (guide) type = w.Names[Deduce(w, guide, args)].TypeId;
+        if (braces) CheckList(w, type, args, true);
         if (w.Shapes[type].Kind == RecordType)
         {
             Id node = Make(w, ListNode, type, args);

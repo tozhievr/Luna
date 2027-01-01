@@ -275,6 +275,7 @@ export namespace luna::native
                 }
                 else type = binding ? w.Tree[init].TypeId : Decay(w, w.Tree[init].TypeId);
             }
+            CheckInitializer(w, type, init);
             if (w.Shapes[type].Kind == ReferenceType) ReferenceBinding(w, type, init, cv, base == Auto);
             if (w.Shapes[type].Kind == PointerType && base != Auto &&
                 (PointedQualifiers(w, init) & ~pointedCv))
