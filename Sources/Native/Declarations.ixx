@@ -2724,6 +2724,16 @@ export namespace luna::native
         return match;
     }
 
+    // Direct declarators can store the pointee cv on the symbol. A type
+    // used as a substitution key must retain it after leaving that scope.
+    auto DeductionType(Workspace& w, Id value) noexcept -> Id
+    {
+        Id type = w.Tree[value].TypeId;
+        if (w.Shapes[type].Kind != PointerType) return type;
+        Id pointee = WithQualifiers(w, w.Shapes[type].Base, PointedQualifiers(w, value));
+        return WithQualifiers(w, PointerTo(w, pointee), w.Shapes[type].Cv);
+    }
+
     auto Deduce(Workspace& w, Id symbol, Id args) noexcept -> Id
     {
         Id index = w.Names[symbol].Offset;
@@ -2766,7 +2776,7 @@ export namespace luna::native
         }
         while (pos < end && args && !w.Status)
         {
-            Id type = w.Tree[args].TypeId;
+            Id type = DeductionType(w, args);
             Id depth = 0;
             Id argument = 0;
             Id head = 0;
@@ -2844,9 +2854,15 @@ export namespace luna::native
                             {
                                 if (pattern.Count + count >= GenericLimit)
                                     return Limit(w, "parameter pack too large");
-                                Id item = w.Tree[args].TypeId;
-                                if (w.Stream[pos + 1].Kind == Both && Stable(w, args))
-                                    item = ReferenceTo(w, WithQualifiers(w, item, ObjectQualifiers(w, args)));
+                                Id item = DeductionType(w, args);
+                                Id suffix = w.Stream[pos + 1].Kind;
+                                if (suffix == '&' || suffix == Both)
+                                {
+                                    item = WithQualifiers(w, item, ObjectQualifiers(w, args));
+                                    if (suffix == Both && Stable(w, args)) item = ReferenceTo(w, item);
+                                }
+                                else if (w.Shapes[item].Kind == ArrayType)
+                                    item = PointerTo(w, WithQualifiers(w, w.Shapes[item].Base, PointedQualifiers(w, args)));
                                 keys[pattern.Count + count++] = item;
                                 args = w.Tree[args].Next;
                             }
@@ -2871,7 +2887,7 @@ export namespace luna::native
                             // Array bound deduction on a reference keeps the
                             // extent. A by-value iterator instead decays to T*.
                             if (next != '(' && next != '&' && next != Both)
-                                actual = Decay(w, type);
+                                actual = PointerTo(w, WithQualifiers(w, w.Shapes[type].Base, PointedQualifiers(w, args)));
                         }
                         if (w.Stream[pos - 1].Kind == '[' && pattern.Types[i])
                         {
@@ -2882,7 +2898,7 @@ export namespace luna::native
                         while (suffix < end && (Is(w, suffix, "const") || Is(w, suffix, "volatile"))) ++suffix;
                         if (w.Stream[suffix].Kind == '*')
                         {
-                            actual = w.Shapes[Decay(w, type)].Base;
+                            actual = w.Shapes[Decay(w, w.Tree[args].TypeId)].Base;
                             if (suffix == pos + 1 && !Is(w, pos - 1, "const") && !Is(w, pos - 1, "volatile"))
                                 actual = WithQualifiers(w, static_cast<Id>(actual), PointedQualifiers(w, args));
                         }
@@ -7063,6 +7079,10 @@ export namespace luna::native
             Id alias = Declare(w, w.ScopeId, field.Name, Field, field.TypeId, flags | field.Flags);
             auto& item = w.Names[alias];
             item.AnonymousUnion = storage;
+            item.ObjectCv = field.ObjectCv;
+            item.PointedCv = field.PointedCv;
+            item.BitWidth = field.BitWidth;
+            item.BitShift = field.BitShift;
             item.Offset = object.Offset + field.Offset;
             item.Init = field.Init;
             if (field.Init)

@@ -69,6 +69,11 @@ export namespace luna::native
     auto PointedQualifiers(Workspace& w, Id value) noexcept -> Id
     {
         const auto& node = w.Tree[value];
+        if (w.Shapes[node.TypeId].Kind == ArrayType)
+        {
+            if (node.Op == StringNode) return 1;
+            return ObjectQualifiers(w, value) | w.Shapes[w.Shapes[node.TypeId].Base].Cv;
+        }
         if (w.Shapes[node.TypeId].Kind != PointerType) return 0;
         Id cv = w.Shapes[w.Shapes[node.TypeId].Base].Cv;
         if (node.Op == VariableNode) cv |= w.Names[node.Left].PointedCv;
@@ -99,7 +104,7 @@ export namespace luna::native
     // through an unqualified pointer in the original object.
     auto PointerQualification(Workspace& w, Id type, Id cv, Id value) noexcept -> bool
     {
-        Id source = w.Tree[value].TypeId;
+        Id source = Decay(w, w.Tree[value].TypeId);
         Id original = PointedQualifiers(w, value);
         bool writable = false;
         while (w.Shapes[type].Kind == PointerType && w.Shapes[source].Kind == PointerType)
@@ -120,6 +125,7 @@ export namespace luna::native
     {
         const auto& node = w.Tree[value];
         Id cv = w.Shapes[Plain(w, node.TypeId)].Cv;
+        if (node.Op == StringNode) cv |= 1;
         if (node.Op == VariableNode)
         {
             const auto& object = w.Names[node.Left];

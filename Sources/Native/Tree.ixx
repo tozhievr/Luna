@@ -424,6 +424,8 @@ export namespace luna::native
                 {
                     Id cv = PointedQualifiers(w, value);
                     Id expected = parameter.PointedCv | w.Shapes[w.Shapes[a].Base].Cv;
+                    Id plain = Plain(w, parameter.TypeId);
+                    if (w.Shapes[plain].Kind == ArrayType) expected |= parameter.ObjectCv | w.Shapes[plain].Cv;
                     if (cv & ~expected) break;
                     if (expected != cv)
                     {
@@ -454,10 +456,14 @@ export namespace luna::native
                         if (!null)
                         {
                             Id expected = parameter.PointedCv | w.Shapes[w.Shapes[a].Base].Cv;
-                            if (PointedQualifiers(w, value) & ~expected) break;
+                            Id cv = PointedQualifiers(w, value);
+                            if (cv & ~expected) break;
                             if (target != VoidType && !(w.Shapes[target].Kind == RecordType &&
                                 w.Shapes[source].Kind == RecordType && DerivedFrom(w, source, target))) break;
-                            if (target == VoidType) ++rank;
+                            // Prefer a base pointer to void*, then prefer a
+                            // conversion that adds no pointee qualifiers.
+                            if (target == VoidType) rank += 2;
+                            if (cv != expected) ++rank;
                         }
                     }
                     // A literal length must never bind the iterator-pair

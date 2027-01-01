@@ -1399,8 +1399,13 @@ export namespace luna::native
         if (Eat(w, "static_cast") || Eat(w, "reinterpret_cast") || Eat(w, "const_cast"))
         {
             Need(w, '<');
-            Id type = TypeName(w);
+            bool changeCv = Is(w, w.Position - 2, "const_cast");
+            Id objectCv = 0;
+            Id pointedCv = 0;
+            Id type = TypeName(w, false, &objectCv, &pointedCv);
             if (!type) return Fail(w, "missing cast type");
+            if (pointedCv && w.Shapes[type].Kind == PointerType)
+                type = PointerTo(w, WithQualifiers(w, w.Shapes[type].Base, pointedCv));
             if (CallbackDeclarator(w))
             {
                 Id name = 0;
@@ -1417,6 +1422,27 @@ export namespace luna::native
                     AdjustPointer(w, AddressOf(w, value), w.Shapes[type].Base));
                 if (RValueReference(w, type)) w.Tree[cast].Flags |= Expiring;
                 return cast;
+            }
+            if (w.Shapes[type].Kind == PointerType)
+            {
+                Id cv = w.Shapes[w.Shapes[type].Base].Cv;
+                if (!changeCv && (PointedQualifiers(w, value) & ~cv))
+                    return Fail(w, "cast discards pointee qualifiers");
+                if (changeCv)
+                {
+                    Id source = Decay(w, w.Tree[value].TypeId);
+                    Id target = type;
+                    if (source == NullPointer || w.Shapes[source].Kind != PointerType)
+                        return Fail(w, "const_cast requires a pointer");
+                    while (w.Shapes[source].Kind == PointerType && w.Shapes[target].Kind == PointerType)
+                    {
+                        source = w.Shapes[source].Base;
+                        target = w.Shapes[target].Base;
+                    }
+                    if (!SameValueType(w, source, target) || w.Shapes[source].Kind == FunctionType)
+                        return Fail(w, "const_cast changes the pointed type");
+                    return Make(w, ReinterpretNode, type, value);
+                }
             }
             return Convert(w, type, value);
         }

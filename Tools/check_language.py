@@ -2293,6 +2293,44 @@ def check(folder, driver):
         """, status=42, revision=revision)
         rejects('static_assert(__builtin_isnan(0));', revision=revision)
 
+    program("""struct Box { union { const char* text; unsigned bits:4; }; };
+               int main(){
+                   Box b;
+                   const char* p="*";
+                   b.text=p;
+                   return *b.text;
+               }""")
+    rejects('struct A{union{const int* p;int i;};}; int main(){A a; *a.p=1;}')
+    rejects('struct A{union{const int x;int i;};}; int main(){A a; a.x=1;}')
+    program("""int pick(void*){return 19;}
+               int pick(const void*){return 23;}
+               int main(){
+                   char buffer[]="a";
+                   const char* p=buffer;
+                   if(pick(buffer)!=19 || pick("test")!=23) return 1;
+                   if(pick(static_cast<void const*>(buffer))!=23) return 2;
+                   return pick(p)+pick(const_cast<char*>(p));
+               }""")
+    program("""struct Base{};struct Derived:Base{};
+               int pick(void*){return 1;}
+               int pick(const Base*){return 42;}
+               int main(){Derived value;return pick(&value);}""")
+    rejects('void mutate(void*);int main(){mutate("literal");}')
+    rejects('int main(){char* p="literal";}')
+    rejects('int main(){const int a[3]={};int* p=a;}')
+    rejects('int main(){char* p; p="literal";}')
+    rejects('int main(){const int* p=nullptr;(void)static_cast<void*>(p);}')
+    rejects('int main(){const int* p=nullptr;(void)reinterpret_cast<char*>(p);}')
+    program("""template<typename T> int read(T& q){return *q;}
+               int main(){
+                   const char* p="*";
+                   auto f=[](auto q){return *q;};
+                   if(f(p)!=42 || f("*")!=42) return 1;
+                   return read(p);
+               }""")
+    rejects('int main(){const int* p=nullptr;(void)const_cast<char*>(p);}')
+    rejects('int main(){const int* p=nullptr;[](auto q){*q=1;}(p);}')
+    rejects('int main(){[](auto q){*q=1;}("literal");}')
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

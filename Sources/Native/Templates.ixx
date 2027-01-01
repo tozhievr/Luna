@@ -32,7 +32,9 @@ export namespace luna::native
         for (Id i = 0; i < fn.Count; ++i)
         {
             Id type = w.Arguments[fn.First + i].TypeId;
-            Id actual = w.Tree[value].TypeId;
+            Id actual = DeductionType(w, value);
+            if (w.Shapes[actual].Kind == ArrayType && w.Shapes[type].Kind != ReferenceType)
+                actual = PointerTo(w, WithQualifiers(w, w.Shapes[actual].Base, PointedQualifiers(w, value)));
             if (type == Auto) type = Decay(w, actual);
             else if (Plain(w, type) == Auto) type = ReferenceTo(w, actual);
             else if (w.Shapes[type].Kind == PointerType && w.Shapes[type].Base == Auto)
