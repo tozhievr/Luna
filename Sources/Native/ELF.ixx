@@ -85,13 +85,13 @@ export namespace luna::native
         }
         WriteRelocations(w, plan, false);
         plan.StringSize = plan.End - plan.Strings;
-        Id array = Reserve(w, plan, w.InitCount ? 8 : 0, 8);
-        Id relocation = Reserve(w, plan, w.InitCount ? 24 : 0, 8);
+        Id array = Reserve(w, plan, HasStartup(w) ? 8 : 0, 8);
+        Id relocation = Reserve(w, plan, HasStartup(w) ? 24 : 0, 8);
         Id fini = Reserve(w, plan, w.FiniLabel ? 8 : 0, 8);
         Id finiRelocation = Reserve(w, plan, w.FiniLabel ? 24 : 0, 8);
         UnwindSections unwind{};
         WriteFrames(w, plan, unwind);
-        Id finiIndex = w.InitCount ? 13 : 11;
+        Id finiIndex = HasStartup(w) ? 13 : 11;
         Id frames = finiIndex + (w.FiniLabel ? 2 : 0);
         Id sections = frames + (w.Personality ? 2 : 0);
         Id abi = WriteAbiInfo(w, plan, false);
@@ -113,7 +113,7 @@ export namespace luna::native
             plan.Symbols, count * 24, 8, 9, local, 24);
         ElfSection(w, plan, headers, names, 9, ".strtab", 3, 0, plan.Strings, plan.StringSize, 1);
         ElfSection(w, plan, headers, names, 10, ".shstrtab", 3, 0, names, 0, 1);
-        if (w.InitCount)
+        if (HasStartup(w))
         {
             ElfSection(w, plan, headers, names, 11, ".init_array", 14, 3, array, 8, 8, 0, 0, 8);
             ElfSection(w, plan, headers, names, 12, ".rela.init_array", 4, 0,
@@ -134,7 +134,7 @@ export namespace luna::native
             ElfSection(w, plan, headers, names, frames + 1, ".rela.eh_frame", 4, 0,
                 unwind.Relocations, unwind.RelocationBytes, 8, 8, frames, 24);
         }
-        if (w.InitCount)
+        if (HasStartup(w))
         {
             Little(w.Image + relocation + 8, 0x100000001ull, 8);
             Little(w.Image + relocation + 16, w.Labels[w.InitLabel].Offset - ObjectStart, 8);

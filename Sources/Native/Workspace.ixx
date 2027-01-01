@@ -180,6 +180,7 @@ export namespace luna::native
         bool VirtualBase;
         bool Uninitialized;
         bool IndirectValue;
+        bool BlockStatic;
         Id BitShift;
         Id BitWidth;
         Word Annotations;
@@ -542,6 +543,8 @@ export namespace luna::native
         Id ReturnLabel;
         Id InitLabel;
         Id FiniLabel;
+        Id FiniHead;
+        bool GlobalCleanup;
         bool StaticCleanup;
         bool PendingCleanup;
         Id InitCount;

@@ -17,12 +17,92 @@ extern "C" int run(){Record c{'C'};return 42;}
 """
 
 
+LOCALS = r"""import Luna.IO;
+
+struct Log
+{
+    char c;
+    ~Log() { luna::io::Write(&c, 1); }
+};
+
+Log first{'A'};
+Log second{'B'};
+
+int enter(int code)
+{
+    if (code == 1)
+    {
+        static Log one{'X'};
+        return 20;
+    }
+    if (code == 2)
+    {
+        static Log two{'Y'};
+        return 22;
+    }
+    static Log never{'?'};
+    return 0;
+}
+
+extern "C" int run()
+{
+    Log local{'C'};
+    int result = enter(2);
+    enter(2);
+    return result + enter(1);
+}
+"""
+
+
+NESTED = r"""import Luna.IO;
+struct Scope
+{
+    char c;
+    ~Scope() { luna::io::Write(&c, 1); }
+};
+Scope begin{'A'};
+int probe()
+{
+    static Scope mark{'J'};
+    return 42;
+}
+struct Root
+{
+    int value;
+    Root() : value(probe()) {}
+    ~Root() { luna::io::Write("X", 1); }
+};
+Root root;
+Scope end{'B'};
+extern "C" int run()
+{
+    return root.value;
+}
+"""
+
+ZERO = r"""import Luna.IO;
+struct Counter
+{
+    int n;
+    ~Counter() { luna::io::Number(n); }
+};
+extern "C" int run()
+{
+    static Counter count{};
+    count.n = 42;
+    return count.n;
+}
+"""
+
+CASES = ((GLOBALS, b'CBA'), (LOCALS, b'CXYBA'), (NESTED, b'BXJA'), (ZERO, b'42'))
+
+
 def check(folder, driver, sdk):
     caller = folder / 'caller.c'
     caller.write_text('int run(void); int main(void) { return run(); }\n')
     options = (driver, '-I', sdk / 'Linux')
     for level in range(4):
-        for code, expected in ((GLOBALS, b'CBA'),):
+        for code, expected in CASES:
             opt = f'-O{level}'
             obj = folder / 'unit.o'
             exe = folder / 'test'

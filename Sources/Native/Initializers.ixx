@@ -188,8 +188,8 @@ export namespace luna::native
     }
 
     // Emitting a destructor can discover further functions and globals.
-    // Queue each body before closing the work list, then call the completed
-    // bodies in the reverse of the declaration order used by Startup.
+    // Queue each body before closing the work list. Shutdown can then call
+    // them directly or follow the runtime order of successful initialization.
     auto Finalizers(Workspace& w) noexcept -> void
     {
         w.PendingCleanup = false;
@@ -218,16 +218,41 @@ export namespace luna::native
         if (!w.FiniLabel) return;
         Here(w, w.FiniLabel);
         FrameStart(w);
-        for (Id i = w.Symbols; i && !w.Status; --i)
+        if (w.FiniHead)
         {
-            Id label = w.Names[i].FiniFunction;
-            if (!label) continue;
-            One(w, 0xe8);
-            Relative(w, label);
+            Id again = LabelId(w);
+            Id done = LabelId(w);
+            Here(w, again);
+            Emit(w, 0x058b48, 3); // mov rax,[rip+head]
+            Relative(w, w.FiniHead);
+            Branch(w, done, false);
+            Emit(w, 0x088b48, 3); // mov rcx,[rax]
+            Emit(w, 0x0db10f48f0ull, 5); // lock cmpxchg [rip+head],rcx
+            Relative(w, w.FiniHead);
+            Emit(w, 0x850f, 2);
+            Relative(w, again);
+            Emit(w, 0x0850ff, 3); // call [rax+8]
+            Jump(w, again);
+            Here(w, done);
+        }
+        else
+        {
+            for (Id i = w.Symbols; i && !w.Status; --i)
+            {
+                Id label = w.Names[i].FiniFunction;
+                if (!label) continue;
+                One(w, 0xe8);
+                Relative(w, label);
+            }
         }
         One(w, 0xc9);
         FrameState(w, 0);
         One(w, 0xc3);
+    }
+
+    auto HasStartup(const Workspace& w) noexcept -> bool
+    {
+        return w.InitCount || (w.FiniHead && w.GlobalCleanup);
     }
 
     auto Startup(Workspace& w) noexcept -> void
@@ -235,16 +260,19 @@ export namespace luna::native
         Here(w, w.InitLabel);
         if ((w.Options & (PieFile | NextOSHost | ObjectFile)) == (PieFile | NextOSHost))
             InitializeAddresses(w);
-        if (!w.InitCount && (w.Options & ObjectFile) && !(w.Options & FirmwareFile)) return;
-        if (w.InitCount)
+        if (!HasStartup(w) && (w.Options & ObjectFile) && !(w.Options & FirmwareFile)) return;
+        if (HasStartup(w))
         {
             FrameStart(w);
             for (Id i = 1; i <= w.Symbols && !w.Status; ++i)
             {
                 const auto& object = w.Names[i];
-                if (!object.InitFunction) continue;
-                One(w, 0xe8);
-                Relative(w, object.InitFunction);
+                if (object.InitFunction)
+                {
+                    One(w, 0xe8);
+                    Relative(w, object.InitFunction);
+                }
+                if (w.FiniHead && !object.BlockStatic) RegisterCleanup(w, object.FiniFunction);
             }
             One(w, 0xc9);
             FrameState(w, 0);

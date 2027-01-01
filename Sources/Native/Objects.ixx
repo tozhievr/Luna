@@ -422,6 +422,7 @@ export namespace luna::native
         {
             symbol.FiniFunction = LabelId(w);
             w.PendingCleanup = true;
+            w.GlobalCleanup = true;
         }
         if (symbol.Kind == Constant && type.Size <= 8 && type.Kind != PointerType)
         {
