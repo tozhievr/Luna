@@ -637,12 +637,7 @@ export namespace std
     template <class e>
     [[noreturn]] inline auto throw_exception(e ex) -> void
     {
-        exception_ptr ep = make_exception_ptr(std::move(ex));
-        if (ep)
-        {
-            rethrow_exception(std::move(ep));
-        }
-        terminate();
+        throw std::move(ex);
     }
 
     class nested_exception
