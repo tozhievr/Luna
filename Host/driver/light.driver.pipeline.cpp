@@ -3797,6 +3797,13 @@ namespace light::driver
                 }
             }
 
+            // Editor analysis ends after semantic checks. It must not build
+            // a second machine-code representation of a valid document.
+            if (opts.emit == EmitKind::CheckOnly)
+            {
+                return finalize_result(true);
+            }
+
             // All diagnostics, syntax exports and Ray metadata are complete.
             // MIR uses the VM, types and symbols, never the parser graph.
             analyze.release_syntax_for_lowering();
@@ -3848,7 +3855,7 @@ namespace light::driver
         }
 
         set_phase("codegen");
-        auto diag = cg::Diag::with_broker(*broker, opts.language, "lunac");
+        auto diag = cg::Diag::with_broker(*broker, opts.language, "luna");
         // Source-backed modules need no MIR payload after verification.
         if (opts.emit == EmitKind::Bmi && !bmi_link && lowered_modules.size() == 1
             && !bmi_units.empty())
