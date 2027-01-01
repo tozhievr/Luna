@@ -3644,10 +3644,22 @@ export namespace luna::native
         return Instantiate(w, w.Names[id].Offset, keys);
     }
 
-    auto RequiredCall(Workspace& w, Id type) noexcept -> Id
+    auto RequiredCall(Workspace& w, Id type, Id symbol = 0) noexcept -> Id
     {
-        Id name = Name(w);
-        Id symbol = Find(w, w.Shapes[type].Scope, name);
+        Id name = w.Names[symbol].Name;
+        if (!symbol)
+        {
+            name = Name(w);
+            Complete(w, type);
+            symbol = Find(w, w.Shapes[type].Scope, name);
+            if (!symbol && Kind(w) == '(')
+            {
+                // Failed lookup makes the requirement false. The arguments
+                // may themselves contain an uninstantiated pack expansion.
+                Group(w);
+                return 0;
+            }
+        }
         if (Take(w, '='))
         {
             Id source = Decay(w, w.Names[Qualified(w)].TypeId);
@@ -3843,6 +3855,8 @@ export namespace luna::native
                     satisfied = false;
                 Group(w);
             }
+            else if (w.Names[operand].Kind == Routine && Kind(w) == '(')
+                type = RequiredCall(w, 0, operand);
             else if (w.Names[operand].Kind == GenericFunction && Kind(w) == '(')
             {
                 const auto& pattern = w.Patterns[w.Names[operand].Offset];
