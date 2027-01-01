@@ -1610,6 +1610,32 @@ export namespace luna::native
 
     auto OperatorName(Workspace& w) noexcept -> Id;
 
+    auto Typedef(Workspace& w, Id flags) noexcept -> void
+    {
+        Id base = BaseType(w);
+        if (!base)
+        {
+            Fail(w, "unknown typedef target");
+            return;
+        }
+        do
+        {
+            Id type = Declarator(w, base);
+            Id name = 0;
+            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*') type = Callback(w, type, name);
+            else name = Name(w);
+            if (!name || w.Status)
+            {
+                Fail(w, "missing typedef name");
+                return;
+            }
+            type = Dimensions(w, type);
+            Declare(w, w.ScopeId, name, Alias, type, flags);
+        }
+        while (Take(w, ',') && !w.Status);
+        Need(w, ';');
+    }
+
     auto Using(Workspace& w, Id flags) noexcept -> void
     {
         bool enumeration = At(w, "enum");
@@ -2278,6 +2304,7 @@ export namespace luna::native
                 }
             }
             else if (Eat(w, "using")) Using(w, modifiers);
+            else if (Eat(w, "typedef")) Typedef(w, modifiers);
             else if (Eat(w, "static_assert"))
             {
                 Need(w, '(');

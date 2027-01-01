@@ -805,6 +805,7 @@ export namespace luna::native
             Jump(w, target);
         }
         else if (Eat(w, "using")) Using(w, 0);
+        else if (Eat(w, "typedef")) Typedef(w, 0);
         else if (Eat(w, "enum")) Enumeration(w, 0);
         else if (At(w, "struct") || At(w, "class") || At(w, "union"))
         {
