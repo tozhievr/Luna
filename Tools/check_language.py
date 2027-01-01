@@ -327,6 +327,17 @@ def check(folder, driver):
     int main(){return mode()*alt();}""",revision=26)
     rejects('consteval int f(){int x=0;for(int i=0;i<4;++i) x+=i;return x;} static_assert(f()==7);')
 
+    program("""template<class X, class Y> struct Same {static constexpr bool yes=false;};
+    template<class X> struct Same<X,X>{static constexpr bool yes=true;};
+    using A = bool; using B = unsigned char; using C = long; using D = double;
+    static_assert(Same<decltype(A{} / B{}),int>::yes);
+    static_assert(Same<decltype(B{} << C{}),int>::yes);
+    static_assert(Same<decltype(B{} + C{} * D{}),double>::yes);
+    static_assert(Same<decltype(B{} < C{}),bool>::yes);
+    static_assert(Same<decltype((C{}+A{})*B{}),long>::yes);
+    int main(){decltype(B{}+A{}) x=42;return x;}""", revision=26)
+    rejects('using X=double; using Y=decltype(X{} % 2);')
+
     print('Native language checks passed')
 
 

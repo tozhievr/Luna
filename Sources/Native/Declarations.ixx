@@ -196,6 +196,9 @@ export namespace luna::native
         return Common(w, a, b);
     }
 
+    auto RequiredBinary(Workspace& w, Id op, Id left, Id right) noexcept -> Id;
+    auto Unevaluated(Workspace& w, Id minimum) noexcept -> Id;
+
     auto BaseType(Workspace& w, bool preserve = false) noexcept -> Id
     {
         Id start = w.Position;
@@ -256,7 +259,7 @@ export namespace luna::native
                     type = w.Names[member].TypeId;
                 }
             }
-            else type = w.Names[Qualified(w)].TypeId;
+            else type = Unevaluated(w, 3);
             if (!type) return Fail(w, "unknown decltype operand");
             w.Position = end + 1;
         }
@@ -330,6 +333,48 @@ export namespace luna::native
         }
         cv |= Qualifiers(w);
         return preserve ? WithQualifiers(w, type, cv) : Unqualified(w, type);
+    }
+
+    // Determine expression types without executing the operands. In
+    // particular, decltype(a{} / b{}) does not divide by zero.
+    auto Unevaluated(Workspace& w, Id minimum) noexcept -> Id
+    {
+        Id type = 0;
+        Id kind = Kind(w);
+        if (kind == Literal || kind == Character) Number(w, type);
+        else if (Eat(w, "true") || Eat(w, "false")) type = Boolean;
+        else if (Take(w, '('))
+        {
+            Id start = w.Position;
+            type = Unevaluated(w, 3);
+            if (w.Position == start + 1 && w.Stream[start].Kind == Identifier && type &&
+                !Is(w, start, "true") && !Is(w, start, "false"))
+                type = ReferenceTo(w, Plain(w, type));
+            Need(w, ')');
+        }
+        else if (Take(w, '+') || Take(w, '-') || Take(w, '!') || Take(w, '~'))
+        {
+            Id operand = Unevaluated(w, 13);
+            if (!operand) return 0;
+            type = kind == '!' ? Boolean : Common(w, operand, Int);
+        }
+        else
+        {
+            Id id = Qualified(w);
+            if (id) type = w.Names[id].TypeId;
+            else type = BaseType(w, true);
+            if (Kind(w) == '{' || Kind(w) == '(') Group(w);
+        }
+        while (type && !w.Status)
+        {
+            Id op = Kind(w);
+            Id level = Precedence(op);
+            if (level < minimum) break;
+            ++w.Position;
+            Id rhs = Unevaluated(w, level + 1);
+            type = RequiredBinary(w, op, type, rhs);
+        }
+        return type;
     }
 
     auto Declarator(Workspace& w, Id type, bool preserve = false) noexcept -> Id
@@ -4603,7 +4648,7 @@ export namespace luna::native
             return op == '+' || (op == '-' && pa) ? pointer : 0;
         }
         if ((a > Double && a != LongDouble) || (b > Double && b != LongDouble)) return 0;
-        if (compare) return Boolean;
+        if (compare || op == Both || op == Either) return Boolean;
         if ((op == '%' || level == 10 || (level >= 5 && level <= 7))
             && (Floating(a) || Floating(b))) return 0;
         return Common(w, a, level == 10 ? Int : b);
