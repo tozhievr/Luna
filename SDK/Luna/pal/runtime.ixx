@@ -40,7 +40,8 @@ export namespace luna::pal
         {
             fn();
         }
-        winnt::process_abort();
+        if constexpr (__luna_platform_type() == 1) winnt::process_abort();
+        else __builtin_trap();
     }
 
     [[nodiscard]] inline auto capture_stacktrace(

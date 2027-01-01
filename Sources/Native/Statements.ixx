@@ -209,7 +209,23 @@ export namespace luna::native
     {
         if (!w.AllocateException || !w.ThrowException || !w.Personality)
         {
-            Fail(w, "throw requires a linked exception runtime");
+            // No handler can be installed without an unwinder. Evaluate
+            // the operand (including its side effects), then terminate.
+            Id value = Expression(w, 1);
+            Need(w, ';');
+            Generate(w, value);
+            FinishExpression(w);
+            for (Id i = 1; i <= w.Functions && !w.Status; ++i)
+            {
+                const auto& fn = w.Routines[i];
+                const auto& item = w.Names[fn.SymbolId];
+                if (fn.Count || fn.Owner || !fn.Body || item.TypeId != VoidType ||
+                    !Is(w, item.Name, "terminate") || !Is(w, w.Regions[item.Scope].Owner, "std")) continue;
+                One(w, 0xe8);
+                Relative(w, Schedule(w, i));
+                break;
+            }
+            Emit(w, 0x0b0f, 2);
             return;
         }
         Id value = Expression(w, 1);
