@@ -879,6 +879,21 @@ export namespace luna::native
         return node;
     }
 
+    // Lookup can return a non-template overload declared after the
+    // template. An explicit argument list selects the template family.
+    auto OverloadTemplate(Workspace& w, Id symbol) noexcept -> Id
+    {
+        const auto& decl = w.Names[symbol];
+        if (decl.Kind != Routine || Kind(w) != '<') return symbol;
+        for (Id i = symbol; i; i = w.Names[i].Next)
+        {
+            const auto& item = w.Names[i];
+            if (item.Kind == GenericFunction && item.Name == decl.Name && item.Scope == decl.Scope &&
+                (item.ModuleId == decl.ModuleId || Visible(w, i))) return i;
+        }
+        return symbol;
+    }
+
     auto ExplicitFunction(Workspace& w, Id symbol, Id receiver) noexcept -> Id
     {
         Id begin = w.Position;
@@ -1369,6 +1384,7 @@ export namespace luna::native
             }
             return Fail(w, "unresolved expression name");
         }
+        symbol = OverloadTemplate(w, symbol);
         if (w.Names[symbol].Kind == GenericFunction && Kind(w) == '<')
             return ExplicitFunction(w, symbol, 0);
         const auto& item = w.Names[symbol];
@@ -1523,6 +1539,7 @@ export namespace luna::native
                 Id symbol = Splice(w) ? SpliceName(w, type) :
                     Find(w, w.Shapes[type].Scope, Eat(w, "operator") ? OperatorName(w) : Name(w));
                 Id name = w.Names[symbol].Name;
+                symbol = OverloadTemplate(w, symbol);
                 if (w.Names[symbol].Kind == GenericFunction && Kind(w) == '<')
                 {
                     base = ExplicitFunction(w, symbol, pointer);

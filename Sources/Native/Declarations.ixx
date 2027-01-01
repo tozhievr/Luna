@@ -8942,7 +8942,8 @@ export namespace luna::native
             }
             else if (w.Names[operand].Kind == Routine && Kind(w) == '(')
                 type = RequiredCall(w, 0, operand, &safe);
-            else if (w.Names[operand].Kind == Local && Kind(w) == '(')
+            else if (Kind(w) == '(' && (w.Names[operand].Kind == Local ||
+                w.Names[operand].Kind == Global || w.Names[operand].Kind == Constant))
             {
                 Complete(w, type);
                 Id call = Find(w, w.Shapes[type].Scope, OperatorBase + '(');

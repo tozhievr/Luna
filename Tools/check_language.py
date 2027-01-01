@@ -2046,6 +2046,22 @@ def check(folder, driver):
         int main() { fill(); fill(4); return finish(2); }
     """)
 
+    accepts("""
+        struct Action { constexpr int operator()(int i) const { return i; } };
+        inline constexpr Action action{};
+        template<class T> concept Callable = requires(T value) { action(value); };
+        struct Invalid {};
+        static_assert(Callable<int>);
+        static_assert(!Callable<Invalid>);
+    """)
+    program("""
+        namespace family {
+            template<class... T> int select() { return sizeof...(T); }
+            int select() { return 40; }
+        }
+        int main() { return family::select<int, long>() + family::select(); }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
