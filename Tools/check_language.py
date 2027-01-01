@@ -1232,6 +1232,10 @@ def check(folder, driver):
     error = execute(folder, driver, '--std=29', '--check', '-e',
                     message + 'static_assert(false, Message{5});', status=1)
     assert b'static assertion failed (wrong)' in error.stderr, error.stderr
+    for revision in (26, 29):
+        error = execute(folder, driver, f'--std={revision}', '--check', '-e',
+                        'int x;\nstatic_assert(false, "layout mismatch");\nint y;', status=1)
+        assert b':2:1 static_assert(' in error.stderr and b'layout mismatch' in error.stderr, error.stderr
     rejects(message + 'static_assert(true,Message{512});')
     rejects('struct M{}; static_assert(true,M{});')
 

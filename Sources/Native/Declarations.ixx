@@ -6934,12 +6934,17 @@ export namespace luna::native
 
     auto StaticAssertion(Workspace& w) noexcept -> void
     {
+        Id keyword = w.Position - 1;
         Need(w, '(');
         bool passed = ConstCondition(w);
         if (Take(w, ',')) AssertionMessage(w, !passed);
         Need(w, ')');
         Need(w, ';');
-        if (!passed) Fail(w, "static assertion failed");
+        if (!passed && !w.Status)
+        {
+            Fail(w, "static assertion failed");
+            w.LineToken = keyword;
+        }
     }
 
     // An explicit instantiation names a specialization in the surrounding
