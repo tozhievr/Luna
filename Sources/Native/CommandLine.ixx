@@ -18,6 +18,7 @@ export namespace luna::native
         const char* Expression;
         const char* Library;
         char DefaultName[224];
+        char PlatformRoot[512];
         Id Count;
         Id Target;
         bool Object;
@@ -51,6 +52,36 @@ export namespace luna::native
         Say(w, value);
         Say(w, "\n");
         return Usage(w);
+    }
+
+    // The distribution puts target-specific modules next to SDK/Luna.
+    // Explicit -I roots precede both. A custom module tree keeps its own layout.
+    auto LibraryRoots(Invocation& job) noexcept -> bool
+    {
+        Id end = Length(job.Library);
+        while (end && (job.Library[end - 1] == '/' || job.Library[end - 1] == '\\')) --end;
+        if (end >= 4 && (end == 4 || job.Library[end - 5] == '/' || job.Library[end - 5] == '\\')
+            && Same(job.Library + end - 4, "Luna", 4))
+        {
+            const char* platform = job.Target == 0 ? "Linux" : job.Target == 1 ? "Windows" :
+                job.Target == 2 ? "MacOS" : "NextOS";
+            Id prefix = end - 4;
+            Id n = Length(platform);
+            if (prefix + n >= sizeof(job.PlatformRoot)) return false;
+            for (Id i = 0; i < prefix; ++i) job.PlatformRoot[i] = job.Library[i];
+            for (Id i = 0; i <= n; ++i) job.PlatformRoot[prefix + i] = platform[i];
+            bool present = false;
+            for (Id i = 0; i < moduleRootCount; ++i)
+                if (EqualOption(moduleRoots[i], job.PlatformRoot)) present = true;
+            if (!present)
+            {
+                if (moduleRootCount == ModuleLimit) return false;
+                moduleRoots[moduleRootCount++] = job.PlatformRoot;
+            }
+        }
+        if (moduleRootCount == ModuleLimit) return false;
+        moduleRoots[moduleRootCount++] = job.Library;
+        return true;
     }
 
     auto ParseCommand(Workspace& w, Invocation& job, Id host, int argc, char** argv) noexcept -> int
@@ -150,11 +181,7 @@ export namespace luna::native
             else job.Inputs[job.Count++] = option;
         }
         if (host != 0 && job.Target != host) return Usage(w);
-        if (!job.NoLibrary && job.Library)
-        {
-            if (moduleRootCount == ModuleLimit) return Usage(w);
-            moduleRoots[moduleRootCount++] = job.Library;
-        }
+        if (!job.NoLibrary && job.Library && !LibraryRoots(job)) return Usage(w);
         if (job.Executable && (job.Check || job.Object || archives.Emit)) return Usage(w);
         if (job.Expression && (job.Count || !job.Expression[0])) return Usage(w);
         if (archives.Thin && !archives.Emit) return Usage(w);

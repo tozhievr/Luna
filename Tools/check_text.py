@@ -53,10 +53,7 @@ def check(folder, driver, sdk, wine=False):
             source.write_text(program)
             for level in range(4):
                 for platform in ('linux', 'windows', 'macos', 'nextos'):
-                    overlay = {'linux': 'Linux', 'windows': 'Windows',
-                               'macos': 'MacOS', 'nextos': 'NextOS'}[platform]
-                    args = (*options, f'--target={platform}', '-I', sdk.parent / overlay,
-                            f'-O{level}', source)
+                    args = (*options, f'--target={platform}', f'-O{level}', source)
                     if platform == 'linux':
                         exe = folder / name
                         execute(folder, *args, '-o', exe)
