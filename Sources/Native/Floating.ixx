@@ -51,6 +51,28 @@ export namespace luna::native
         else Normalize(w, to);
     }
 
+    auto CanContract(const Workspace& w, Id type) noexcept -> bool
+    {
+        return w.Optimization >= 2 && w.Contract && (w.Features & CpuFma)
+            && (type == Float || type == Double);
+    }
+
+    auto RealProduct(const Workspace& w, Id id, Id type) noexcept -> bool
+    {
+        const auto& node = w.Tree[id];
+        return node.Op == '*' && node.TypeId == type && node.Third == type;
+    }
+
+    // In source order XMM0..2 contain either a,b,c or c,a,b. Subtracting
+    // the product requires the negated multiply form of the instruction.
+    auto FusedReal(Workspace& w, Id type, bool subtract, bool productFirst) noexcept -> void
+    {
+        Emit(w, type == Float ? 0x71e2c4 : 0xf1e2c4, 3);
+        if (productFirst) One(w, subtract ? 0xab : 0xa9); // vf[msub|madd]213s[sd]
+        else One(w, subtract ? 0xbd : 0xb9); // v[fnmadd|fmadd]231s[sd]
+        One(w, 0xc2);
+    }
+
     auto RealOperation(Workspace& w, Id op, Id type) noexcept -> void
     {
         if (type == LongDouble) type = Double;

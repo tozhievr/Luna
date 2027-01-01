@@ -1350,8 +1350,68 @@ export namespace luna::native
         Pop(w, 0);
     }
 
+    auto RealArgument(Workspace& w, Id id, Id type) noexcept -> void
+    {
+        Generate(w, id);
+        Cast(w, Decay(w, w.Tree[id].TypeId), type);
+    }
+
+    auto FusedExpression(Workspace& w, const Node& node) noexcept -> bool
+    {
+        Id type = node.Third;
+        if ((node.Op != '+' && node.Op != '-') || !CanContract(w, type)) return false;
+        bool first = RealProduct(w, node.Left, type);
+        if (!first && !RealProduct(w, node.Right, type)) return false;
+        const auto& product = w.Tree[first ? node.Left : node.Right];
+        // Keep both intermediate operands live over nested function calls.
+        RealArgument(w, first ? product.Left : node.Left, type);
+        Push(w);
+        RealArgument(w, first ? product.Right : product.Left, type);
+        Push(w);
+        RealArgument(w, first ? node.Right : product.Right, type);
+        Emit(w, 0xd06e0f4866ull, 5); // movq xmm2,rax
+        Pop(w, 1);
+        Pop(w, 0);
+        Emit(w, 0xc96e0f4866ull, 5);
+        Emit(w, 0xc06e0f4866ull, 5);
+        FusedReal(w, type, node.Op == '-', first);
+        RealResult(w, type);
+        return true;
+    }
+
+    auto FusedAssignment(Workspace& w, const Node& node) noexcept -> bool
+    {
+        if (node.Op != Compound + '+' && node.Op != Compound + '-') return false;
+        const auto& product = w.Tree[node.Right];
+        Id type = product.TypeId;
+        if (!CanContract(w, type) || !RealProduct(w, node.Right, type)
+            || !Floating(node.TypeId) || Common(w, node.TypeId, type) != type) return false;
+        // Evaluate the two factors before the destination and compute its
+        // address exactly once, including for a[i++] and volatile objects.
+        RealArgument(w, product.Left, type);
+        Push(w);
+        RealArgument(w, product.Right, type);
+        Push(w);
+        Location(w, node.Left);
+        Push(w);
+        FetchObject(w, node.Left, node.TypeId);
+        Cast(w, node.TypeId, type);
+        Pop(w, 7);
+        Pop(w, 2);
+        Pop(w, 1);
+        Emit(w, 0xd26e0f4866ull, 5); // movq xmm2,rdx
+        Emit(w, 0xc96e0f4866ull, 5);
+        Emit(w, 0xc06e0f4866ull, 5);
+        FusedReal(w, type, node.Op == Compound + '-', false);
+        RealResult(w, type);
+        Cast(w, type, node.TypeId);
+        StoreObject(w, node.Left, node.TypeId);
+        return true;
+    }
+
     auto Assignment(Workspace& w, const Node& node) noexcept -> void
     {
+        if (FusedAssignment(w, node)) return;
         Id type = node.TypeId;
         if (node.Op == '=' && w.Tree[node.Right].Op != ListNode)
         {
@@ -1464,6 +1524,7 @@ export namespace luna::native
 
     auto Arithmetic(Workspace& w, const Node& node) noexcept -> void
     {
+        if (FusedExpression(w, node)) return;
         Id a = Decay(w, w.Tree[node.Left].TypeId);
         Id b = Decay(w, w.Tree[node.Right].TypeId);
         bool pa = w.Shapes[a].Kind == PointerType;
