@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.ConstantMemory;
+export import Native.Bases;
 
 export namespace luna::native
 {
@@ -2183,7 +2183,7 @@ export namespace luna::native
         if (item.Kind == ArrayType) return TrivialCopy(w, item.Base);
         if (item.Kind != RecordType) return item.Kind != ReferenceType && type != VoidType;
         Complete(w, type);
-        if (item.DispatchCount || Nontrivial(w, type)) return false;
+        if (item.DispatchCount || item.VirtualBases || Nontrivial(w, type)) return false;
         if (item.Base && !TrivialCopy(w, item.Base)) return false;
         for (Id id = item.First; id; id = w.Names[id].Member)
         {
@@ -4656,7 +4656,7 @@ export namespace luna::native
             if (Is(w, property, "__is_polymorphic")) return trait.DispatchCount != 0;
             if (Is(w, property, "__is_aggregate"))
                 return trait.Kind == ArrayType || (trait.Kind == RecordType &&
-                    !trait.Constructor && !trait.DispatchCount);
+                    !trait.Constructor && !trait.DispatchCount && !trait.VirtualBases);
             Id flags = w.Routines[trait.Destructor].Flags;
             return type != VoidType && !(flags & Deleted) &&
                 (!trait.Destructor || Is(w, property, "__is_destructible") ||
@@ -5812,24 +5812,6 @@ export namespace luna::native
         return 0;
     }
 
-    auto BasePosition(Workspace& w, Id type, Id base) noexcept -> Id
-    {
-        type = Unqualified(w, type);
-        base = Unqualified(w, base);
-        while (w.Shapes[type].Kind == RecordType)
-        {
-            if (type == base) return 0;
-            for (Id i = w.Shapes[type].First; i && (w.Names[i].Flags & SecondaryBase);
-                i = w.Names[i].Member)
-            {
-                Id delta = BasePosition(w, w.Names[i].TypeId, base);
-                if (delta != 0xffffffffu) return w.Names[i].Offset + delta;
-            }
-            type = w.Shapes[type].Base;
-        }
-        return 0xffffffffu;
-    }
-
     auto CovariantResult(Workspace& w, Id type, Id base) noexcept -> bool
     {
         if (type == base) return true;
@@ -5870,6 +5852,11 @@ export namespace luna::native
         if ((fn.Flags & FinalMember) && !(fn.Flags & Virtual))
             Fail(w, "final requires a virtual method");
         if (!(fn.Flags & Virtual)) return;
+        if (shape.VirtualBases)
+        {
+            Fail(w, "virtual inheritance with virtual methods requires multiple dispatch tables");
+            return;
+        }
         if (!shape.DispatchCount)
         {
             Id displacement = Align(8, shape.Align);
@@ -6633,7 +6620,7 @@ export namespace luna::native
         return (w.Shapes[type].Flags & NonPublic) ? PrivateMember : 0;
     }
 
-    auto AddBase(Workspace& w, Id type, Id base, Id access) noexcept -> bool
+    auto AddBase(Workspace& w, Id type, Id base, Id access, bool shared) noexcept -> bool
     {
         auto& shape = w.Shapes[type];
         Complete(w, base);
@@ -6641,6 +6628,9 @@ export namespace luna::native
         if (parent.Kind != RecordType || !parent.Size || base == type ||
             (parent.Flags & UnionType) || (w.Names[parent.Declaration].Flags & FinalMember))
             return Fail(w, "invalid base class");
+        if (shared || parent.VirtualBases) shape.VirtualBases = true;
+        if (shape.VirtualBases && (shape.DispatchCount || parent.DispatchCount))
+            return Fail(w, "virtual inheritance with virtual methods requires multiple dispatch tables");
         if (!shape.Base)
         {
             shape.PublicBase = access == 0;
@@ -6649,17 +6639,18 @@ export namespace luna::native
             shape.DispatchCount = parent.DispatchCount;
             shape.Conversion = parent.Conversion;
             shape.Size = parent.Size;
+            if (shared) shape.BaseLink = ReserveBaseLink(shape);
             if (shape.Align < parent.Align) shape.Align = parent.Align;
             return true;
         }
         if (base == shape.Base) return Fail(w, "duplicate base class");
         if (parent.DispatchCount) return Fail(w, "secondary base requires a second virtual table");
-        // A non-virtual secondary base is an unnamed subobject. Use the
-        // same layout and lifetime order as for ordinary data members.
+        // Secondary bases are unnamed subobjects in declaration order.
         for (Id i = shape.First; i; i = w.Names[i].Member)
             if (w.Names[i].TypeId == base) return Fail(w, "duplicate base class");
         Id field = Declare(w, w.ScopeId, 0, Field, base, SecondaryBase | access);
         Member(w, type, field, 0);
+        if (shared) w.Names[field].BaseLink = ReserveBaseLink(shape);
         return !w.Status;
     }
 
@@ -6668,7 +6659,9 @@ export namespace luna::native
         if (!Take(w, ':')) return true;
         do
         {
+            bool shared = Eat(w, "virtual");
             Id access = InheritanceAccess(w, type);
+            if (!shared) shared = Eat(w, "virtual");
             Id start = w.Position;
             Id end = ArgumentExpansion(w, true);
             Id pack = end ? PackIn(w, start, end) : 0;
@@ -6680,7 +6673,7 @@ export namespace luna::native
                 if (pack) w.Expansion = i + 1;
                 Id base = TypeName(w);
                 if (pack && w.Position != end) Fail(w, "invalid base pack");
-                if (!AddBase(w, type, base, access)) break;
+                if (!AddBase(w, type, base, access, shared)) break;
             }
             w.Expansion = saved;
             if (end) w.Position = end + 1;

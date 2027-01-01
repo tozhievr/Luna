@@ -130,6 +130,8 @@ export namespace luna::native
         bool Thrown;
         bool PublicBase;
         bool ProtectedBase;
+        bool VirtualBases;
+        Id BaseLink;
         Id InitialState;
         Id Conversion;
         Id Enclosing;
@@ -172,6 +174,7 @@ export namespace luna::native
         Id Linked;
         Id Member;
         Id AnonymousUnion;
+        Id BaseLink;
         bool Uninitialized;
         Id BitShift;
         Id BitWidth;

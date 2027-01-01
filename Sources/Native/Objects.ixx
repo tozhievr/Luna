@@ -157,7 +157,7 @@ export namespace luna::native
         if (t.Kind != RecordType) return false;
         if (t.InitialState) return t.InitialState == 2;
         t.InitialState = 2;
-        if (t.DispatchCount || t.Constructor || NeedsInitialization(w, t.Base)) return true;
+        if (t.DispatchCount || t.VirtualBases || t.Constructor || NeedsInitialization(w, t.Base)) return true;
         for (Id id = t.First; id; id = w.Names[id].Member)
         {
             const auto& field = w.Names[id];

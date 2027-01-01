@@ -94,34 +94,6 @@ export namespace luna::native
 
     // Count every subobject, including inaccessible paths. A conversion to
     // a base must select exactly one subobject through public inheritance.
-    auto PublicBasePosition(Workspace& w, Id actual, Id expected, bool visible, Id& matches,
-        bool contextual = false) noexcept -> Id
-    {
-        if (matches > 1) return 0xffffffffu;
-        if (actual == expected)
-        {
-            ++matches;
-            return visible ? 0 : 0xffffffffu;
-        }
-        const auto& shape = w.Shapes[actual];
-        Id offset = 0xffffffffu;
-        if (shape.Base)
-        {
-            Id access = shape.ProtectedBase ? ProtectedMember : PrivateMember;
-            bool path = shape.PublicBase || (contextual && AccessScope(w, shape.Scope, access));
-            offset = PublicBasePosition(w, shape.Base, expected, visible && path, matches, contextual);
-        }
-        for (Id i = shape.First; i && (w.Names[i].Flags & SecondaryBase); i = w.Names[i].Member)
-        {
-            const auto& field = w.Names[i];
-            bool path = !(field.Flags & (PrivateMember | ProtectedMember)) ||
-                (contextual && AccessScope(w, shape.Scope, field.Flags));
-            Id base = PublicBasePosition(w, field.TypeId, expected, visible && path, matches, contextual);
-            if (base != 0xffffffffu) offset = field.Offset + base;
-        }
-        return offset;
-    }
-
     auto CheckBasePath(Workspace& w, Id actual, Id expected) noexcept -> bool
     {
         actual = Unqualified(w, actual);
