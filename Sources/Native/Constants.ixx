@@ -20,6 +20,18 @@ export namespace luna::native
         return 6;
     }
 
+    // Luna ABI v1 ordinals describe the target, including during a cross-build.
+    auto TargetQuery(Workspace& w) noexcept -> Id
+    {
+        bool platform = Eat(w, "__luna_platform_type");
+        if (!platform && !Eat(w, "__luna_architecture_type")) return 0;
+        Need(w, '(');
+        Need(w, ')');
+        if (!platform) return 2; // x86-64
+        if (w.Options & WindowsHost) return 1;
+        return w.Options & DarwinHost ? 3 : 2;
+    }
+
     auto Hex(char c) noexcept -> Id
     {
         if (Digit(c)) return c - '0';

@@ -801,6 +801,8 @@ export namespace luna::native
             return Make(w, ReinterpretNode, type, value);
         }
         if (Kind(w) == '^') return Value(w, ReflectionInfo, ConstAtom(w));
+        Id target = TargetQuery(w);
+        if (target) return Value(w, Int, target);
         Id order = AtomicOrder(w);
         if (order < 6) return Value(w, Int, order);
         Id builtin = Builtin(w);

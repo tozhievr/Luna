@@ -1047,6 +1047,8 @@ export namespace luna::native
         }
         if (Eat(w, "requires")) return Requirements(w);
         if (Eat(w, "__STDCPP_DEFAULT_NEW_ALIGNMENT__")) return 16;
+        Id target = TargetQuery(w);
+        if (target) return target;
         Id order = AtomicOrder(w);
         if (order < 6) return order;
         if (At(w, "__luna_field") || At(w, "__luna_fields") ||
@@ -1492,6 +1494,7 @@ export namespace luna::native
                 Id last = w.Stream[w.Position].Link;
                 for (Id i = w.Position + 2; i < last; ++i)
                 {
+                    if (Is(w, i, "luna_comptime")) flags |= Immediate;
                     if (Is(w, i, "luna_msabi")) flags |= MsAbi;
                     if (Is(w, i, "nextos_ray_export")) flags |= RayExport;
                     if (Is(w, i, "packed")) alignment = 1;
@@ -2524,6 +2527,12 @@ export namespace luna::native
             Id alignment = 0;
             Decorators(w, modifiers, alignment);
             if (Eat(w, "template")) Template(w, owner, modifiers);
+            else if (Eat(w, "__luna_consteval_context"))
+            {
+                Need(w, '{');
+                Declarations(w, owner, modifiers | Immediate);
+                Need(w, '}');
+            }
             else if (Eat(w, "namespace")) NamespaceBody(w, modifiers);
             else if (Eat(w, "enum")) Enumeration(w, modifiers);
             else if (At(w, "struct") || At(w, "class") || At(w, "union"))
