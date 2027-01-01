@@ -3,48 +3,10 @@
     MIT Licensed Component
 */
 
-export import Native.FoldCode;
+export import Native.ArrayCode;
 
 export namespace luna::native
 {
-    struct RealInput
-    {
-        Id Slot;
-        bool Array;
-        Word Bits;
-    };
-
-    struct RealLoop
-    {
-        Id TypeId;
-        Id Output;
-        Id Op;
-        Id Count;
-        Id Used;
-        bool ProductFirst;
-        bool Fused;
-        RealInput Inputs[3];
-    };
-
-    auto InputRegister(Id index) noexcept -> Id
-    {
-        return index == 0 ? 8 : index == 1 ? 9 : 11;
-    }
-
-    auto VectorRegister(Id reg, Id source) noexcept -> Byte
-    {
-        return static_cast<Byte>(0xc0 | (reg << 3) | source);
-    }
-
-    auto RealAddress(Workspace& w, Id type, Id width, Id reg, Id base, Id group) noexcept -> void
-    {
-        One(w, static_cast<Byte>((group ? 0x44 : 0x04) | (reg << 3)));
-        One(w, static_cast<Byte>((type == Double ? 0xc8 : 0x88) | (base & 7)));
-        if (!group) return;
-        Id displacement = width ? width / 8 : type == Double ? 8 : 4;
-        One(w, static_cast<Byte>(width == 512 ? group : group * displacement));
-    }
-
     // RCX is the element index, RDX the exclusive bound and RAX the
     // destination. Input pointers occupy R8, R9 and R11. Use only XMM0..5
     // so the same loop is valid for the System V and Windows x64 ABIs.
@@ -70,10 +32,10 @@ export namespace luna::native
             One(w, 0x0f);
         }
         One(w, store ? 0x11 : 0x10);
-        RealAddress(w, type, width, reg, base, group);
+        ArrayAddress(w, type, width, reg, base, group);
     }
 
-    auto RealInvariant(Workspace& w, const RealInput& input, Id type, Id width, Id reg) noexcept -> void
+    auto RealInvariant(Workspace& w, const ArrayInput& input, Id type, Id width, Id reg) noexcept -> void
     {
         if (input.Slot) FoldSlot(w, 10, input.Slot, type == Double);
         else
@@ -145,11 +107,11 @@ export namespace luna::native
             One(w, 0x0f);
         }
         One(w, op == '+' ? 0x58 : op == '-' ? 0x5c : op == '*' ? 0x59 : 0x5e);
-        if (memory) RealAddress(w, type, width, dest, right, group);
+        if (memory) ArrayAddress(w, type, width, dest, right, group);
         else One(w, VectorRegister(dest, right));
     }
 
-    auto RealMultiplyAdd(Workspace& w, const RealLoop& plan, Id width, Id dest, Id second, Id third,
+    auto RealMultiplyAdd(Workspace& w, const ArrayLoop& plan, Id width, Id dest, Id second, Id third,
                          Id group, bool masked) noexcept -> void
     {
         bool memory = third >= 8;
@@ -160,20 +122,20 @@ export namespace luna::native
         if (width == 512) One(w, masked ? 0x49 : 0x48);
         Id code = plan.ProductFirst ? (plan.Op == '-' ? 0xaa : 0xa8) : (plan.Op == '-' ? 0xbc : 0xb8);
         One(w, static_cast<Byte>(width ? code : code + 1));
-        if (memory) RealAddress(w, plan.TypeId, width, dest, third, group);
+        if (memory) ArrayAddress(w, plan.TypeId, width, dest, third, group);
         else One(w, VectorRegister(dest, third));
     }
 
     // Memory operands share the scale and displacement of an explicit
     // load. Legacy packed SSE arithmetic requires 16-byte alignment.
-    auto LastOperand(const RealLoop& plan, Id width) noexcept -> Id
+    auto LastOperand(const ArrayLoop& plan, Id width) noexcept -> Id
     {
         Id last = plan.Count - 1;
         if (!plan.Inputs[last].Array) return last + 3;
         return width == 128 && !plan.Fused ? last : InputRegister(last);
     }
 
-    auto MapGroup(Workspace& w, const RealLoop& plan, Id width, Id group, bool masked = false) noexcept -> void
+    auto MapGroup(Workspace& w, const ArrayLoop& plan, Id width, Id group, bool masked = false) noexcept -> void
     {
         Id last = LastOperand(plan, width);
         for (Id i = 0; i < plan.Count; ++i)
@@ -205,7 +167,7 @@ export namespace luna::native
         RealMemory(w, plan.TypeId, width, 0, 0, group, true, masked);
     }
 
-    auto AccumulateGroup(Workspace& w, const RealLoop& plan, Id width, Id group, Id sum,
+    auto AccumulateGroup(Workspace& w, const ArrayLoop& plan, Id width, Id group, Id sum,
                          bool masked = false) noexcept -> void
     {
         Id last = LastOperand(plan, width);
@@ -224,9 +186,9 @@ export namespace luna::native
 
     // The unrolled loop can leave up to three whole vectors. Even if
     // the input is shorter than one unrolled block, process those first.
-    auto RealRemainder(Workspace& w, const RealLoop& plan, Id width) noexcept -> void
+    auto ArrayRemainder(Workspace& w, const ArrayLoop& plan, Id width) noexcept -> void
     {
-        Id lanes = width / (plan.TypeId == Float ? 32 : 64);
+        Id lanes = width / (w.Shapes[plan.TypeId].Size * 8);
         Id done = LabelId(w);
         BlockEnd(w, lanes, done, false);
         Id loop = LabelId(w);
@@ -239,9 +201,9 @@ export namespace luna::native
 
     // RCX has reached n rounded down to a full ZMM register. K1
     // suppresses both faults and arithmetic in all inactive lanes.
-    auto MaskedRemainder(Workspace& w, const RealLoop& plan) noexcept -> void
+    auto MaskedRemainder(Workspace& w, const ArrayLoop& plan) noexcept -> void
     {
-        Id lanes = plan.TypeId == Float ? 16 : 8;
+        Id lanes = 64 / w.Shapes[plan.TypeId].Size;
         Id done = LabelId(w);
         Emit(w, 0xd13948, 3); // cmp rcx,rdx
         Emit(w, 0x840f, 2);
@@ -282,7 +244,7 @@ export namespace luna::native
         }
     }
 
-    auto EmitRealSum(Workspace& w, const RealLoop& plan) noexcept -> void
+    auto EmitRealSum(Workspace& w, const ArrayLoop& plan) noexcept -> void
     {
         // A fused multiply-add preserves the loop-carried dependency. Only
         // explicit reassociation permits independent partial sums.
@@ -304,7 +266,7 @@ export namespace luna::native
         // memory. A loop-invariant broadcast must survive the reduction.
         bool four = width && groups == 4 && plan.Inputs[1].Array &&
                     (plan.Count == 2 || plan.Inputs[2].Array);
-        Id lanes = width ? groups * width / (plan.TypeId == Float ? 32 : 64) : groups;
+        Id lanes = width ? groups * width / (w.Shapes[plan.TypeId].Size * 8) : groups;
         BlockEnd(w, lanes, remainder, true);
         if (width >= 256) Emit(w, 0xdb57e0c5, 4);
         else if (width) Emit(w, 0xdb570f, 3);
@@ -338,7 +300,7 @@ export namespace luna::native
         {
             RealBinary(w, plan.TypeId, width, '+', 0, 0, 3);
             Here(w, remainder);
-            RealRemainder(w, plan, width);
+            ArrayRemainder(w, plan, width);
             if (width == 512)
             {
                 MaskedRemainder(w, plan);
@@ -369,26 +331,7 @@ export namespace luna::native
         FrameStore(w, plan.TypeId, plan.Inputs[0].Slot);
     }
 
-    // A forward traversal can reuse the input buffer or overwrite elements
-    // already read. Only a destination starting inside the unread suffix
-    // requires the original scalar load/store order.
-    auto CheckOverlap(Workspace& w, Id reg, Id type, Id scalar) noexcept -> void
-    {
-        Emit(w, 0xc28949, 3); // mov r10,rax
-        Emit(w, 0x294d, 2);
-        One(w, VectorRegister(reg & 7, 2)); // sub r10,source
-        Id safe = LabelId(w);
-        Emit(w, 0x860f, 2); // jbe safe
-        Relative(w, safe);
-        Emit(w, 0xeac149, 3);
-        One(w, type == Double ? 3 : 2);
-        Emit(w, 0xd23949, 3); // cmp r10,rdx
-        Emit(w, 0x820f, 2);
-        Relative(w, scalar);
-        Here(w, safe);
-    }
-
-    auto EmitRealMap(Workspace& w, const RealLoop& plan, Id done) noexcept -> void
+    auto EmitArrayMap(Workspace& w, const ArrayLoop& plan, Id done) noexcept -> void
     {
         Id width = w.NoVectorize ? 0 : w.RealBits;
         FoldSlot(w, 0, plan.Output);
@@ -408,7 +351,7 @@ export namespace luna::native
                 if (input.Array && input.Slot != plan.Output) CheckOverlap(w, InputRegister(i), plan.TypeId, scalar);
             }
             Id groups = w.Optimization >= 3 ? 4 : 2;
-            Id lanes = groups * width / (plan.TypeId == Float ? 32 : 64);
+            Id lanes = groups * width / (w.Shapes[plan.TypeId].Size * 8);
             Id remainder = LabelId(w);
             BlockEnd(w, lanes, remainder, true);
             Id loop = LabelId(w);
@@ -416,7 +359,7 @@ export namespace luna::native
             for (Id group = 0; group < groups; ++group) MapGroup(w, plan, width, group);
             NextPackedGroup(w, lanes, loop);
             Here(w, remainder);
-            RealRemainder(w, plan, width);
+            ArrayRemainder(w, plan, width);
             if (width == 512)
             {
                 MaskedRemainder(w, plan);

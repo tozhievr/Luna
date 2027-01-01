@@ -1361,8 +1361,8 @@ export namespace luna::native
         bool explicitFma = node.Op == FmaNode;
         Id type = explicitFma ? node.TypeId : node.Third;
         if (!explicitFma && ((node.Op != '+' && node.Op != '-') || !CanContract(w, type))) return false;
-        bool first = explicitFma || RealProduct(w, node.Left, type);
-        if (!first && !RealProduct(w, node.Right, type)) return false;
+        bool first = explicitFma || TypedProduct(w, node.Left, type);
+        if (!first && !TypedProduct(w, node.Right, type)) return false;
         const auto& product = explicitFma ? node : w.Tree[first ? node.Left : node.Right];
         // Keep both intermediate operands live over nested function calls.
         RealArgument(w, first ? product.Left : node.Left, type);
@@ -1385,7 +1385,7 @@ export namespace luna::native
         if (node.Op != Compound + '+' && node.Op != Compound + '-') return false;
         const auto& product = w.Tree[node.Right];
         Id type = product.TypeId;
-        if (!CanContract(w, type) || !RealProduct(w, node.Right, type)
+        if (!CanContract(w, type) || !TypedProduct(w, node.Right, type)
             || !Floating(node.TypeId) || Common(w, node.TypeId, type) != type) return false;
         // Evaluate the two factors before the destination and compute its
         // address exactly once, including for a[i++] and volatile objects.

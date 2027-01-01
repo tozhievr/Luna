@@ -37,8 +37,8 @@ export namespace luna::native
         const auto& node = w.Tree[w.Leaf.Result];
         Id op = node.Op;
         if (node.Third != type || (op != '+' && op != '-' && op != '*' && op != '/')) return false;
-        bool first = RealProduct(w, node.Left, type);
-        if ((op == '+' || op == '-') && (first || RealProduct(w, node.Right, type)))
+        bool first = TypedProduct(w, node.Left, type);
+        if ((op == '+' || op == '-') && (first || TypedProduct(w, node.Right, type)))
         {
             const auto& product = w.Tree[first ? node.Left : node.Right];
             Id a = RealRegister(w, product.Left);

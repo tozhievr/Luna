@@ -57,7 +57,7 @@ export namespace luna::native
             && (type == Float || type == Double);
     }
 
-    auto RealProduct(const Workspace& w, Id id, Id type) noexcept -> bool
+    auto TypedProduct(const Workspace& w, Id id, Id type) noexcept -> bool
     {
         const auto& node = w.Tree[id];
         return node.Op == '*' && node.TypeId == type && node.Third == type;

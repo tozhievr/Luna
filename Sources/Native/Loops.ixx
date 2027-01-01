@@ -121,7 +121,7 @@ export namespace luna::native
         return FoldArray(w, trace, FoldOperand(w, trace, fold, condition.Left, true));
     }
 
-    auto RealOperand(Workspace& w, const LoopTrace& trace, RealLoop& plan, Id id) noexcept -> Id
+    auto ArrayOperand(Workspace& w, const LoopTrace& trace, ArrayLoop& plan, Id id) noexcept -> Id
     {
         Id limit = trace.Count;
         while (id)
@@ -138,9 +138,9 @@ export namespace luna::native
         return 0;
     }
 
-    auto RealInputAt(Workspace& w, const LoopTrace& trace, RealLoop& plan, Id index, Id id) noexcept -> bool
+    auto ArrayInputAt(Workspace& w, const LoopTrace& trace, ArrayLoop& plan, Id index, Id id) noexcept -> bool
     {
-        id = RealOperand(w, trace, plan, id);
+        id = ArrayOperand(w, trace, plan, id);
         if (!id) return false;
         const auto& value = w.Tree[id];
         auto& input = plan.Inputs[index];
@@ -178,7 +178,7 @@ export namespace luna::native
         return input.Slot != 0;
     }
 
-    auto MatchRealLoop(Workspace& w, const LoopTrace& trace, const ArrayFold& bounds, RealLoop& plan) noexcept -> bool
+    auto MatchArrayLoop(Workspace& w, const LoopTrace& trace, const ArrayFold& bounds, ArrayLoop& plan) noexcept -> bool
     {
         if (trace.Guard || trace.Count < 2 || trace.Locals[trace.Count - 1]) return false;
         const auto& update = w.Tree[trace.Values[trace.Count - 1]];
@@ -192,7 +192,7 @@ export namespace luna::native
         Id right = update.Right;
         if (update.Op == '=')
         {
-            const auto& expr = w.Tree[RealOperand(w, trace, plan, update.Right)];
+            const auto& expr = w.Tree[ArrayOperand(w, trace, plan, update.Right)];
             if (expr.TypeId != plan.TypeId || expr.Third != plan.TypeId) return false;
             plan.Op = expr.Op;
             left = expr.Left;
@@ -204,13 +204,13 @@ export namespace luna::native
             plan.Op = update.Op - Compound;
         }
         if (plan.Op != '+' && plan.Op != '-' && plan.Op != '*' && plan.Op != '/') return false;
-        Id a = RealOperand(w, trace, plan, left);
-        Id b = RealOperand(w, trace, plan, right);
+        Id a = ArrayOperand(w, trace, plan, left);
+        Id b = ArrayOperand(w, trace, plan, right);
         Id c = 0;
         if (plan.Op == '+' || plan.Op == '-')
         {
-            bool first = RealProduct(w, a, plan.TypeId);
-            if (first || RealProduct(w, b, plan.TypeId))
+            bool first = TypedProduct(w, a, plan.TypeId);
+            if (first || TypedProduct(w, b, plan.TypeId))
             {
                 Id id = first ? a : b;
                 const auto& product = w.Tree[id];
@@ -222,8 +222,8 @@ export namespace luna::native
             }
         }
         plan.Count = c ? 3 : 2;
-        if (!RealInputAt(w, trace, plan, 0, a) || !RealInputAt(w, trace, plan, 1, b) ||
-            (c && !RealInputAt(w, trace, plan, 2, c))) return false;
+        if (!ArrayInputAt(w, trace, plan, 0, a) || !ArrayInputAt(w, trace, plan, 1, b) ||
+            (c && !ArrayInputAt(w, trace, plan, 2, c))) return false;
         if (plan.Used != (1u << (trace.Count - 1)) - 2u) return false;
         if (sum)
         {
@@ -336,9 +336,9 @@ export namespace luna::native
         ArrayFold fold{};
         if (w.Status || !trace.Step || !trace.Test || w.SiteCount || w.CodeSize > ImageLimit - 4096
             || !MatchCounted(w, trace, fold)) return;
-        RealLoop plan{};
-        bool real = MatchRealLoop(w, trace, fold, plan);
-        if (!real && !MatchFold(w, trace, fold)) return;
+        ArrayLoop plan{};
+        bool array = MatchArrayLoop(w, trace, fold, plan);
+        if (!array && !MatchFold(w, trace, fold)) return;
         for (Id i = trace.Fixups; i < w.Fixups; ++i)
             if (w.References[i].Target <= trace.Labels || w.References[i].Section) return;
         for (Id i = trace.Labels + 1; i <= w.LabelCount; ++i)
@@ -361,9 +361,9 @@ export namespace luna::native
         Id done = LabelId(w);
         Emit(w, IsSigned(w, fold.CounterType) ? 0x8e0f : 0x840f, 2);
         Relative(w, done);
-        if (real)
+        if (array)
         {
-            if (plan.Output) EmitRealMap(w, plan, done);
+            if (plan.Output) EmitArrayMap(w, plan, done);
             else EmitRealSum(w, plan);
             Here(w, done);
             return;
