@@ -130,6 +130,7 @@ export namespace luna::native
         Id InitialState;
         Id Conversion;
         Id Enclosing;
+        Id DefinitionToken;
         Id Definition;
         Id Declaration;
         Id Generic;

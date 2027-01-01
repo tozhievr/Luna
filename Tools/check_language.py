@@ -1481,6 +1481,13 @@ def check(folder, driver):
     program("""consteval int f(int n){auto p=new int(n);int x=*p;delete p;return x;}
         int main(){constexpr int x=42;return f(x);}""")
 
+    rejects('struct R{const int x;}; void f(R& r,R a){r=a;}')
+    accepts('struct R{const int x;}; static_assert(!__is_assignable(R&,R));')
+    rejects('struct A{A():A(){} };')
+    rejects('struct A{~A(int);};')
+    rejects('struct A; void f(A* p){delete p;} struct A{~A();};')
+    accepts('struct A{~A();}; void f(A* p){delete p;}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

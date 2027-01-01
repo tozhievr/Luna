@@ -420,6 +420,8 @@ export namespace luna::native
                 return OperatorCall(w, method, left, right);
             Id type = w.Tree[left].TypeId;
             Id source = w.Tree[right].TypeId;
+            if (op == '=' && !AssignableMembers(w, type))
+                return Fail(w, "implicit assignment to constant or reference member");
             // Braced assignment first constructs a value. Initializing over
             // the live destination would lose its owned fields and destroy
             // any input that refers back to the original object.
@@ -951,6 +953,12 @@ export namespace luna::native
             Id origin = w.File;
             Id symbol = AllocationOperator(w, array ? 2103 : 2101);
             Id object = w.Shapes[type].Base;
+            Complete(w, object);
+            const auto& pointee = w.Shapes[object];
+            if (object == VoidType || !pointee.Size ||
+                (pointee.Kind == RecordType && !pointee.Generic && w.Names[pointee.Declaration].ModuleId == origin &&
+                 pointee.DefinitionToken > w.Position))
+                return Fail(w, "delete requires a complete object type");
             bool dynamic = !array && VirtualDestructor(w, object);
             Id aligned = dynamic || w.Shapes[object].Align > 16 ? AlignedDelete(w, symbol, pointer) : 0;
             Id target = aligned && !dynamic ? aligned : Select(w, symbol, pointer);

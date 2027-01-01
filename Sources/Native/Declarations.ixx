@@ -1710,6 +1710,30 @@ export namespace luna::native
         return false;
     }
 
+    auto AssignableMembers(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind == ArrayType) return AssignableMembers(w, shape.Base);
+        if (shape.Kind != RecordType) return shape.Kind != ReferenceType;
+        Complete(w, type);
+        if (shape.Base && !AssignableMembers(w, shape.Base)) return false;
+        for (Id id = shape.First; id; id = w.Names[id].Member)
+        {
+            const auto& field = w.Names[id];
+            if (field.ObjectCv & 1) return false;
+            Id object = field.TypeId;
+            Id assignment = Find(w, w.Shapes[object].Scope, OperatorBase + '=');
+            if (assignment && w.Names[assignment].Kind == Routine)
+            {
+                Id flags = w.Routines[w.Names[assignment].Offset].Flags;
+                if (flags & Deleted) return false;
+                if (!(flags & Defaulted)) continue;
+            }
+            if (!AssignableMembers(w, object)) return false;
+        }
+        return true;
+    }
+
     auto TrivialCopy(Workspace& w, Id type) noexcept -> bool
     {
         const auto& item = w.Shapes[type];
@@ -3644,10 +3668,12 @@ export namespace luna::native
                 matched = true;
                 if (fn.Flags & Deleted) continue;
                 if (trivial && !(fn.Flags & Defaulted)) continue;
+                if ((fn.Flags & Defaulted) && !AssignableMembers(w, object)) continue;
                 if (noThrow && !(fn.Flags & (Defaulted | NoThrow))) continue;
                 return true;
             }
-            return !matched && object == right && (!trivial || TrivialCopy(w, object));
+            return !matched && object == right && AssignableMembers(w, object) &&
+                (!trivial || TrivialCopy(w, object));
         }
         if (At(w, "__is_enum") || At(w, "__is_union") || At(w, "__is_class") ||
             At(w, "__is_function") || At(w, "__is_empty") || At(w, "__is_polymorphic") ||
@@ -4937,6 +4963,10 @@ export namespace luna::native
         if (w.Options & MsAbiHost) flags |= MsAbi;
         if (flags & CppLinkage) flags &= ~(External | CppLinkage);
         flags |= fn.Flags & Variadic;
+        if ((flags & Destructor) && (fn.Count || (flags & (Variadic | Static))))
+            Fail(w, "destructors take no parameters");
+        if ((flags & Constructor) && (flags & (Virtual | Static)))
+            Fail(w, "a constructor cannot be static or virtual");
         fn.Flags = flags;
         OperatorSignature(w, fn, name, owner);
         Id symbol = Declare(w, w.ScopeId, name, Routine, type, flags);
@@ -5023,6 +5053,9 @@ export namespace luna::native
                 Id start = w.Position;
                 Id arguments = SkipInitializer(w);
                 if (!arguments) return;
+                if ((flags & Constructor) && w.Stream[start].Link == w.Regions[w.Shapes[owner].Scope].Owner &&
+                    !fn.Count && arguments + 1 == w.Stream[arguments].Link)
+                    Fail(w, "constructor delegates to itself");
                 if (w.Stream[w.Position - 1].Kind == Dots)
                 {
                     if (!PackIn(w, start, arguments)) return;
@@ -5610,6 +5643,7 @@ export namespace luna::native
         w.Regions[w.ScopeId].Record = type;
         w.Regions[w.ScopeId].Owner = name;
         shape.Scope = w.ScopeId;
+        shape.DefinitionToken = w.Position;
         shape.Definition = definition;
         if (Kind(w) != '{') Fail(w, "expected record body");
         Group(w);
