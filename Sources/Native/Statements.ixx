@@ -69,11 +69,40 @@ export namespace luna::native
         return true;
     }
 
-    auto LocalDeclaration(Workspace& w, Id base, Id flags, Id alignment = 0) noexcept -> void
+    auto ReferenceBinding(Workspace& w, Id type, Id value, Id& cv, bool deduced) noexcept -> void
+    {
+        const auto& source = w.Tree[value];
+        if (!value)
+        {
+            Fail(w, "reference requires an initializer");
+            return;
+        }
+        bool lvalue = Stable(w, value);
+        Id original = w.Shapes[source.TypeId].Cv;
+        if (source.Op == VariableNode) original |= w.Names[source.Left].ObjectCv;
+        if (deduced) cv |= original;
+        if (original & ~cv) Fail(w, "reference binding discards qualifiers");
+        if (RValueReference(w, type))
+        {
+            if (lvalue) Fail(w, "rvalue reference cannot bind to an lvalue");
+        }
+        else if (cv != 1)
+        {
+            if (!lvalue) Fail(w, "mutable lvalue reference requires an lvalue");
+            Id target = Unqualified(w, Plain(w, type));
+            Id actual = Unqualified(w, source.TypeId);
+            if (target != actual && !DerivedFrom(w, actual, target) &&
+                w.Shapes[actual].Conversion != target)
+                Fail(w, "incompatible reference types");
+        }
+    }
+
+    auto LocalDeclaration(Workspace& w, Id base, Id flags, Id alignment = 0, Id baseCv = 0) noexcept -> void
     {
         do
         {
-            Id type = Declarator(w, base);
+            Id cv = baseCv;
+            Id type = Declarator(w, base, false, &cv);
             if (type == Auto && Kind(w) == '[' && (flags & Immediate))
             {
                 ConstBindings(w, flags);
@@ -145,9 +174,14 @@ export namespace luna::native
                     Fail(w, "auto requires a typed initializer");
                     return;
                 }
-                if (w.Shapes[type].Kind == ReferenceType) type = ReferenceTo(w, w.Tree[init].TypeId);
+                if (w.Shapes[type].Kind == ReferenceType)
+                {
+                    bool moving = RValueReference(w, type) && (cv || !Stable(w, init));
+                    type = ReferenceTo(w, w.Tree[init].TypeId, moving);
+                }
                 else type = Decay(w, w.Tree[init].TypeId);
             }
+            if (w.Shapes[type].Kind == ReferenceType) ReferenceBinding(w, type, init, cv, base == Auto);
             bool folded = initializer && (flags & Immediate) && ScalarRecord(w, type)
                 && w.Stream[initializer].Kind != '{';
             Word value = 0;
@@ -160,6 +194,7 @@ export namespace luna::native
                 w.Position = resume;
             }
             Id local = BindLocal(w, name, type, alignment);
+            w.Names[local].ObjectCv = cv | ((flags & Immediate) ? 1 : 0);
             if (folded)
             {
                 w.Names[local].Flags |= Immediate;
@@ -195,7 +230,8 @@ export namespace luna::native
         Id flags = 0;
         Id alignment = 0;
         Decorators(w, flags, alignment);
-        Id base = BaseType(w);
+        Id cv = 0;
+        Id base = BaseType(w, false, &cv);
         if (base) Decorators(w, flags, alignment);
         if (!base && Kind(w) == Identifier)
         {
@@ -217,7 +253,7 @@ export namespace luna::native
         }
         bool callback = Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*';
         if (base && (callback || Kind(w) != '(') && Kind(w) != '{')
-            LocalDeclaration(w, base, flags, alignment);
+            LocalDeclaration(w, base, flags, alignment, cv);
         else
         {
             w.Position = first;

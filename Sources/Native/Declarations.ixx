@@ -138,7 +138,7 @@ export namespace luna::native
         return cv;
     }
 
-    auto TypeName(Workspace& w, bool preserve = false) noexcept -> Id;
+    auto TypeName(Workspace& w, bool preserve = false, Id* objectCv = nullptr) noexcept -> Id;
     auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
 
     // Use a one-based position for both implicit expansion and explicit
@@ -199,7 +199,7 @@ export namespace luna::native
     auto RequiredBinary(Workspace& w, Id op, Id left, Id right) noexcept -> Id;
     auto Unevaluated(Workspace& w, Id minimum) noexcept -> Id;
 
-    auto BaseType(Workspace& w, bool preserve = false) noexcept -> Id
+    auto BaseType(Workspace& w, bool preserve = false, Id* objectCv = nullptr) noexcept -> Id
     {
         Id start = w.Position;
         Id cv = Qualifiers(w);
@@ -332,6 +332,7 @@ export namespace luna::native
             return 0;
         }
         cv |= Qualifiers(w);
+        if (objectCv) *objectCv = cv | w.Shapes[Plain(w, type)].Cv;
         return preserve ? WithQualifiers(w, type, cv) : Unqualified(w, type);
     }
 
@@ -377,12 +378,13 @@ export namespace luna::native
         return type;
     }
 
-    auto Declarator(Workspace& w, Id type, bool preserve = false) noexcept -> Id
+    auto Declarator(Workspace& w, Id type, bool preserve = false, Id* objectCv = nullptr) noexcept -> Id
     {
         while (Take(w, '*'))
         {
             type = PointerTo(w, type);
             Id cv = Qualifiers(w);
+            if (objectCv) *objectCv = cv;
             if (preserve) type = WithQualifiers(w, type, cv);
         }
         if (Take(w, '&')) type = ReferenceTo(w, type);
@@ -390,9 +392,9 @@ export namespace luna::native
         return type;
     }
 
-    auto TypeName(Workspace& w, bool preserve) noexcept -> Id
+    auto TypeName(Workspace& w, bool preserve, Id* objectCv) noexcept -> Id
     {
-        Id type = BaseType(w, preserve);
+        Id type = BaseType(w, preserve, objectCv);
         if (!type) return 0;
         if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*'
             && w.Stream[w.Position + 2].Kind == ')' && w.Stream[w.Position + 3].Kind == '['
@@ -401,7 +403,7 @@ export namespace luna::native
             w.Position += 5;
             return PointerTo(w, ArrayOf(w, type, 0));
         }
-        return Declarator(w, type, preserve);
+        return Declarator(w, type, preserve, objectCv);
     }
 
     // A nested specialization can refer to a pack owned by a different
@@ -2486,7 +2488,7 @@ export namespace luna::native
                     ++w.Position;
                 }
             }
-            Id argument = TypeName(w);
+            Id argument = TypeName(w, false, &parameter.ObjectCv);
             if (!argument) Fail(w, "unknown parameter type");
             if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
                 argument = Callback(w, argument, parameter.Name);

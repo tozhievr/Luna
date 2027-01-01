@@ -145,6 +145,7 @@ export namespace luna::native
         Id Member;
         Id Previous;
         Id InitFunction;
+        Id ObjectCv;
         Id Alignment;
         Id Offset;
         Id Init;
@@ -159,6 +160,7 @@ export namespace luna::native
         Id Constraint;
         Id TypeId;
         Id Init;
+        Id ObjectCv;
     };
 
     struct Function

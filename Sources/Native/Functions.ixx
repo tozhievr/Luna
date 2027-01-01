@@ -195,6 +195,7 @@ export namespace luna::native
         {
             const auto& arg = w.Arguments[fn.First + i];
             Id local = Incoming(w, arg.Name, arg.TypeId, layout.Location[param++]);
+            w.Names[local].ObjectCv = arg.ObjectCv;
             if (bitcode.Bound[index]) micro.Parameters[i] = w.Names[local].Offset;
             if (i == 0) w.Leaf.First = local;
             if (i == 1) w.Leaf.Second = local;

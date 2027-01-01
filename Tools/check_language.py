@@ -347,6 +347,16 @@ def check(folder, driver):
         return count+40;
     }""")
 
+    for kind in ('int', 'unsigned char', 'double', 'bool', 'long long'):
+        rejects(f'using T={kind}; void f(const T& v){{T& r=v;}}')
+        rejects(f'using T={kind}; void f(volatile T& v){{T& r=v;}}')
+        rejects(f'using T={kind}; void f(T& v){{T&& r=v;}}')
+        rejects(f'using T={kind}; void f(){{T& r=T{{}};}}')
+    rejects('void f(){int& r;}')
+    rejects('void f(){const int v=1; auto& a=v; int& r=a;}')
+    program("""int main(){int v=20;auto&& x=v; ++x;const int& a=x;
+        int&& b=21; return a+b;}""")
+
     program("""struct A {int n;};
     struct B {A& a;B(A& v):a(v){}};
     struct C {A& a;C(A& v):a{v}{}};
