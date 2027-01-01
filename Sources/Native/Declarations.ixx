@@ -400,6 +400,8 @@ export namespace luna::native
         target.Value = Truncate(w, result, target.TypeId);
     }
 
+    auto ConstBindings(Workspace& w, Id flags) noexcept -> void;
+
     auto ConstLocal(Workspace& w) noexcept -> void
     {
         bool immediate = Eat(w, "constexpr");
@@ -407,6 +409,11 @@ export namespace luna::native
         if (!type)
         {
             ConstUpdate(w);
+            return;
+        }
+        if (type == Auto && Kind(w) == '[')
+        {
+            ConstBindings(w, immediate ? Immediate : 0);
             return;
         }
         Id key = Name(w);
@@ -1247,6 +1254,105 @@ export namespace luna::native
         Id shift = member.Offset * 8;
         Word mask = ~Word(0) >> (64 - size * 8);
         return (object & ~(mask << shift)) | ((value & mask) << shift);
+    }
+
+    auto ConstElement(Workspace& w, Id type, Id field) noexcept -> Word
+    {
+        Id kind = w.Shapes[type].Kind;
+        if (kind == RecordType || kind == ArrayType)
+            return Fail(w, "expected a scalar constant element");
+        Id end = w.Position;
+        Id outer = w.ScopeId;
+        Id module = w.File;
+        bool omitted = Kind(w) == '}';
+        if (omitted)
+        {
+            if (!field || !w.Names[field].Init) return 0;
+            w.ScopeId = w.Names[field].Scope;
+            w.File = w.Names[field].ModuleId;
+            w.Position = w.Names[field].Init;
+        }
+        Id source = Int;
+        bool braces = Take(w, '{');
+        Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
+        if (braces) Need(w, '}');
+        if (omitted)
+        {
+            w.Position = end;
+            w.ScopeId = outer;
+            w.File = module;
+        }
+        else if (Kind(w) != '}') Need(w, ',');
+        return ConstantCast(w, value, source, type);
+    }
+
+    // Decompose the initialized object before introducing any of the
+    // names. A binding may hide a name used in its own initializer.
+    auto ConstBindings(Workspace& w, Id flags) noexcept -> void
+    {
+        Id names[GenericLimit]{};
+        Id types[GenericLimit]{};
+        Word values[GenericLimit]{};
+        Id count = 0;
+        Need(w, '[');
+        do
+        {
+            if (count == GenericLimit)
+            {
+                Limit(w, "too many structured bindings");
+                return;
+            }
+            names[count++] = Name(w);
+        }
+        while (Take(w, ',') && !w.Status);
+        Need(w, ']');
+        Need(w, '=');
+        Id scope = w.ScopeId;
+        Id file = w.File;
+        Id resume = 0;
+        Id type = TypeName(w);
+        if (!type)
+        {
+            const auto& object = w.Names[Qualified(w)];
+            if (object.Kind != Global || !(object.Flags & Immediate) || !object.Init)
+            {
+                Fail(w, "expected a constant aggregate");
+                return;
+            }
+            type = object.TypeId;
+            resume = w.Position;
+            w.ScopeId = object.Scope;
+            w.File = object.ModuleId;
+            w.Position = object.Init;
+        }
+        if (!AggregateElements(w, type)) Fail(w, "expected an aggregate in structured binding");
+        const auto& shape = w.Shapes[type];
+        Id field = shape.First;
+        bool array = shape.Kind == ArrayType;
+        if (array && count != shape.Count) Fail(w, "wrong number of array bindings");
+        Need(w, '{');
+        for (Id i = 0; i < count && !w.Status; ++i)
+        {
+            if (!array && !field)
+            {
+                Fail(w, "too many names in structured binding");
+                break;
+            }
+            types[i] = array ? shape.Base : w.Names[field].TypeId;
+            values[i] = ConstElement(w, types[i], field);
+            if (field) field = w.Names[field].Member;
+        }
+        if (field) Fail(w, "not enough names in structured binding");
+        Need(w, '}');
+        w.ScopeId = scope;
+        w.File = file;
+        if (resume) w.Position = resume;
+        for (Id i = 0; i < count && !w.Status; ++i)
+        {
+            if (Find(w, scope, names[i])) Fail(w, "duplicate structured binding");
+            Id local = Declare(w, scope, names[i], Constant, types[i], flags);
+            w.Names[local].Value = values[i];
+        }
     }
 
     auto ConstObject(Workspace& w, Id type) noexcept -> Word
@@ -2747,6 +2853,12 @@ export namespace luna::native
             return;
         }
         Decorators(w, flags, alignment);
+        if (!owner && (flags & Immediate) && base == Auto && Kind(w) == '[')
+        {
+            ConstBindings(w, flags);
+            Need(w, ';');
+            return;
+        }
         do
         {
             Id type = Declarator(w, base);

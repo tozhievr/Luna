@@ -74,6 +74,11 @@ export namespace luna::native
         do
         {
             Id type = Declarator(w, base);
+            if (type == Auto && Kind(w) == '[' && (flags & Immediate))
+            {
+                ConstBindings(w, flags);
+                return;
+            }
             Id binding = Kind(w) == '[' && Plain(w, type) == Auto ? w.Position : 0;
             if (binding) Group(w);
             Id name = 0;

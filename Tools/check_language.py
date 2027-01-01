@@ -151,6 +151,23 @@ def check(folder, driver):
     }""")
     rejects('struct Pair{int x,y;}; constexpr Pair a[]={1,2}; static_assert(a[1].x==1);')
 
+    program("""struct point {int x,y;};
+    constexpr auto [x,y]=point{4,8};
+    static_assert(x*y==32);
+    constexpr int row[3]={4,6};
+    constexpr auto [a,b,c]=row;
+    static_assert(a+b+c==10);
+    constexpr int sum(){constexpr auto [m,n]=point{16,26};return m+n;}
+    static_assert(sum()==42);
+    int main(){constexpr auto [x,y]=point{a,b}; static_assert(x==4);return x+y+32;}""", revision=26)
+    program("""struct Wide {long x; int y; short z=12;};
+    constexpr Wide w{18,12}; constexpr auto [i,j,k]=w;
+    static_assert(i+j+k==42); int main(){return i+j+k;}""")
+    rejects('struct P{int x,y;}; constexpr auto [x]=P{1,2};')
+    rejects('struct P{int x,y;}; constexpr auto [x,x]=P{1,2};')
+    rejects('struct P{int x;}; constexpr auto [x,y]=P{1};')
+    rejects('struct P{int x;}; P p{1}; constexpr auto [x]=p;')
+
     print('Native language checks passed')
 
 
