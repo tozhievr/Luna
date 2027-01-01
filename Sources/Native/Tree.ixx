@@ -446,6 +446,20 @@ export namespace luna::native
                         }
                     }
                     else if (w.Shapes[b].Kind == RecordType && !w.Shapes[b].Conversion) break;
+                    if (w.Shapes[a].Kind == PointerType && w.Shapes[b].Kind == PointerType)
+                    {
+                        Id target = Unqualified(w, w.Shapes[a].Base);
+                        Id source = Unqualified(w, w.Shapes[b].Base);
+                        bool null = source == VoidType && w.Tree[value].Op == ImmediateNode && !w.Tree[value].Value;
+                        if (!null)
+                        {
+                            Id expected = parameter.PointedCv | w.Shapes[w.Shapes[a].Base].Cv;
+                            if (PointedQualifiers(w, value) & ~expected) break;
+                            if (target != VoidType && !(w.Shapes[target].Kind == RecordType &&
+                                w.Shapes[source].Kind == RecordType && DerivedFrom(w, source, target))) break;
+                            if (target == VoidType) ++rank;
+                        }
+                    }
                     // A literal length must never bind the iterator-pair
                     // overload of span. Only an integral null pointer
                     // constant can cross this boundary implicitly.

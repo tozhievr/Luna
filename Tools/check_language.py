@@ -2232,6 +2232,15 @@ def check(folder, driver):
                       'int main(){ Argument input(""); }', status=1)
     assert b'<command-line>:2:' in failure.stderr and b'empty text' in failure.stderr, failure.stderr
 
+    program("""struct Parent {}; struct Child : Parent {};
+        int pick(Parent*) {return 42;} int pick(void*) {return 1;}
+        int main(){Child c;return pick(&c);}""", status=42, revision=29)
+    program('struct X{}; int get(X* p) {return p ? 1 : 42;} int main(){return get(nullptr);}',
+            status=42, revision=26)
+    rejects('struct X{}; void show(X*){} int main(){show("text");}', revision=29)
+    rejects('struct X{}; void show(X*){} int main(){int x=1; show(&x);}', revision=26)
+    rejects('void write(void*){} int main(){const int i=0; write(&i);}', revision=29)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
