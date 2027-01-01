@@ -8,6 +8,18 @@ export import Native.Types;
 
 export namespace luna::native
 {
+    // The same names and ordinals apply at compile time and at run time.
+    auto AtomicOrder(Workspace& w) noexcept -> Id
+    {
+        if (Eat(w, "__ATOMIC_RELAXED")) return 0;
+        if (Eat(w, "__ATOMIC_CONSUME")) return 1;
+        if (Eat(w, "__ATOMIC_ACQUIRE")) return 2;
+        if (Eat(w, "__ATOMIC_RELEASE")) return 3;
+        if (Eat(w, "__ATOMIC_ACQ_REL")) return 4;
+        if (Eat(w, "__ATOMIC_SEQ_CST")) return 5;
+        return 6;
+    }
+
     auto Hex(char c) noexcept -> Id
     {
         if (Digit(c)) return c - '0';

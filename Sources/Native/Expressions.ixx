@@ -800,12 +800,8 @@ export namespace luna::native
                 || w.Shapes[type].Size > 8) return Fail(w, "incompatible bit_cast");
             return Make(w, ReinterpretNode, type, value);
         }
-        if (Eat(w, "__ATOMIC_RELAXED")) return Value(w, Int, 0);
-        if (Eat(w, "__ATOMIC_CONSUME")) return Value(w, Int, 1);
-        if (Eat(w, "__ATOMIC_ACQUIRE")) return Value(w, Int, 2);
-        if (Eat(w, "__ATOMIC_RELEASE")) return Value(w, Int, 3);
-        if (Eat(w, "__ATOMIC_ACQ_REL")) return Value(w, Int, 4);
-        if (Eat(w, "__ATOMIC_SEQ_CST")) return Value(w, Int, 5);
+        Id order = AtomicOrder(w);
+        if (order < 6) return Value(w, Int, order);
         Id builtin = Builtin(w);
         if (builtin)
         {

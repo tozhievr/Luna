@@ -1029,6 +1029,8 @@ export namespace luna::native
         if (Eat(w, "true")) return 1;
         if (Eat(w, "requires")) return Requirements(w);
         if (Eat(w, "__STDCPP_DEFAULT_NEW_ALIGNMENT__")) return 16;
+        Id order = AtomicOrder(w);
+        if (order < 6) return order;
         if (At(w, "__luna_field") || At(w, "__luna_fields") ||
             At(w, "__luna_enumerator") || At(w, "__luna_enumerators")) return LayoutQuery(w);
         if (Eat(w, "__is_same") || Eat(w, "__is_same_as"))
