@@ -225,6 +225,30 @@ def check(folder, driver):
     constexpr int f(int y){return y+1;}
     static_assert(f(41)==42); int main(){return f(41);}""")
 
+    program("""int f(){try{throw 7;}catch(int n){return n;}}
+    int main(){return 6*f();}""", revision=26)
+    program("""struct Error { long x; int y; };
+    int cleaned=0;
+    struct Guard { ~Guard(){++cleaned;} };
+    int main(){
+        try {
+            Guard first;
+            try {Guard second; throw Error{17,22};}
+            catch (int) {return 3;}
+            catch (Error& e) {++e.x;throw;}
+        }
+        catch (const Error& e) {return cleaned+e.x+e.y;}
+        catch (...) {return 4;}
+        return 5;
+    }""")
+    program("""int main(){try{try {throw 42;}catch(char){return 1;}}
+    catch(int x){return x;}return 2;}""")
+    program("""int main(){try{throw 3;}catch(double){return 1;}catch(...){return 42;}}""")
+    program("""int main(){int n=1;try {n+=41;}catch(...) {return 4;}return n;}""")
+    rejects('int f(){try {return 1;} }')
+    rejects('int f(){try {throw 1;} catch(...){return 1;} catch(int){return 2;}}')
+    rejects('int f(){try {throw 1;} catch(void){return 2;}}')
+
     print('Native language checks passed')
 
 

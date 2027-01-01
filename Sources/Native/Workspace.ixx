@@ -236,6 +236,8 @@ export namespace luna::native
         Id Depth;
         Id First;
         Id Count;
+        Id Object;
+        Id TypeSlot;
     };
 
     struct Suspension
@@ -358,6 +360,7 @@ export namespace luna::native
         Id EndCatch;
         Id Resume;
         Id ActiveHandler;
+        Id CaughtHandler;
         Id HandlerCount;
         Id FilterCount;
         Id SiteCount;

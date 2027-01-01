@@ -140,6 +140,7 @@ export namespace luna::native
         w.Depth = 0;
         w.CleanupCount = 0;
         w.ActiveHandler = 0;
+        w.CaughtHandler = 0;
         w.HandlerCount = 0;
         w.FilterCount = 0;
         w.SiteCount = 0;

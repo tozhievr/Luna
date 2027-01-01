@@ -236,27 +236,94 @@ export namespace luna::native
 
     auto Statement(Workspace& w) noexcept -> void;
 
-    auto Throw(Workspace& w) noexcept -> void
+    auto Terminate(Workspace& w) noexcept -> void
     {
-        if (!w.AllocateException || !w.ThrowException || !w.Personality)
+        for (Id i = 1; i <= w.Functions && !w.Status; ++i)
         {
-            // No handler can be installed without an unwinder. Evaluate
-            // the operand (including its side effects), then terminate.
-            Id value = Expression(w, 1);
-            Need(w, ';');
+            const auto& fn = w.Routines[i];
+            const auto& item = w.Names[fn.SymbolId];
+            if (fn.Count || fn.Owner || !fn.Body || item.TypeId != VoidType ||
+                !Is(w, item.Name, "terminate") || !Is(w, w.Regions[item.Scope].Owner, "std")) continue;
+            One(w, 0xe8);
+            Relative(w, Schedule(w, i));
+            break;
+        }
+        Emit(w, 0x0b0f, 2);
+    }
+
+    // Freestanding handlers carry the object address in RAX and the type
+    // in EDX. Both survive cleanup calls made on the exceptional edge.
+    auto TransferException(Workspace& w) noexcept -> void
+    {
+        if (!w.ActiveHandler)
+        {
+            Terminate(w);
+            return;
+        }
+        const auto& handler = w.Handlers[w.ActiveHandler];
+        if (w.CleanupCount > handler.Depth)
+        {
+            Push(w);
+            One(w, 0x52);
+            ++w.Depth;
+            Cleanup(w, handler.Depth, false);
+            Pop(w, 2);
+            Pop(w, 0);
+        }
+        Jump(w, handler.Label);
+    }
+
+    auto LocalThrow(Workspace& w) noexcept -> void
+    {
+        if (Take(w, ';'))
+        {
+            if (!w.CaughtHandler)
+            {
+                Terminate(w);
+                return;
+            }
+            const auto& caught = w.Handlers[w.CaughtHandler];
+            FrameLoad(w, UInt, caught.TypeSlot);
+            Emit(w, 0xc289, 2);
+            FrameLoad(w, ULong, caught.Object);
+            TransferException(w);
+            return;
+        }
+        Id value = Expression(w, 1);
+        Need(w, ';');
+        if (!w.ActiveHandler)
+        {
             Generate(w, value);
             FinishExpression(w);
-            for (Id i = 1; i <= w.Functions && !w.Status; ++i)
-            {
-                const auto& fn = w.Routines[i];
-                const auto& item = w.Names[fn.SymbolId];
-                if (fn.Count || fn.Owner || !fn.Body || item.TypeId != VoidType ||
-                    !Is(w, item.Name, "terminate") || !Is(w, w.Regions[item.Scope].Owner, "std")) continue;
-                One(w, 0xe8);
-                Relative(w, Schedule(w, i));
-                break;
-            }
-            Emit(w, 0x0b0f, 2);
+            Terminate(w);
+            return;
+        }
+        Id type = Unqualified(w, Decay(w, w.Tree[value].TypeId));
+        if (type == VoidType || !type || Nontrivial(w, type))
+        {
+            Fail(w, "expected a trivially destructible exception");
+            return;
+        }
+        Id object = FrameSpace(w, type);
+        FrameAddress(w, object);
+        Initialize(w, type, value, true);
+        FinishExpression(w);
+        FrameAddress(w, object);
+        One(w, 0xba);
+        Emit(w, type, 4);
+        TransferException(w);
+    }
+
+    auto Throw(Workspace& w) noexcept -> void
+    {
+        if (!w.Personality)
+        {
+            LocalThrow(w);
+            return;
+        }
+        if (!w.AllocateException || !w.ThrowException)
+        {
+            Fail(w, "incomplete exception runtime");
             return;
         }
         Id value = Expression(w, 1);
@@ -285,9 +352,10 @@ export namespace luna::native
 
     auto Try(Workspace& w) noexcept -> void
     {
-        if (!w.BeginCatch || !w.EndCatch || !w.Resume || !w.Personality)
+        bool runtime = w.Personality != 0;
+        if (runtime && (!w.BeginCatch || !w.EndCatch || !w.Resume))
         {
-            Fail(w, "try requires a linked exception runtime");
+            Fail(w, "incomplete exception runtime");
             return;
         }
         if (w.HandlerCount == 63)
@@ -297,8 +365,9 @@ export namespace luna::native
         }
         Id parent = w.ActiveHandler;
         Id end = LabelId(w);
-        w.ActiveHandler = ++w.HandlerCount;
-        auto& handler = w.Handlers[w.ActiveHandler];
+        Id id = ++w.HandlerCount;
+        w.ActiveHandler = id;
+        auto& handler = w.Handlers[id];
         handler.Label = LabelId(w);
         handler.Depth = w.CleanupCount;
         if (Kind(w) != '{') Fail(w, "try requires a block");
@@ -306,6 +375,15 @@ export namespace luna::native
         w.ActiveHandler = parent;
         Jump(w, end);
         Here(w, handler.Label);
+        if (!runtime)
+        {
+            handler.Object = FrameSpace(w, ULong);
+            handler.TypeSlot = FrameSpace(w, UInt);
+            FrameStore(w, ULong, handler.Object);
+            Emit(w, 0xd089, 2);
+            FrameStore(w, UInt, handler.TypeSlot);
+            FrameLoad(w, ULong, handler.Object);
+        }
         handler.Count = 0;
         handler.First = w.FilterCount + 1;
         bool all = false;
@@ -329,34 +407,60 @@ export namespace luna::native
             if (!all)
             {
                 Id type = TypeName(w);
-                if (w.Shapes[type].Kind != ReferenceType)
-                    Fail(w, "expected catch by reference");
-                w.Filters[index] = TypeDescriptor(w, w.Shapes[type].Base);
+                Id plain = Unqualified(w, Plain(w, type));
+                if (!plain || plain == VoidType || RValueReference(w, type))
+                    Fail(w, "invalid exception handler type");
                 if (Kind(w) != ')') local = BindLocal(w, Name(w), type);
-                Emit(w, 0xfa83, 2);
-                One(w, static_cast<Byte>(index));
+                if (runtime)
+                {
+                    if (w.Shapes[type].Kind != ReferenceType)
+                        Fail(w, "expected catch by reference");
+                    w.Filters[index] = TypeDescriptor(w, plain);
+                    Emit(w, 0xfa83, 2);
+                    One(w, static_cast<Byte>(index));
+                }
+                else
+                {
+                    Emit(w, 0xfa81, 2);
+                    Emit(w, plain, 4);
+                }
                 Emit(w, 0x850f, 2);
                 Relative(w, next);
             }
             Need(w, ')');
-            Emit(w, 0xc78948, 3);
-            One(w, 0xe8);
-            Relative(w, w.BeginCatch);
+            if (runtime)
+            {
+                Emit(w, 0xc78948, 3);
+                One(w, 0xe8);
+                Relative(w, w.BeginCatch);
+                w.Cleanups[w.CleanupCount++] = 0;
+            }
             if (local)
             {
-                Emit(w, 0x858948, 3);
-                Emit(w, 0u - w.Names[local].Offset, 4);
+                const auto& item = w.Names[local];
+                if (w.Shapes[item.TypeId].Kind == ReferenceType) FrameStore(w, ULong, item.Offset);
+                else
+                {
+                    Id pointer = SavedObject(w, PointerTo(w, item.TypeId));
+                    FrameStore(w, ULong, w.Names[pointer].Offset);
+                    FrameAddress(w, item.Offset);
+                    Initialize(w, item.TypeId, Dereference(w, Variable(w, pointer)), true);
+                    Track(w, local);
+                }
             }
-            w.Cleanups[w.CleanupCount++] = 0;
             if (Kind(w) != '{') Fail(w, "catch requires a block");
+            Id previous = w.CaughtHandler;
+            w.CaughtHandler = id;
             Statement(w);
+            w.CaughtHandler = previous;
             Cleanup(w, handler.Depth, true);
             w.ScopeId = scope;
             Jump(w, end);
             Here(w, next);
         }
         if (!handler.Count) Fail(w, "expected catch after try");
-        if (!all)
+        if (!all && !runtime) TransferException(w);
+        else if (!all)
         {
             Emit(w, 0xc78948, 3);
             One(w, 0xe8);
