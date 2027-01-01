@@ -63,7 +63,7 @@ export namespace luna::native
         if (arg) return arg == 7 ? 1 : 2;
         const auto& node = w.Tree[id];
         Id op = node.Op;
-        if (node.TypeId != ULong || (op != '+' && op != '-' && op != '*' &&
+        if (MachineType(w, node.TypeId) != ULong || (op != '+' && op != '-' && op != '*' &&
             op != '&' && op != '|' && op != '^')) return 0;
         Id a = NumberExpression(w, block, node.Left, budget - 1);
         if (!a) return 0;
@@ -188,7 +188,7 @@ export namespace luna::native
         else if (arg == 6) terms.Y += scale;
         else if (value.Op == ImmediateNode && value.TypeId >= Char && value.TypeId <= ULong)
             terms.Bias += value.Value * scale;
-        else if (value.TypeId != ULong) return false;
+        else if (MachineType(w, value.TypeId) != ULong) return false;
         else if (value.Op == '+' || value.Op == '-')
         {
             if (!CollectTerms(w, value.Left, scale, terms, budget - 1)) return false;

@@ -111,7 +111,7 @@ export namespace luna::native
         if (!type || c.Count + 1 >= WireLimit) return Limit(w, "too many wire records");
         const auto& t = w.Shapes[type];
         WireRecord row{};
-        row.Kind = Primitive(type);
+        row.Kind = Primitive(MachineType(w, type));
         if (row.Kind < 7) row.Bytes = seal::PrimitiveSize(static_cast<seal::TypeKind>(row.Kind));
         else
         {

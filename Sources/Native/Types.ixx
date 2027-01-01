@@ -16,21 +16,25 @@ export namespace luna::native
     constexpr Id UShort = 6;
     constexpr Id Int = 7;
     constexpr Id UInt = 8;
-    constexpr Id Long = 9;
-    constexpr Id ULong = 10;
-    constexpr Id Float = 11;
-    constexpr Id Double = 12;
-    constexpr Id Auto = 13;
+    // C++ long has its own overload identity, including on LP64.
+    // Long and ULong are the full-width Native words (C++ long long).
+    constexpr Id CLong = 9;
+    constexpr Id CULong = 10;
+    constexpr Id Long = 11;
+    constexpr Id ULong = 12;
+    constexpr Id Float = 13;
+    constexpr Id Double = 14;
+    constexpr Id Auto = 15;
     // The NextOS ABI keeps long double distinct for overload resolution,
     // with the same binary64 representation as double.
-    constexpr Id LongDouble = 14;
-    constexpr Id PointerType = 14;
-    constexpr Id ReferenceType = 15;
-    constexpr Id ArrayType = 16;
-    constexpr Id RecordType = 17;
-    constexpr Id EnumType = 18;
-    constexpr Id FunctionType = 19;
-    constexpr Id MemberPointerType = 20;
+    constexpr Id LongDouble = 16;
+    constexpr Id PointerType = 16;
+    constexpr Id ReferenceType = 17;
+    constexpr Id ArrayType = 18;
+    constexpr Id RecordType = 19;
+    constexpr Id EnumType = 20;
+    constexpr Id FunctionType = 21;
+    constexpr Id MemberPointerType = 22;
     constexpr Id Packed = 1;
     constexpr Id UnionType = 2;
     constexpr Id NonPublic = 4;
@@ -112,6 +116,9 @@ export namespace luna::native
         NewType(w, UShort, 2, 2);
         NewType(w, Int, 4, 4);
         NewType(w, UInt, 4, 4);
+        Id abiLong = w.Options & WindowsHost ? 4 : 8;
+        NewType(w, CLong, abiLong, abiLong);
+        NewType(w, CULong, abiLong, abiLong);
         NewType(w, Long, 8, 8);
         NewType(w, ULong, 8, 8);
         NewType(w, Float, 4, 4);
@@ -196,10 +203,18 @@ export namespace luna::native
         return type;
     }
 
+    // Collapse ABI-equivalent integer types only after overload selection.
+    auto MachineType(Workspace& w, Id type) noexcept -> Id
+    {
+        if (type == CLong) return w.Shapes[CLong].Size == 4 ? Int : Long;
+        if (type == CULong) return w.Shapes[CULong].Size == 4 ? UInt : ULong;
+        return type;
+    }
+
     auto IsSigned(Workspace& w, Id type) noexcept -> bool
     {
         type = Underlying(w, type);
-        return type == Char || type == Short || type == Int || type == Long;
+        return type == Char || type == Short || type == Int || type == CLong || type == Long;
     }
 
     auto Floating(Id type) noexcept -> bool
@@ -229,7 +244,17 @@ export namespace luna::native
         if (a == Double || b == Double) return Double;
         if (a == Float || b == Float) return Float;
         if (a == ULong || b == ULong) return ULong;
-        if (a == Long || b == Long) return Long;
+        if (a == Long || b == Long)
+        {
+            if ((a == CULong || b == CULong) && w.Shapes[CULong].Size == 8) return ULong;
+            return Long;
+        }
+        if (a == CULong || b == CULong) return CULong;
+        if (a == CLong || b == CLong)
+        {
+            if ((a == UInt || b == UInt) && w.Shapes[CLong].Size == 4) return CULong;
+            return CLong;
+        }
         if (a == UInt || b == UInt) return UInt;
         return Int;
     }

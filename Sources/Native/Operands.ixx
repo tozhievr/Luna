@@ -155,7 +155,7 @@ export namespace luna::native
     // evaluation of a right operand with side effects or a conversion.
     auto DirectRight(Workspace& w, const Node& node) noexcept -> bool
     {
-        Id type = node.Third;
+        Id type = MachineType(w, node.Third);
         if (type != Int && type != UInt && type != Long && type != ULong) return false;
         bool wide = type == Long || type == ULong;
         bool sign = type == Int || type == Long;
@@ -167,13 +167,13 @@ export namespace luna::native
         }
         else
         {
-            if (right.TypeId != type) return false;
+            if (MachineType(w, right.TypeId) != type) return false;
             Id slot = ScalarSlot(w, node.Right);
             if (!slot || !MemoryRight(w, node.Op, slot, wide)) return false;
         }
         // A write to EAX has already zero-extended an unsigned result.
         if (node.TypeId == Boolean) SetCondition(w, node.Op, sign);
-        else if (node.TypeId == Int) Normalize(w, Int);
+        else if (MachineType(w, node.TypeId) == Int) Normalize(w, Int);
         return true;
     }
 }

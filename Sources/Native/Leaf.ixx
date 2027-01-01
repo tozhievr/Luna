@@ -47,12 +47,12 @@ export namespace luna::native
             Emit(w, node.Value, 4);
             return true;
         }
-        if (node.TypeId != ULong) return false;
+        if (MachineType(w, node.TypeId) != ULong) return false;
         Id op = node.Op;
         if (op == '?')
         {
             const auto& test = w.Tree[node.Left];
-            if ((test.Op != '<' && test.Op != '>') || test.Third != ULong) return false;
+            if ((test.Op != '<' && test.Op != '>') || MachineType(w, test.Third) != ULong) return false;
             Id a = ArgumentRegister(w, test.Left);
             Id b = ArgumentRegister(w, test.Right);
             Id yes = ArgumentRegister(w, node.Right);
@@ -68,7 +68,7 @@ export namespace luna::native
         const auto& left = w.Tree[node.Left];
         const auto& right = w.Tree[node.Right];
         // Compute the shift and the low-order sum independently for x*(2^k+1)+y.
-        if (w.Optimization && id == w.Leaf.Result && op == '+' && left.Op == '*' && left.TypeId == ULong
+        if (w.Optimization && id == w.Leaf.Result && op == '+' && left.Op == '*' && MachineType(w, left.TypeId) == ULong
             && ArgumentRegister(w, left.Left) && ArgumentRegister(w, node.Right)
             && w.Tree[left.Right].Op == ImmediateNode)
         {
@@ -94,7 +94,7 @@ export namespace luna::native
         }
         // Factor a common unsigned argument and fold the bias into LEA.
         if (w.Optimization && op == '+' && reg < 8 && left.Op == '*' && right.Op == '*' &&
-            left.TypeId == ULong && right.TypeId == ULong && w.Tree[left.Left].Op == '*' &&
+            MachineType(w, left.TypeId) == ULong && MachineType(w, right.TypeId) == ULong && w.Tree[left.Left].Op == '*' &&
             w.Tree[left.Right].Op == ImmediateNode && w.Tree[right.Right].Op == ImmediateNode)
         {
             const auto& square = w.Tree[left.Left];
@@ -126,7 +126,7 @@ export namespace luna::native
             return true;
         }
         if (w.Optimization && op == '|' && left.Op == ShiftLeft && right.Op == ShiftRight &&
-            left.TypeId == ULong && right.TypeId == ULong && ArgumentRegister(w, left.Left) &&
+            MachineType(w, left.TypeId) == ULong && MachineType(w, right.TypeId) == ULong && ArgumentRegister(w, left.Left) &&
             ArgumentRegister(w, left.Left) == ArgumentRegister(w, right.Left) &&
             w.Tree[left.Right].Op == ImmediateNode && w.Tree[right.Right].Op == ImmediateNode &&
             w.Tree[left.Right].Value < 64 && w.Tree[right.Right].Value < 64 &&
@@ -137,9 +137,9 @@ export namespace luna::native
             One(w, static_cast<Byte>(w.Tree[left.Right].Value));
             return true;
         }
-        if (w.Optimization && op == '*' && left.Op == '+' && left.TypeId == ULong &&
+        if (w.Optimization && op == '*' && left.Op == '+' && MachineType(w, left.TypeId) == ULong &&
             w.Tree[left.Right].Op == ImmediateNode && w.Tree[left.Left].Op == '*' &&
-            w.Tree[left.Left].TypeId == ULong && right.Op == ImmediateNode && depth < 5)
+            MachineType(w, w.Tree[left.Left].TypeId) == ULong && right.Op == ImmediateNode && depth < 5)
         {
             const auto& product = w.Tree[left.Left];
             const auto& factor = w.Tree[product.Right];
@@ -210,7 +210,7 @@ export namespace luna::native
         Id instruction = op == '+' ? 3 : op == '-' ? 0x2b : op == '*' ? 0xaf0f :
             op == '&' ? 0x23 : op == '|' ? 0x0b : 0x33;
         // A repeated pure binary expression can use its first result twice.
-        if (w.Optimization && left.TypeId == ULong && right.TypeId == ULong && left.Op == right.Op &&
+        if (w.Optimization && MachineType(w, left.TypeId) == ULong && MachineType(w, right.TypeId) == ULong && left.Op == right.Op &&
             (left.Op == '+' || left.Op == '-' || left.Op == '*' || left.Op == '^') &&
             ArgumentRegister(w, left.Left) && ArgumentRegister(w, left.Right) &&
             ArgumentRegister(w, left.Left) == ArgumentRegister(w, right.Left) &&
@@ -232,7 +232,7 @@ export namespace luna::native
     auto ArrayRead(Workspace& w, Id id, Id distance) noexcept -> bool
     {
         const auto& load = w.Tree[id];
-        if (load.Op != IndirectNode || load.TypeId != ULong) return false;
+        if (load.Op != IndirectNode || MachineType(w, load.TypeId) != ULong) return false;
         const auto& address = w.Tree[load.Left];
         if (address.Op != '+' || !LocalUse(w, address.Left, w.Leaf.First)) return false;
         Id index = w.Leaf.Local[1];
@@ -350,8 +350,8 @@ export namespace luna::native
         if (update.Op != '=' && update.Op != Compound + '+') return false;
         const auto& rhs = w.Tree[update.Right];
         const auto& guard = w.Tree[p.Guard];
-        if (p.Phase != LeafExit || !LocalUse(w, p.Result, sum) || w.Names[sum].TypeId != ULong
-            || w.Names[index].TypeId != Long || test.Op != '<' || !LocalUse(w, test.Left, index)
+        if (p.Phase != LeafExit || !LocalUse(w, p.Result, sum) || MachineType(w, w.Names[sum].TypeId) != ULong
+            || MachineType(w, w.Names[index].TypeId) != Long || test.Op != '<' || !LocalUse(w, test.Left, index)
             || !LocalUse(w, test.Right, p.Second) || !LocalUse(w, update.Left, sum)
             || (step.Op != PrefixNode && step.Op != PostfixNode) || step.Right != PlusPlus
             || !LocalUse(w, step.Left, index)) return false;
@@ -432,7 +432,7 @@ export namespace luna::native
         const auto& p = w.Leaf;
         if (!w.DirectLeaves || w.Status || !p.Result || p.Phase == LeafRejected || !fn.Body ||
             fn.Count != 2 || fn.Owner || fn.PackName || fn.ObjectName || (fn.Flags & MsAbi)
-            || w.Names[fn.SymbolId].TypeId != ULong || w.SiteCount || w.Active.Handle
+            || MachineType(w, w.Names[fn.SymbolId].TypeId) != ULong || w.SiteCount || w.Active.Handle
             || w.CodeSize > ImageLimit - 4096 || w.Nodes > 128 || w.LabelCount < labels) return;
         // Restrict the control flow to constructs recorded by the statement parser.
         Id guards = 0;
@@ -457,7 +457,7 @@ export namespace luna::native
         Id b = w.Names[p.Second].TypeId;
         Id start = w.CodeSize;
         bool valid = false;
-        if (!p.Count && !p.Phase && a == ULong && b == ULong)
+        if (!p.Count && !p.Phase && MachineType(w, a) == ULong && MachineType(w, b) == ULong)
         {
             valid = Scalar(w, p.Result, 0, 32);
             Id end = w.CodeSize;
@@ -473,7 +473,7 @@ export namespace luna::native
             w.CodeSize = end;
         }
         else if (p.Count == 2 && w.Shapes[a].Kind == PointerType
-            && w.Shapes[a].Base == ULong && b == Long) valid = Reduction(w);
+            && MachineType(w, w.Shapes[a].Base) == ULong && MachineType(w, b) == Long) valid = Reduction(w);
         if (!valid)
         {
             for (Id i = start; i < w.CodeSize; ++i) w.Image[i] = 0;

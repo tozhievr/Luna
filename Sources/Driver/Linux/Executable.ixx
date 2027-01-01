@@ -19,7 +19,7 @@ export namespace luna::native
             auto& fn = w.Routines[i];
             if (fn.Body || !(fn.Flags & External) || (fn.Flags & MsAbi)) continue;
             const auto& symbol = w.Names[fn.SymbolId];
-            if (symbol.TypeId != Long) continue;
+            if (symbol.TypeId != CLong && symbol.TypeId != Long) continue;
             Id name = symbol.Name;
             Id number = 0;
             if (fn.Count == 3 && Is(w, name, "luna_read")) number = 0;

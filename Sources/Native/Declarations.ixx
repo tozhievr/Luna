@@ -148,11 +148,12 @@ export namespace luna::native
         else if (Eat(w, "char8_t")) type = UChar;
         else if (Eat(w, "char16_t")) type = UShort;
         else if (Eat(w, "char32_t")) type = UInt;
-        else if (Eat(w, "__SIZE_TYPE__") || Eat(w, "__UINT64_TYPE__") || Eat(w, "__UINTPTR_TYPE__")) type = ULong;
+        else if (Eat(w, "__SIZE_TYPE__") || Eat(w, "__UINT64_TYPE__") || Eat(w, "__UINTPTR_TYPE__"))
+            type = w.Options & WindowsHost ? ULong : CULong;
         else if (Eat(w, "__UINT32_TYPE__")) type = UInt;
         else if (Eat(w, "__UINT16_TYPE__")) type = UShort;
         else if (Eat(w, "__UINT8_TYPE__")) type = UChar;
-        else if (Eat(w, "__INT64_TYPE__")) type = Long;
+        else if (Eat(w, "__INT64_TYPE__")) type = w.Options & WindowsHost ? Long : CLong;
         else if (Eat(w, "__INT32_TYPE__")) type = Int;
         else if (Eat(w, "__INT16_TYPE__")) type = Short;
         else if (Eat(w, "auto")) type = Auto;
@@ -173,9 +174,9 @@ export namespace luna::native
                 if (Eat(w, "double")) type = LongDouble;
                 else
                 {
-                    Eat(w, "long");
+                    bool twice = Eat(w, "long");
                     Eat(w, "int");
-                    type = positive ? ULong : Long;
+                    type = twice ? (positive ? ULong : Long) : (positive ? CULong : CLong);
                 }
             }
             else if (Eat(w, "int") || positive || sign) type = positive ? UInt : Int;

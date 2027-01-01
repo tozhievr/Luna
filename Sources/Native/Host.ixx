@@ -26,7 +26,7 @@ export namespace luna::native
             auto& fn = w.Routines[i];
             if (fn.Body || !(fn.Flags & External) || (fn.Flags & MsAbi)) continue;
             const auto& symbol = w.Names[fn.SymbolId];
-            if (symbol.TypeId != Long) continue;
+            if (symbol.TypeId != CLong && symbol.TypeId != Long) continue;
             Id name = symbol.Name;
             Id number = 0;
             if (fn.Count == 3 && Is(w, name, "luna_read")) number = 3;
@@ -139,7 +139,7 @@ export namespace luna::native
             auto& fn = w.Routines[i];
             if (fn.Body || !(fn.Flags & External)) continue;
             const auto& symbol = w.Names[fn.SymbolId];
-            if (symbol.TypeId != Long) continue;
+            if (symbol.TypeId != CLong && symbol.TypeId != Long) continue;
             Id name = symbol.Name;
             if (!((fn.Count == 3 && (Is(w, name, "luna_read") || Is(w, name, "luna_write") || Is(w, name, "luna_open")))
                 || (fn.Count == 1 && (Is(w, name, "luna_close") || Is(w, name, "luna_unlink") || Is(w, name, "luna_exit")))

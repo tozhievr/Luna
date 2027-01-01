@@ -186,16 +186,23 @@ export namespace luna::native
             ++index;
         }
         bool positive = false;
-        bool wide = false;
+        Id longs = 0;
+        bool sizeType = false;
         while (index < end)
         {
             char c = w.Source[index++];
             if (c == 'u' || c == 'U') positive = true;
-            else if (c == 'l' || c == 'L' || c == 'z' || c == 'Z') wide = true;
+            else if (c == 'l' || c == 'L') ++longs;
+            else if (c == 'z' || c == 'Z') sizeType = true;
             else return Fail(w, "unsupported number suffix");
         }
-        if (value > 0xffffffffull || (base == 10 && !positive && value > 0x7fffffffull)) wide = true;
-        if (wide) type = positive || value > 0x7fffffffffffffffull ? ULong : Long;
+        if (longs > 2 || (longs && sizeType)) return Fail(w, "unsupported number suffix");
+        bool large = value > 0xffffffffull || (base == 10 && !positive && value > 0x7fffffffull);
+        bool llp64 = w.Options & WindowsHost;
+        if (longs == 2 || (llp64 && (large || sizeType)))
+            type = positive || value > 0x7fffffffffffffffull ? ULong : Long;
+        else if (longs || large || sizeType)
+            type = positive || value > (llp64 ? 0x7fffffffull : 0x7fffffffffffffffull) ? CULong : CLong;
         else type = positive || value > 0x7fffffffull ? UInt : Int;
         return value;
     }
