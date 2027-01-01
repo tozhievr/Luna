@@ -347,6 +347,11 @@ def check(folder, driver):
         return count+40;
     }""")
 
+    program("""struct A {int n;};
+    struct B {A& a;B(A& v):a(v){}};
+    struct C {A& a;C(A& v):a{v}{}};
+    int main(){A x{10};B b(x);C c(x);b.a.n=21;c.a.n+=21;return x.n;}""")
+
     print('Native language checks passed')
 
 

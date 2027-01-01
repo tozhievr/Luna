@@ -813,8 +813,12 @@ export namespace luna::native
         if (shape.Kind == ReferenceType && list && !w.Tree[init].TypeId &&
             w.Shapes[shape.Base].Kind == RecordType)
         {
-            w.Tree[init].TypeId = shape.Base;
-            w.Tree[init].Slot = FrameSpace(w, shape.Base);
+            Id first = w.Tree[init].Left;
+            if (!first || w.Tree[first].Next || !DerivedFrom(w, w.Tree[first].TypeId, shape.Base))
+            {
+                w.Tree[init].TypeId = shape.Base;
+                w.Tree[init].Slot = FrameSpace(w, shape.Base);
+            }
         }
         if (!aggregate && list && !(shape.Kind == ReferenceType && w.Tree[init].TypeId))
         {
