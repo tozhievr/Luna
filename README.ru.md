@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Версия 1.0.0" src="https://img.shields.io/badge/version-1.0.0-6C5CE7"/>
+  <img alt="Версия 1.0.2" src="https://img.shields.io/badge/version-1.0.2-6C5CE7"/>
   <img alt="Лицензия MIT" src="https://img.shields.io/badge/license-MIT-2ECC71"/>
   <img alt="Linux x86-64" src="https://img.shields.io/badge/Linux-x86--64-FCC624?logo=linux&logoColor=black"/>
   <img alt="Windows x86-64" src="https://img.shields.io/badge/Windows-x86--64-0078D4?logo=windows&logoColor=white"/>
