@@ -1684,6 +1684,12 @@ def check(folder, driver):
 
     rejects("int a[5]; int (&items())[7]{return a;}")
 
+    program("""constexpr int f(long){return 42;}
+        template<class T>constexpr int g(T t){return f(t);}
+        constexpr int f(int){return 0;}
+        static_assert(g(3)==42);int main(){return g(3);}""")
+    program("""template<int N>struct X{friend constexpr int get(X){return N;}};
+        static_assert(get(X<42>{})==42);int main(){return get(X<42>{});}""")
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -88,6 +88,27 @@ export namespace luna::native
         }
         Id name = Name(w);
         Id id = global ? Find(w, 1, name) : Lookup(w, w.ScopeId, name);
+        // Ordinary lookup in a template observes the declarations that
+        // preceded its definition. Associated-class lookup is performed
+        // separately after the call argument types are known.
+        Id function = w.ConstantFunction ? w.ConstantFunction : w.Current;
+        Id origin = w.Routines[function].Origin;
+        if (origin && id > origin && !global && Kind(w) == '(' &&
+            w.Names[id].Kind == Routine && !w.Routines[w.Names[id].Offset].Owner &&
+            w.Names[id].ModuleId == w.Names[origin].ModuleId)
+        {
+            const auto& later = w.Names[id];
+            for (Id prior = later.Next; prior; prior = w.Names[prior].Next)
+            {
+                const auto& item = w.Names[prior];
+                if (prior < origin && item.Scope == later.Scope && item.Name == name &&
+                    (item.Kind == Routine || item.Kind == GenericFunction) && Visible(w, prior))
+                {
+                    id = prior;
+                    break;
+                }
+            }
+        }
         // A nested-name-specifier only considers types and namespaces.
         // A field named like a namespace must not hide that namespace.
         if (!global && Kind(w) == Qualify && !Region(w, id))
@@ -2568,6 +2589,7 @@ export namespace luna::native
     auto HiddenFriend(Workspace& w, Id type, Id name) noexcept -> Id
     {
         if (w.Shapes[type].Kind != RecordType) return 0;
+        Complete(w, type);
         Id scope = w.Shapes[type].Scope;
         for (Id id = w.Buckets[Hash(scope, name)]; id; id = w.Names[id].Next)
         {
@@ -4421,8 +4443,9 @@ export namespace luna::native
             ++w.Position;
             Id first = Qualified(w);
             Id associated = Plain(w, w.Names[first].TypeId);
-            Id scope = w.Regions[w.Shapes[associated].Scope].Parent;
+            while (w.Shapes[associated].Kind == PointerType) associated = w.Shapes[associated].Base;
             Id fn = HiddenFriend(w, associated, name);
+            Id scope = w.Regions[w.Shapes[associated].Scope].Parent;
             if (!fn) fn = Find(w, scope, name);
             if (w.Names[fn].Kind == Routine || w.Names[fn].Kind == GenericFunction) id = fn;
             w.Position = id ? start + 1 : start;
