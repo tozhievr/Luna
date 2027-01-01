@@ -3,7 +3,7 @@
     MIT Licensed Component
 */
 
-export import Native.Archive;
+export import Native.Bitcode;
 
 export namespace luna::native
 {
@@ -185,8 +185,19 @@ export namespace luna::native
                 if (!ReadBlocks(w, archives.Units[i], r)) return false;
         }
         if (code != r.End - r.Position) return Fail(w, "invalid LBMI payload size");
-        if (code && (code < 8 || (!Same(text + r.Position, "LMIR", 4) && !Same(text + r.Position, "LMIS", 4))))
-            return Fail(w, "invalid LBMI code");
+        if (code >= 4 && Same(text + r.Position, "LMIS", 4))
+        {
+            r.Position += 4;
+            if (r.Position == r.End) return Fail(w, "empty LMIS collection");
+            while (r.Position < r.End)
+            {
+                Word n = ArchiveWord(r);
+                if (n > r.End - r.Position) return Fail(w, "invalid LMIS record");
+                if (!DecodeBitcode(w, index, r.Bytes + r.Position, static_cast<Id>(n))) return false;
+                r.Position += static_cast<Id>(n);
+            }
+        }
+        else if (code && !DecodeBitcode(w, index, r.Bytes + r.Position, static_cast<Id>(code))) return false;
         file.State = 2;
         return true;
     }

@@ -48,7 +48,8 @@ export namespace luna::native
         Id at = 8 + PutField(out + 8, profile, Length(profile));
         PutWord(out + at, ArchiveSchema);
         PutWord(out + at + 8, count);
-        PutWord(out + at + 16, 0);
+        Id codeLength = at + 16;
+        PutWord(out + codeLength, 0);
         PutWord(out + at + 24, references);
         at += 32;
         for (Id i = 1; i <= archives.Count; ++i)
@@ -79,6 +80,23 @@ export namespace luna::native
             Id size = PackBlock(w.Source + file.Start, file.End - file.Start, out + at, archiveWindow);
             PutWord(out + lengths[i], size);
             at += size;
+        }
+        // A full re-export of a declaration-only interface must carry
+        // its original implementations. Thin imports retain the digest.
+        if (!archives.Thin && bitcode.Modules)
+        {
+            Id start = at;
+            PutWord(out + at, 0x53494d4c);
+            at += 4;
+            for (Id i = 1; i <= bitcode.Modules; ++i)
+            {
+                const auto& unit = bitcode.Units[i];
+                PutWord(out + at, unit.Size);
+                at += 8;
+                for (Id j = 0; j < unit.Size; ++j)
+                    out[at++] = static_cast<Byte>(w.Source[unit.Start + j]);
+            }
+            PutWord(out + codeLength, at - start);
         }
         ArchiveDigest(out, at, reinterpret_cast<char*>(out + at));
         return at + 64;
