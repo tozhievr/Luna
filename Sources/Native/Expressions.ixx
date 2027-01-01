@@ -1193,7 +1193,7 @@ export namespace luna::native
             Need(w, ')');
             if (!type || w.Shapes[type].Size != w.Shapes[w.Tree[value].TypeId].Size
                 || w.Shapes[type].Size > 8) return Fail(w, "incompatible bit_cast");
-            return Make(w, ReinterpretNode, type, value);
+            return Make(w, BitCastNode, type, value);
         }
         if (Kind(w) == '^') return Value(w, ReflectionInfo, ConstAtom(w));
         Id target = TargetQuery(w);

@@ -1871,6 +1871,11 @@ export namespace luna::native
             else Emit(w, 0x0b0f, 2); // ud2
         }
         else if (op == PostfixNode || op == PrefixNode) Step(w, node);
+        else if (op == BitCastNode)
+        {
+            Generate(w, node.Left);
+            Normalize(w, node.TypeId);
+        }
         else if (op == ReinterpretNode) Generate(w, node.Left);
         else if (op == DynamicCastNode)
         {

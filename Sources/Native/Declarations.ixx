@@ -4805,6 +4805,24 @@ export namespace luna::native
             Need(w, ')');
             return bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8;
         }
+        if (Eat(w, "__builtin_bit_cast"))
+        {
+            Need(w, '(');
+            Id target = Unqualified(w, TypeName(w));
+            Need(w, ',');
+            Id source = Int;
+            Word value = ConstExpr(w, 2, false, &source);
+            Need(w, ')');
+            source = Unqualified(w, source);
+            if (target < Boolean || target == Auto || target > LongDouble ||
+                source < Boolean || source == Auto || source > LongDouble ||
+                w.Shapes[target].Size != w.Shapes[source].Size)
+                return Fail(w, "incompatible constant bit_cast");
+            if (target == Boolean && (value & 255u) > 1)
+                return Fail(w, "invalid bool representation");
+            if (resultType) *resultType = target;
+            return Truncate(w, value, target);
+        }
         if (Eat(w, "__builtin_is_constant_evaluated"))
         {
             Need(w, '(');

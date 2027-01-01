@@ -2241,6 +2241,22 @@ def check(folder, driver):
     rejects('struct X{}; void show(X*){} int main(){int x=1; show(&x);}', revision=26)
     rejects('void write(void*){} int main(){const int i=0; write(&i);}', revision=29)
 
+    for revision in (26, 29):
+        program("""
+            static_assert(__builtin_bit_cast(unsigned, -0.0f) == 0x80000000u);
+            static_assert(__builtin_bit_cast(double, 0x3ff0000000000000ull) == 1.0);
+            static_assert(__builtin_bit_cast(unsigned long long, -1.5) == 0xbff8000000000000ull);
+            static_assert(__builtin_bit_cast(int, 0xffffffffu) == -1);
+            int main(){
+                volatile unsigned u = 0xffffffffu;
+                long long n = __builtin_bit_cast(int, u);
+                return n == -1 ? 42 : 1;
+            }
+        """, status=42, revision=revision)
+        rejects('constexpr int x = __builtin_bit_cast(int, 0.0);', revision=revision)
+        rejects('constexpr auto x = __builtin_bit_cast(void*, 0ull);', revision=revision)
+        rejects('constexpr bool x = __builtin_bit_cast(bool, static_cast<char>(3));', revision=revision)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
