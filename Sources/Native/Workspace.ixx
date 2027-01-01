@@ -112,6 +112,9 @@ export namespace luna::native
         Id Pointer;
         Id Reference;
         Id RValueReference;
+        Id Unqualified;
+        Id Cv;
+        Id QualifiedTypes[3];
         Id Flags;
     };
 

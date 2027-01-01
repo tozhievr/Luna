@@ -59,7 +59,14 @@ export namespace luna::native
         {
             Id instance = w.Shapes[w.Names[id].TypeId].Generic;
             Id original = w.Patterns[w.Instances[instance].PatternId].SymbolId;
-            if (instance && w.Names[original].Name == name) id = original;
+            if (instance && w.Names[original].Name == name)
+            {
+                // An injected class name with template arguments starts a
+                // fresh lookup, including partial specializations declared
+                // between this class template and its instantiation.
+                id = Find(w, w.Names[original].Scope, name);
+                if (!id) id = original;
+            }
         }
         if (Kind(w) == '<' && TemplateName(w.Names[id].Kind)) id = Specialize(w, id);
         while (id && Kind(w) == Qualify)
@@ -84,12 +91,19 @@ export namespace luna::native
         return id;
     }
 
-    auto Qualifiers(Workspace& w) noexcept -> void
+    auto Qualifiers(Workspace& w) noexcept -> Id
     {
-        while (Eat(w, "const") || Eat(w, "volatile") || Eat(w, "__restrict")) {}
+        Id cv = 0;
+        while (Kind(w))
+        {
+            if (Eat(w, "const")) cv |= 1;
+            else if (Eat(w, "volatile")) cv |= 2;
+            else if (!Eat(w, "__restrict")) break;
+        }
+        return cv;
     }
 
-    auto TypeName(Workspace& w) noexcept -> Id;
+    auto TypeName(Workspace& w, bool preserve = false) noexcept -> Id;
 
     auto DeclvalType(Workspace& w) noexcept -> Id
     {
@@ -101,10 +115,38 @@ export namespace luna::native
         return type;
     }
 
-    auto BaseType(Workspace& w) noexcept -> Id
+    auto ConditionalType(Workspace& w) noexcept -> Id
+    {
+        Id types[2]{};
+        ++w.Position;
+        for (Id i = 0; i < 2; ++i)
+        {
+            Need(w, i ? ':' : '?');
+            Take(w, Qualify);
+            if (Eat(w, "std")) Need(w, Qualify);
+            if (!Eat(w, "declval")) return Fail(w, "expected declval in conditional type");
+            Id type = DeclvalType(w);
+            types[i] = type == VoidType ? type : ReferenceTo(w, type, true);
+        }
+        if (types[0] == types[1]) return types[0];
+        Id a = Plain(w, types[0]);
+        Id b = Plain(w, types[1]);
+        if (Unqualified(w, a) == Unqualified(w, b))
+        {
+            Id type = WithQualifiers(w, a, w.Shapes[b].Cv);
+            if (a != types[0] && b != types[1]) return ReferenceTo(w, type,
+                RValueReference(w, types[0]) && RValueReference(w, types[1]));
+            return type;
+        }
+        if (w.Shapes[a].Kind == RecordType || w.Shapes[b].Kind == RecordType)
+            return Fail(w, "no common type for conditional expression");
+        return Common(w, a, b);
+    }
+
+    auto BaseType(Workspace& w, bool preserve = false) noexcept -> Id
     {
         Id start = w.Position;
-        Qualifiers(w);
+        Id cv = Qualifiers(w);
         Id type = 0;
         if (Eat(w, "decltype"))
         {
@@ -120,6 +162,8 @@ export namespace luna::native
                 if (Kind(w) == '(' && w.Stream[w.Stream[w.Position].Link + 1].Kind == '-' &&
                     w.Shapes[type].Kind == PointerType) type = Long;
             }
+            else if ((At(w, "true") || At(w, "false")) && w.Stream[w.Position + 1].Kind == '?')
+                type = ConditionalType(w);
             else if (Eat(w, "auto")) type = Auto;
             else if (Take(w, '*'))
             {
@@ -205,25 +249,26 @@ export namespace luna::native
             w.Position = start;
             return 0;
         }
-        Qualifiers(w);
-        return type;
+        cv |= Qualifiers(w);
+        return preserve ? WithQualifiers(w, type, cv) : Unqualified(w, type);
     }
 
-    auto Declarator(Workspace& w, Id type) noexcept -> Id
+    auto Declarator(Workspace& w, Id type, bool preserve = false) noexcept -> Id
     {
         while (Take(w, '*'))
         {
             type = PointerTo(w, type);
-            Qualifiers(w);
+            Id cv = Qualifiers(w);
+            if (preserve) type = WithQualifiers(w, type, cv);
         }
         if (Take(w, '&')) type = ReferenceTo(w, type);
         else if (Take(w, Both)) type = ReferenceTo(w, type, true);
         return type;
     }
 
-    auto TypeName(Workspace& w) noexcept -> Id
+    auto TypeName(Workspace& w, bool preserve) noexcept -> Id
     {
-        Id type = BaseType(w);
+        Id type = BaseType(w, preserve);
         if (!type) return 0;
         if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*'
             && w.Stream[w.Position + 2].Kind == ')' && w.Stream[w.Position + 3].Kind == '['
@@ -232,7 +277,7 @@ export namespace luna::native
             w.Position += 5;
             return PointerTo(w, ArrayOf(w, type, 0));
         }
-        return Declarator(w, type);
+        return Declarator(w, type, preserve);
     }
 
     auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
@@ -1734,7 +1779,7 @@ export namespace luna::native
         {
             Id name = Name(w);
             Need(w, '=');
-            Id type = TypeName(w);
+            Id type = TypeName(w, true);
             if (!type) Fail(w, "unknown alias target");
             if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
             {
@@ -3085,6 +3130,7 @@ export namespace luna::native
                     keys[pattern.Count + j - i] = args[j];
                 break;
             }
+            Id cv = Qualifiers(w);
             if (Take(w, '['))
             {
                 ++specificity;
@@ -3104,13 +3150,25 @@ export namespace luna::native
             }
             else if (Take(w, '*'))
             {
-                if (w.Shapes[type].Kind != PointerType) valid = false;
+                Id pointerCv = Qualifiers(w);
+                if (w.Shapes[type].Kind != PointerType || pointerCv != w.Shapes[type].Cv) valid = false;
                 type = w.Shapes[type].Base;
             }
             else if (Take(w, '&') || Take(w, Both))
             {
-                if (w.Shapes[type].Kind != ReferenceType) valid = false;
+                bool moving = w.Stream[w.Position - 1].Kind == Both;
+                if (w.Shapes[type].Kind != ReferenceType || RValueReference(w, type) != moving) valid = false;
                 type = w.Shapes[type].Base;
+            }
+            if (cv)
+            {
+                if (type > w.Types || (w.Shapes[type].Cv & cv) != cv)
+                {
+                    valid = false;
+                    break;
+                }
+                ++specificity;
+                type = WithQualifiers(w, Unqualified(w, type), w.Shapes[type].Cv & ~cv);
             }
             if (keys[slot] && keys[slot] != type) valid = false;
             keys[slot] = type;
@@ -3292,7 +3350,7 @@ export namespace luna::native
             else if (pattern.Types[i]) keys[i] = ConstExpr(w, 2, true);
             else
             {
-                keys[i] = TypeName(w);
+                keys[i] = TypeName(w, true);
                 if (!keys[i]) return Fail(w, "invalid type argument");
                 if (Kind(w) == '(') keys[i] = SignatureType(w, static_cast<Id>(keys[i]));
             }
@@ -3327,7 +3385,8 @@ export namespace luna::native
             }
             Id specificity = 0;
             if (PatternMatch(w, item.Offset, index, count, flat, deduced, specificity)
-                && (!best || specificity > rank))
+                && (!best || specificity > rank ||
+                    (specificity == rank && w.Patterns[best].Pack && !w.Patterns[item.Offset].Pack)))
             {
                 best = item.Offset;
                 rank = specificity;

@@ -131,6 +131,35 @@ export namespace luna::native
         w.ScopeId = NewScope(w, 0);
     }
 
+    auto Unqualified(Workspace& w, Id type) noexcept -> Id
+    {
+        Id plain = w.Shapes[type].Unqualified;
+        return plain ? plain : type;
+    }
+
+    // Keep top-level cv information during substitution. References and
+    // function types ignore additional cv-qualifiers in alias declarations.
+    auto WithQualifiers(Workspace& w, Id type, Id cv) noexcept -> Id
+    {
+        if (!cv || !type || w.Shapes[type].Kind == ReferenceType ||
+            w.Shapes[type].Kind == FunctionType) return type;
+        cv |= w.Shapes[type].Cv;
+        Id plain = Unqualified(w, type);
+        auto& base = w.Shapes[plain];
+        if (base.QualifiedTypes[cv - 1]) return base.QualifiedTypes[cv - 1];
+        Id id = NewType(w, base.Kind, base.Size, base.Align);
+        if (!id) return 0;
+        auto& target = w.Shapes[id];
+        target = base;
+        target.Unqualified = plain;
+        target.Cv = cv;
+        target.Reference = 0;
+        target.RValueReference = 0;
+        target.Pointer = 0;
+        base.QualifiedTypes[cv - 1] = id;
+        return id;
+    }
+
     auto PointerTo(Workspace& w, Id type) noexcept -> Id
     {
         if (!w.Shapes[type].Pointer)
@@ -202,6 +231,7 @@ export namespace luna::native
 
     auto Underlying(Workspace& w, Id type) noexcept -> Id
     {
+        type = Unqualified(w, type);
         if (w.Shapes[type].Kind == EnumType) return w.Shapes[type].Base;
         return type;
     }
