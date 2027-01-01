@@ -1870,6 +1870,30 @@ def check(folder, driver):
     rejects("int main(){int x=0;__atomic_store_n(&x,2,2);}")
     rejects("int main(){int x=0,y=0;return __atomic_compare_exchange_n(&x,&y,1,false,5,4);}")
 
+    # Check unaligned copies, exactly sized tails, assignment results
+    # and the transition between scalar moves and a longer byte copy.
+    for size in (1, 2, 3, 4, 7, 8, 12, 15, 16, 23, 31, 32, 33, 64):
+        program(f"""struct Block {{ char bytes[{size}]; }};
+        struct Frame {{ char left; Block block; char right; }};
+        int main(){{
+            Frame source{{1, {{}}, 2}};
+            Frame target{{3, {{}}, 4}};
+            for (int i=0;i<{size};++i) source.block.bytes[i]=i+1;
+            if (&(target.block=source.block) != &target.block) return 1;
+            if (target.left!=3 || target.right!=4) return 2;
+            for (int i=0;i<{size};++i) {{
+                if (target.block.bytes[i]!=i+1) return 3;
+            }}
+            return 42;
+        }}""")
+    program("""int main(){
+        char text[30]="abcdef";
+        char longText[49]="abcdefghijklmnopqrstuvwxyz0123456789";
+        for(int i=6;i<30;++i) if (text[i]) return 1;
+        for(int i=36;i<49;++i) if(longText[i]) return 2;
+        return text[5]=='f' && longText[35]=='9' ? 42 : 3;
+    }""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

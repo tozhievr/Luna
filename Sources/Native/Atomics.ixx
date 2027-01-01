@@ -8,12 +8,6 @@ export import Native.Floating;
 
 export namespace luna::native
 {
-    auto Width(Workspace& w, Id bytes) noexcept -> void
-    {
-        if (bytes == 8) One(w, 0x48);
-        if (bytes == 2) One(w, 0x66);
-    }
-
     auto LockedCompare(Workspace& w, Id bytes) noexcept -> void
     {
         One(w, 0xf0);

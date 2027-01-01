@@ -34,9 +34,7 @@ export namespace luna::native
         Emit(w, 0u - incoming, 4);
         Emit(w, 0xba8d48, 3);
         Emit(w, 0u - incoming, 4);
-        One(w, 0xb9);
-        Emit(w, incoming, 4);
-        Emit(w, 0xa4f3, 2);
+        FixedBytes(w, incoming, false);
         Emit(w, 0xec8948, 3); // restore rsp to saved caller rbp
         Emit(w, 0xd58948, 3);
         Emit(w, 0xad8948, 3);

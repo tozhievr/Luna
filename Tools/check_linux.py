@@ -64,6 +64,19 @@ def check(root):
     def compile_source(*args, **kwargs):
         return execute(root, compiler, *args, **kwargs)
 
+    # Disassemble isolated fixed-size assignments when a decoder is
+    # available. Compilation still runs with an empty search path.
+    decoder = shutil.which('objdump') or shutil.which('llvm-objdump')
+    if decoder:
+        for size in (1, 7, 8, 15, 32, 33):
+            source = (f'struct R{{char bytes[{size}];}};'
+                      'extern "C" void copy(R* to, R* from){*to=*from;}')
+            for level in range(4):
+                compile_source(f'-O{level}', '-c', '-e', source, '-o', 'copy.o')
+                asm = execute(root, decoder, '-d', 'copy.o').stdout
+                assert (b'rep' in asm and b'movsb' in asm) == (level == 0 or size > 32), asm
+                assert b'mfence' not in asm
+
     for folder, value in [('first', 42), ('second', 11)]:
         directory = root / folder / 'Test'
         directory.mkdir(parents=True)

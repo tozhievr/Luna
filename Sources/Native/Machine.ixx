@@ -231,6 +231,49 @@ export namespace luna::native
         else Fail(w, "invalid scalar load");
     }
 
+    auto Width(Workspace& w, Id bytes) noexcept -> void
+    {
+        if (bytes == 8) One(w, 0x48);
+        if (bytes == 2) One(w, 0x66);
+    }
+
+    // Emit a load from [rsi + offset] or a store to [rdi + offset].
+    // ModRM chooses RCX for copies, RAX for the already zeroed fill.
+    auto Chunk(Workspace& w, Id width, Id offset, bool load, bool clear) noexcept -> void
+    {
+        Width(w, width);
+        if (load) One(w, width == 1 ? 0x8a : 0x8b);
+        else One(w, width == 1 ? 0x88 : 0x89);
+        Id operand = load ? 0x0e : (clear ? 0x07 : 0x0f);
+        One(w, static_cast<Byte>(operand + (offset ? 0x40 : 0)));
+        if (offset) One(w, static_cast<Byte>(offset));
+    }
+
+    // Copy a fixed object from RSI to RDI, or zero it when RAX is zero
+    // and clear is set. RSI, RDI and RCX are scratch. Do not round up
+    // the last access, even for objects smaller than a machine word.
+    auto FixedBytes(Workspace& w, Id bytes, bool clear) noexcept -> void
+    {
+        if (!bytes) return;
+        if (!w.Optimization || bytes > 32)
+        {
+            One(w, 0xb9);
+            Emit(w, bytes, 4);
+            Emit(w, clear ? 0xaaf3 : 0xa4f3, 2); // rep stosb / movsb
+            return;
+        }
+        Id offset = 0;
+        for (Id width = 8; width; width /= 2)
+        {
+            while (bytes - offset >= width)
+            {
+                if (!clear) Chunk(w, width, offset, true, false);
+                Chunk(w, width, offset, false, clear);
+                offset += width;
+            }
+        }
+    }
+
     // RDI is the destination and RAX the normalized scalar or source
     // address. A record assignment evaluates to the destination object.
     // The byte reserved for a stand-alone empty class is not a data
@@ -247,9 +290,7 @@ export namespace luna::native
         {
             Emit(w, 0xf88948c68948ull, 6); // mov rsi,rax / mov rax,rdi
             if (EmptyObject(t)) return;
-            One(w, 0xb9);
-            Emit(w, t.Size, 4);
-            Emit(w, 0xa4f3, 2); // rep movsb
+            FixedBytes(w, t.Size, false);
         }
         else if (t.Size == 1) Emit(w, 0x0788, 2);
         else if (t.Size == 2) Emit(w, 0x078966, 3);
@@ -318,9 +359,7 @@ export namespace luna::native
     auto Clear(Workspace& w, Id bytes) noexcept -> void
     {
         Emit(w, 0xc031c78948ull, 5); // mov rdi,rax / xor eax,eax
-        One(w, 0xb9);
-        Emit(w, bytes, 4);
-        Emit(w, 0xaaf3, 2);
+        FixedBytes(w, bytes, true);
     }
 
     auto Scale(Workspace& w, Id size) noexcept -> void

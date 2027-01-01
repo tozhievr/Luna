@@ -723,9 +723,7 @@ export namespace luna::native
         Offset(w, first);
         Emit(w, 0xc78948, 3);
         Pop(w, 6);
-        One(w, 0xb9);
-        Emit(w, end - first, 4);
-        Emit(w, 0xa4f3, 2);
+        FixedBytes(w, end - first, false);
     }
 
     auto ImplicitTransfer(Workspace& w, Id type, Id init, bool assign) noexcept -> void
@@ -839,9 +837,8 @@ export namespace luna::native
                 Store(w, literal);
                 if (bytes < shape.Size)
                 {
-                    // Store left RDI immediately after the copied bytes.
                     Push(w);
-                    Emit(w, 0xf88948, 3);
+                    Offset(w, bytes);
                     Clear(w, shape.Size - bytes);
                     Pop(w, 0);
                 }
