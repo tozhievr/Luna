@@ -5,8 +5,8 @@ import struct
 import subprocess
 from itertools import zip_longest
 
-from . import modules
-from .config import WORKROOT, build_dir, compile_cached
+from .config import WORKROOT
+from .streams import build_driver
 
 
 def tokens(data, physical):
@@ -43,12 +43,7 @@ def numeric_cases():
         yield ' '.join(values).encode('ascii')
 
 
-def check():
-    modules.build(target='lex')
-    root = build_dir(29) / 'lex'
-    root.mkdir(exist_ok=True)
-    drivers = WORKROOT / 'Sources/Driver/Lexer'
-    native = WORKROOT.parent / 'lunacpp/.build/native'
+def external_reference(root, native):
     mapping = native / 'CMakeFiles/test_skeleton.dir/tests/cppls/test_skeleton.cpp.o.modmap'
     compiler = os.getenv('CLANGXX', '/opt/llvm-native/bin/clang++')
     subprocess.run([
@@ -56,9 +51,10 @@ def check():
         '-fconstexpr-steps=10000000', '-Wno-reserved-module-identifier', f'@{mapping}',
         WORKROOT / 'Tests/Reference/Lexer.cpp', 'libluna.a', '-ldl', '-fuse-ld=lld', '-o', root / 'reference'
     ], check=True, cwd=native)
-    bmi = root.parent / 'Modules' / 'Lexer.Lexer.bmi'
-    compile_cached('stream', drivers / 'Stream.cpp', root / 'stream',
-                   ['--std=29', f'-fmodule-file=Lexer.Lexer={bmi}'], [bmi])
+
+
+def check():
+    root = build_driver('lex', 'Lexer', 'Lexer.Lexer', external_reference)
     files = sorted((WORKROOT / 'Sources').rglob('*.ixx')) + sorted((WORKROOT / 'Tests').rglob('*.cpp'))
     cases = [bytes(line) for line in (WORKROOT / 'Tools/lexer/cases.txt').read_bytes().splitlines() if line]
     cases.extend(numeric_cases())

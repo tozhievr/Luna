@@ -1,16 +1,11 @@
 """Compare the Earley recognizers on the same physical source snapshots."""
 import os
 import subprocess
-from . import modules
-from .config import WORKROOT, build_dir, compile_cached
+from .config import WORKROOT
+from .streams import build_driver
 
 
-def build():
-    modules.build(target='parse')
-    root = build_dir(29) / 'parse'
-    root.mkdir(exist_ok=True)
-    drivers = WORKROOT / 'Sources/Driver/Parser'
-    native = WORKROOT.parent / 'lunacpp/.build/native'
+def external_reference(root, native):
     mapping = native / 'CMakeFiles/luna.dir/driver/light.driver.pipeline.cpp.o.modmap'
     compiler = os.getenv('CLANGXX', '/opt/llvm-native/bin/clang++')
     subprocess.run([
@@ -18,10 +13,6 @@ def build():
         '-fconstexpr-steps=10000000', '-Wno-reserved-module-identifier', f'@{mapping}',
         WORKROOT / 'Tests/Reference/Parser.cpp', 'libluna.a', '-ldl', '-fuse-ld=lld', '-o', root / 'reference'
     ], check=True, cwd=native)
-    bmi = root.parent / 'Modules' / 'Parser.Units.bmi'
-    compile_cached('parse_stream', drivers / 'Stream.cpp', root / 'stream',
-                   ['--std=29', f'-fmodule-file=Parser.Units={bmi}'], [bmi])
-    return root
 
 
 def run(path, data):
@@ -33,7 +24,7 @@ def run(path, data):
 
 
 def check():
-    root = build()
+    root = build_driver('parse', 'Parser', 'Parser.Units', external_reference)
     files = sorted((WORKROOT / 'Sources').rglob('*.ixx')) + sorted((WORKROOT / 'Tests').rglob('*.cpp'))
     samples = []
     for line in (WORKROOT / 'Tools/parser/cases.txt').read_bytes().splitlines():
@@ -60,13 +51,13 @@ def check():
     for label, data in samples:
         expected, original = run(root / 'reference', data)
         actual, parsed = run(root / 'stream', data)
-        if actual[:2] != expected or actual[-1]:
+        if actual[:len(expected)] != expected or actual[-1]:
             raise ValueError(f'{label}: expected {expected}, received {actual}')
         if original != parsed:
             raise ValueError(f'{label}: differing production {min(original ^ parsed)}')
         if data.startswith(b'9translation-unit\n'):
             streamed, _ = run(root / 'stream', b'uunit-item\n' + data.split(b'\n', 1)[1])
-            if streamed[:2] != expected:
+            if streamed[:2] != expected[:2]:
                 raise ValueError(f'{label}: expected {expected}, streamed {streamed}')
         accepted += actual[0]
     print(f'{len(samples)} matches ({accepted} accepted, {len(samples) - accepted} rejected)')

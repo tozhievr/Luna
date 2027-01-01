@@ -11,9 +11,12 @@ BUILD = ROOT / 'build'
 IMPORT = re.compile(r'^(?:export )?import ([\w.]+);$', re.M)
 
 
-def assemble():
-    subprocess.run(['sh', 'Tools/version.sh'], cwd=ROOT, check=True)
-    roots = (LINUX, SOURCES, ROOT / 'SDK/NextOS/ABI/Sources', ROOT / 'SDK/NextOS/Contracts/Sources')
+def assemble(entry=None):
+    if entry is None:
+        subprocess.run(['sh', 'Tools/version.sh'], cwd=ROOT, check=True)
+        entry = LINUX / 'Main.cpp'
+    roots = (LINUX, SOURCES, ROOT / 'SDK/NextOS/ABI/Sources', ROOT / 'SDK/NextOS/Contracts/Sources',
+             ROOT / 'SDK/Luna', ROOT / 'SDK/Linux')
     seen = set()
     parts = []
 
@@ -33,7 +36,7 @@ def assemble():
         parts.append(f'#line 1 "{path.relative_to(ROOT)}"')
         parts.append(IMPORT.sub('', source).replace('export namespace', 'namespace'))
 
-    visit(LINUX / 'Main.cpp')
+    visit(entry)
     return '\n'.join(parts)
 
 
