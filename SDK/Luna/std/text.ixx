@@ -907,7 +907,8 @@ export namespace std
             char const* first,
             char const* last,
             float_t& value,
-            chars_format fmt
+            chars_format fmt,
+            bool* underflow = nullptr
         ) noexcept -> from_chars_result
         {
             if (first >= last)
@@ -1032,6 +1033,11 @@ export namespace std
                 {
                     return from_chars_result(p, errc::result_out_of_range);
                 }
+                if (mant != 0.0 && static_cast<float_t>(res) == 0.0)
+                {
+                    if (underflow) *underflow = true;
+                    return from_chars_result(p, errc::result_out_of_range);
+                }
                 value = static_cast<float_t>(neg ? -res : res);
                 return from_chars_result(p, errc());
             }
@@ -1147,10 +1153,24 @@ export namespace std
             }
             if (exp10 + sig_digits < -325)
             {
+                if (underflow) *underflow = true;
                 return from_chars_result(p, errc::result_out_of_range);
             }
 
-            double val = static_cast<double>(sig) * luna::text_detail::pow10_u64(exp10);
+            // Apply the scale in two steps for subnormals. Computing
+            // 1 / 10^324 first would round to zero even for 5e-324.
+            double val = static_cast<double>(sig);
+            if (exp10 < -300)
+            {
+                val *= luna::text_detail::pow10_u64(exp10 + 300);
+                exp10 = -300;
+            }
+            val *= luna::text_detail::pow10_u64(exp10);
+            if (static_cast<float_t>(val) == 0.0)
+            {
+                if (underflow) *underflow = true;
+                return from_chars_result(p, errc::result_out_of_range);
+            }
             if (val > static_cast<double>(numeric_limits<float_t>::max()))
             {
                 return from_chars_result(p, errc::result_out_of_range);
@@ -3067,8 +3087,18 @@ export namespace std
             end_of_range = 1,
             invalid_format_string = 2,
             invalid_scanned_value = 3,
-            value_out_of_range = 4
+            value_out_of_range = 4,
+            end_of_input = end_of_range,
+            invalid_literal = 5,
+            invalid_fill = 6,
+            length_too_short = 7,
+            value_positive_overflow = 8,
+            value_negative_overflow = 9,
+            value_positive_underflow = 10,
+            value_negative_underflow = 11
         };
+
+        using code_type = code;
 
         constexpr scan_error() noexcept = default;
 
@@ -3078,9 +3108,19 @@ export namespace std
         {
         }
 
-        [[nodiscard]] constexpr auto error_code() const noexcept -> code
+        [[nodiscard]] constexpr auto code() const noexcept -> code_type
         {
             return c_;
+        }
+
+        // Preserve the original SDK categories for existing callers.
+        [[nodiscard]] constexpr auto error_code() const noexcept -> code_type
+        {
+            if (c_ == invalid_literal || c_ == invalid_fill || c_ == length_too_short)
+            {
+                return invalid_scanned_value;
+            }
+            return c_ >= value_positive_overflow ? value_out_of_range : c_;
         }
 
         [[nodiscard]] constexpr auto msg() const noexcept -> char const*
@@ -3095,7 +3135,7 @@ export namespace std
 
       private:
 
-        code c_ = good;
+        code_type c_ = good;
         char const* msg_ = "";
     };
 
@@ -3103,6 +3143,12 @@ export namespace std
     class scan_result
     {
       public:
+
+        using range_type = string_view;
+        using iterator = string_view::const_iterator;
+        using sentinel = iterator;
+
+        scan_result() = default;
 
         scan_result(tuple<ts...> v, string_view r, shared_ptr<string> owner)
             : owner_(move(owner))
@@ -3121,9 +3167,24 @@ export namespace std
             return vals_;
         }
 
-        [[nodiscard]] constexpr auto range() const noexcept -> string_view
+        [[nodiscard]] constexpr auto values() && noexcept -> tuple<ts...>&&
+        {
+            return move(vals_);
+        }
+
+        [[nodiscard]] constexpr auto range() const noexcept -> range_type
         {
             return rest_;
+        }
+
+        [[nodiscard]] constexpr auto begin() const noexcept -> iterator
+        {
+            return rest_.begin();
+        }
+
+        [[nodiscard]] constexpr auto end() const noexcept -> sentinel
+        {
+            return rest_.end();
         }
 
         [[nodiscard]] constexpr auto value() & noexcept -> auto&
@@ -3136,6 +3197,12 @@ export namespace std
             requires (sizeof...(ts) == 1)
         {
             return get<0>(vals_);
+        }
+
+        [[nodiscard]] constexpr auto value() && noexcept -> auto&&
+            requires (sizeof...(ts) == 1)
+        {
+            return get<0>(move(vals_));
         }
 
         constexpr operator tuple_element_t<0, tuple<ts...>> const&() const noexcept
@@ -3169,11 +3236,17 @@ export namespace std
             return scan_error(scan_error::invalid_format_string, "invalid scan specifier for argument type");
         }
 
-        inline auto failure(errc code, char const* expected) noexcept -> scan_error
+        inline auto failure(errc code, char const* expected, bool neg, bool underflow) noexcept -> scan_error
         {
             if (code == errc::result_out_of_range)
             {
-                return scan_error(scan_error::value_out_of_range, "number outside the target range");
+                if (underflow)
+                {
+                    return scan_error(neg ? scan_error::value_negative_underflow : scan_error::value_positive_underflow,
+                        "magnitude too small for the target type");
+                }
+                return scan_error(neg ? scan_error::value_negative_overflow : scan_error::value_positive_overflow,
+                    "number outside the target range");
             }
             return scan_error(scan_error::invalid_scanned_value, expected);
         }
@@ -3233,7 +3306,7 @@ export namespace std
                 src.data() + src.size(), out, base, neg);
             if (!res)
             {
-                return failure(res.ec, "expected an integer");
+                return failure(res.ec, "expected an integer", neg, false);
             }
             src = src.substr(static_cast<size_t>(res.ptr - src.data()));
             return scan_error();
@@ -3305,10 +3378,12 @@ export namespace std
             {
                 return scan_error(scan_error::invalid_scanned_value, "missing floating-point value");
             }
-            auto res = from_chars(src.data() + pos, src.data() + src.size(), out, mode);
+            bool underflow = false;
+            auto res = detail::from_chars_float_impl(src.data() + pos, src.data() + src.size(),
+                out, mode, &underflow);
             if (!res)
             {
-                return failure(res.ec, "expected a floating-point number");
+                return failure(res.ec, "expected a floating-point number", neg, underflow);
             }
             if (neg)
             {
@@ -3347,7 +3422,7 @@ export namespace std
                 }
                 if (src[0] != ch)
                 {
-                    return scan_error(scan_error::invalid_scanned_value, "literal mismatch");
+                    return scan_error(scan_error::invalid_literal, "literal mismatch");
                 }
                 fmt = fmt.substr(1u);
                 src = src.substr(1u);
@@ -3557,7 +3632,7 @@ export namespace std
             size_t const consumed = total - part.size();
             if (consumed < field.minimum)
             {
-                return scan_error(scan_error::invalid_scanned_value, "field shorter than minimum width");
+                return scan_error(scan_error::length_too_short, "field shorter than minimum width");
             }
             src = src.substr(consumed);
             return scan_error();

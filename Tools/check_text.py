@@ -120,7 +120,41 @@ int main()
 }
 """
 
+SCANRESULT = r"""import std.text;
+
+int main()
+{
+    auto values = std::scan<int>("42--", "{}");
+    if (!values || values->value() != 42) return 1;
+    int count = 0;
+    for (char ch : *values)
+    {
+        if (ch != '-') return 2;
+        ++count;
+    }
+    if (count != 2) return 3;
+    auto high = std::scan<int>("2147483648", "{}");
+    auto low = std::scan<int>("-2147483649", "{}");
+    auto small = std::scan<double>("1e-9999", "{}");
+    auto tiny = std::scan<float>("-1e-90", "{}");
+    auto last = std::scan<double>("5e-324", "{}");
+    if (high || high.error().code() != std::scan_error::value_positive_overflow) return 4;
+    if (low || low.error().code() != std::scan_error::value_negative_overflow) return 5;
+    if (small || small.error().code() != std::scan_error::value_positive_underflow) return 6;
+    if (tiny || tiny.error().code() != std::scan_error::value_negative_underflow) return 7;
+    if (!last || last->value() <= 0.0) return 8;
+    auto literal = std::scan<int>("0?", "{}!");
+    auto empty = std::scan<int>("", "{}");
+    auto narrow = std::scan<int>("42", "{:3}");
+    if (literal || literal.error().code() != std::scan_error::invalid_literal) return 9;
+    if (empty || empty.error().code() != std::scan_error::end_of_input) return 10;
+    if (narrow || narrow.error().code() != std::scan_error::length_too_short) return 11;
+    return 0;
+}
+"""
+
 CASES = (
+    ('ScanResult', SCANRESULT, b"", b""),
     ('Numbers', NUMBERS, b"", b""),
     ('Match', MATCH, b"", b""),
     ('Read', READ,
