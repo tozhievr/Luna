@@ -205,6 +205,7 @@ export namespace luna::native
         Id DeleteToken;
         Id Origin;
         Id InstanceId;
+        bool Constrained;
         bool ExplicitDeclaration;
         bool ExplicitDefinition;
         Id Variants;

@@ -3845,6 +3845,12 @@ export namespace luna::native
                 parameter.ObjectCv = 0;
                 argument = Decay(w, argument);
             }
+            if (argument == VoidType) Fail(w, "a parameter cannot have type void");
+            if (parameter.Name && !Is(w, parameter.Name, "_"))
+            {
+                for (Id i = 0; i + 1 < fn.Count; ++i)
+                    if (parsed[i].Name == parameter.Name) Fail(w, "duplicate parameter name");
+            }
             ParameterType(w, parameter, argument);
             if (Take(w, '='))
             {
@@ -4197,6 +4203,7 @@ export namespace luna::native
         {
             // Evaluate trailing constraints in the instantiated class
             // scope, then remove ineligible members from overload lookup.
+            fn.Constrained = true;
             if (!ConstExpr(w, 2)) flags |= Deleted;
         }
         while (!w.Status && (At(w, "pre") || At(w, "post")))
@@ -4238,12 +4245,17 @@ export namespace luna::native
             if (prior.Scope != w.ScopeId || prior.Name != name || prior.Kind != Routine
                 || prior.ModuleId != w.File) continue;
             const auto& old = w.Routines[prior.Offset];
-            if (old.Count != fn.Count || old.Body || old.Owner != fn.Owner) continue;
-            if ((old.Flags ^ fn.Flags) & (ReadOnly | VolatileMember | LValueMethod | RValueMethod)) continue;
+            if (old.Count != fn.Count || old.Owner != fn.Owner || old.Body || old.Origin || old.InstanceId ||
+                old.Constrained || fn.Constrained) continue;
+            if ((old.Flags ^ fn.Flags) & (ReadOnly | VolatileMember | LValueMethod | RValueMethod | Variadic))
+                continue;
             Id i = 0;
             while (i < fn.Count && SameParameter(w, w.Arguments[old.First + i],
                 w.Arguments[fn.First + i])) ++i;
             if (i != fn.Count) continue;
+            if ((old.Flags ^ fn.Flags) & NoThrow) Fail(w, "conflicting exception specification");
+            if (prior.TypeId != type && type != Auto && prior.TypeId != Auto)
+                Fail(w, "conflicting return type");
             if (!fn.Contracts && old.Contracts)
             {
                 fn.Contracts = old.Contracts;
@@ -4252,8 +4264,18 @@ export namespace luna::native
             for (i = 0; i < fn.Count; ++i)
             {
                 auto& arg = w.Arguments[fn.First + i];
-                if (!arg.Init) arg.Init = w.Arguments[old.First + i].Init;
+                Id priorInit = w.Arguments[old.First + i].Init;
+                if (arg.Init && priorInit) Fail(w, "default argument already specified");
+                if (!arg.Init) arg.Init = priorInit;
             }
+            break;
+        }
+        // Defaults may be supplied by several declarations in this scope.
+        for (Id i = 1; i < fn.Count && !w.Status; ++i)
+        {
+            if (fn.PackCount && i == fn.PackStart) break;
+            if (w.Arguments[fn.First + i - 1].Init && !w.Arguments[fn.First + i].Init)
+                Fail(w, "missing default argument after a default parameter");
         }
         if (owner && (flags & Constructor) && w.Shapes[owner].Scope == w.ScopeId)
             w.Shapes[owner].Constructor = index;

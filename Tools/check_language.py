@@ -1230,6 +1230,14 @@ def check(folder, driver):
     rejects('struct A{static int f() const;};')
     rejects('struct A{void f() final;};')
 
+    program("int f(int,int=2); int f(int=40,int); int f(int a,int b){return a+b;} int main(){return f();}")
+    rejects('void f(int=1,int);')
+    rejects('void f(int=1); void f(int=1);')
+    rejects('void f() noexcept; void f();')
+    rejects('double f(int); int f(int);')
+    rejects('int f(int x, int x);')
+    rejects('void f(void x);')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
