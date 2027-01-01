@@ -261,6 +261,8 @@ export namespace luna::native
         }
         if (args) return Fail(w, "extra callback arguments");
         Id type = target ? w.Shapes[signature].Base : entry.TypeId;
+        // Resolve after filling defaults in the caller's declaration scope.
+        if (!target && entry.Linked) index = w.Names[entry.Linked].Offset;
         Id result = Make(w, CallNode, type, index, first);
         w.Tree[result].Value = target;
         if (fn.Owner) w.Tree[result].Third = AdjustPointer(w, receiver, fn.Owner);

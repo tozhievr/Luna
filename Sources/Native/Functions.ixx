@@ -303,7 +303,8 @@ export namespace luna::native
         {
             const auto& fn = w.Routines[i];
             const auto& symbol = w.Names[fn.SymbolId];
-            if (fn.Body && symbol.ModuleId == 1 && symbol.Scope == 1 && symbol.Name < TokenLimit
+            if (fn.Body && (symbol.ModuleId == 1 || w.Files[symbol.ModuleId].Input)
+                && symbol.Scope == 1 && symbol.Name < TokenLimit
                 && fn.Count == parameters && Is(w, symbol.Name, name)) return i;
         }
         return 0;

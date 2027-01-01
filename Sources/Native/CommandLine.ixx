@@ -6,6 +6,7 @@
 export import Native.Version;
 export import Native.Host;
 export import Native.ArchiveWriter;
+export import Native.Linkage;
 
 export namespace luna::native
 {
@@ -294,6 +295,11 @@ export namespace luna::native
             Visit(w, source, false, primary);
         }
         if (w.Status || !Index(w) || !AllocationSupport(w, job))
+        {
+            Report(w);
+            return 1;
+        }
+        if (!archives.Emit && !BindUnits(w))
         {
             Report(w);
             return 1;

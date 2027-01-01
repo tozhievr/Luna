@@ -83,6 +83,45 @@ def check(root):
     compile_source('Overload.cpp', '-o', 'overload')
     execute(root, './overload', status=42)
 
+    # The inputs can arrive in either order. Default arguments remain local
+    # to the declaration, whereas the storage for inline entities is shared.
+    shared = '''
+inline int value=6;
+inline int& counter(){static int n=10;return n;}
+'''
+    (root / 'Caller.cpp').write_text(shared + '''
+static int helper(){return 1;}
+extern int offset;
+namespace math { extern int sum(int value=5); extern "C++" int sum(int,int); }
+int* address();
+void bump();
+int main(){
+    bump();
+    if (address()!=&value || counter()!=11) return 1;
+    return helper()+math::sum()+math::sum(2,3)+offset+counter()+value;
+}''')
+    (root / 'Callee.cpp').write_text(shared + '''
+static int helper(){return 7;}
+int offset=7;
+namespace math { int sum(int x){return x+helper();} int sum(int a,int b){return a+b;} }
+int* address(){return &value;}
+void bump(){++counter();}''')
+    for pair in [('Caller.cpp', 'Callee.cpp'), ('Callee.cpp', 'Caller.cpp')]:
+        compile_source(*pair, '-o', 'linked')
+        execute(root, './linked', status=42)
+
+    for first, second in [
+        ('int main(){return 0;}', 'int main(int,char**){return 1;}'),
+        ('int f(){return 1;} int main(){return f();}', 'int f(){return 2;}'),
+        ('int f(); int main(){return f();}', 'long f(){return 2;}'),
+        ('int x; int main(){return x;}', 'int x;'),
+        ('extern int x; int main(){return x;}', 'static int x=1;'),
+        ('int main(){return f();}', 'int f(){return 1;}'),
+    ]:
+        (root / 'First.cpp').write_text(first)
+        (root / 'Second.cpp').write_text(second)
+        compile_source('First.cpp', 'Second.cpp', status=1)
+
     (root / 'DefaultArrays.cpp').write_text('''
 int created;
 int destroyed;

@@ -1068,6 +1068,15 @@ def check(folder, driver):
     """)
     rejects("struct x{int n:3;}; auto p=&x::n;")
 
+    accepts("""template<class T> concept small=sizeof(T)<=2;
+               template<class T> concept tiny=small<T> && sizeof(T)==1;
+               constexpr int f(small auto){return 1;} constexpr int f(tiny auto){return 2;}
+               static_assert(f('s')==2);""")
+    program('extern int x; int x=42; int main(){return x;}', status=42)
+    rejects('int f(){return 1;} int f(){return 2;}')
+    rejects('int f(); long f();')
+    rejects('extern "unknown" int f();')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

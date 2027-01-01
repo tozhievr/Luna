@@ -51,6 +51,7 @@ export namespace luna::native
         Id Body;
         Id State;
         bool Input;
+        bool Named;
         Word Visible[ModuleLimit / 64];
         Word Exports[ModuleLimit / 64];
     };
@@ -146,6 +147,7 @@ export namespace luna::native
         Id ModuleId;
         Id TokenId;
         Id Next;
+        Id Linked;
         Id Member;
         Id AnonymousUnion;
         Id BitShift;

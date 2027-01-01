@@ -3445,7 +3445,15 @@ export namespace luna::native
             else if (Eat(w, "extern"))
             {
                 flags |= External;
-                Take(w, String);
+                if (Take(w, String))
+                {
+                    const auto& language = w.Stream[w.Position - 1];
+                    const char* text = w.Source + language.Begin;
+                    if (language.Length == 5 && Same(text, "\"C++\"", 5)) flags |= CppLinkage;
+                    else if (language.Length != 3 || !Same(text, "\"C\"", 3))
+                        Fail(w, "unknown linkage language");
+                }
+                else flags |= CppLinkage;
             }
             else if (Eat(w, "alignas"))
             {
@@ -4081,6 +4089,7 @@ export namespace luna::native
         if (Eat(w, "override")) flags |= Override;
         if (Eat(w, "final")) flags |= FinalMember;
         if (w.Options & MsAbiHost) flags |= MsAbi;
+        if (flags & CppLinkage) flags &= ~(External | CppLinkage);
         flags |= fn.Flags & Variadic;
         fn.Flags = flags;
         Id symbol = Declare(w, w.ScopeId, name, Routine, type, flags);

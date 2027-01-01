@@ -11,6 +11,8 @@ export namespace luna::native
     auto Schedule(Workspace& w, Id index) noexcept -> Id
     {
         auto& fn = w.Routines[index];
+        Id linked = w.Names[fn.SymbolId].Linked;
+        if (linked) return Schedule(w, w.Names[linked].Offset);
         if (fn.Label) return fn.Label;
         if (!fn.Body && !bitcode.Bound[index] && !((fn.Flags & Defaulted) && (fn.Flags & Destructor)))
         {
@@ -383,7 +385,11 @@ export namespace luna::native
     auto GlobalLabel(Workspace& w, Id id) noexcept -> Id
     {
         auto& symbol = w.Names[id];
+        if (symbol.Linked) return GlobalLabel(w, symbol.Linked);
         if (symbol.Label) return symbol.Label;
+        if ((symbol.Flags & External) && !symbol.Init && w.Files[symbol.ModuleId].Input &&
+            !(w.Options & ObjectFile))
+            return Fail(w, "object has no definition");
         auto& type = w.Shapes[symbol.TypeId];
         Id label = LabelId(w);
         symbol.Label = label;

@@ -77,6 +77,7 @@ export namespace luna::native
             Id first = w.Position++;
             if (Eat(w, "module"))
             {
+                file.Named = true;
                 if (ImportName(w, primary ? &file : nullptr) != id)
                     return Fail(w, "module name does not match import path");
             }
