@@ -163,8 +163,11 @@ int first()
 int main()
 {
     try { return first(); }
-    catch (const std::out_of_range& e) { return e.what() ? 42 : 1; }
+    catch (const std::out_of_range& e) { if (!e.what()) return 1; }
     catch (...) { return 2; }
+    try { throw std::length_error("limit"); }
+    catch (const std::exception& e) { return e.what()[0] == 'l' ? 42 : 3; }
+    catch (...) { return 4; }
 }"""
 
 

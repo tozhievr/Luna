@@ -253,6 +253,65 @@ export namespace luna::native
         return 0;
     }
 
+    // Count every subobject, including inaccessible paths. A handler for
+    // a base must select exactly one subobject through public inheritance.
+    auto ExceptionBase(Workspace& w, Id actual, Id expected, bool visible, Id& matches) noexcept -> Id
+    {
+        if (matches > 1) return 0xffffffffu;
+        if (actual == expected)
+        {
+            ++matches;
+            return visible ? 0 : 0xffffffffu;
+        }
+        const auto& shape = w.Shapes[actual];
+        Id offset = 0xffffffffu;
+        if (shape.Base)
+            offset = ExceptionBase(w, shape.Base, expected, visible && shape.PublicBase, matches);
+        for (Id i = shape.First; i && (w.Names[i].Flags & SecondaryBase); i = w.Names[i].Member)
+        {
+            const auto& field = w.Names[i];
+            Id base = ExceptionBase(w, field.TypeId, expected, visible && !(field.Flags & PrivateMember), matches);
+            if (base != 0xffffffffu) offset = field.Offset + base;
+        }
+        return offset;
+    }
+
+    // Return the comparison flags and adjust only the catch variable's
+    // pointer. Rethrow and cleanup use the complete object's original address.
+    auto CatchMatchers(Workspace& w) noexcept -> void
+    {
+        for (Id type = 1; type <= w.Types && !w.Status; ++type)
+        {
+            const auto& shape = w.Shapes[type];
+            if (!shape.CatchMatch || shape.Unqualified) continue;
+            Here(w, shape.CatchMatch);
+            for (Id i = 1; i <= w.Types && !w.Status; ++i)
+            {
+                const auto& candidate = w.Shapes[i];
+                if (!candidate.Thrown || candidate.Kind != RecordType || candidate.Unqualified || i == type)
+                    continue;
+                Id matches = 0;
+                Id offset = ExceptionBase(w, i, type, true, matches);
+                if (matches != 1 || offset == 0xffffffffu) continue;
+                Id next = LabelId(w);
+                Emit(w, 0xfa81, 2);
+                Emit(w, i, 4);
+                Emit(w, 0x850f, 2);
+                Relative(w, next);
+                if (offset)
+                {
+                    Emit(w, 0x808d48, 3); // lea rax,[rax+offset] preserves ZF
+                    Emit(w, offset, 4);
+                }
+                One(w, 0xc3);
+                Here(w, next);
+            }
+            Emit(w, 0xfa81, 2);
+            Emit(w, type, 4);
+            One(w, 0xc3);
+        }
+    }
+
     // The set of thrown types is known after processing the work queue.
     // Reserve one aligned buffer per lexical handler, sized to the largest
     // payload actually emitted, outside the ordinary automatic variables.
@@ -260,11 +319,12 @@ export namespace luna::native
     {
         if (w.ReleaseException)
         {
+            CatchMatchers(w);
             Here(w, w.ReleaseException);
             for (Id i = 1; i <= w.Types; ++i)
             {
                 Id release = w.Shapes[i].ExceptionDestructor;
-                if (!release) continue;
+                if (!release || w.Shapes[i].Unqualified) continue;
                 Emit(w, 0xfa81, 2);
                 Emit(w, i, 4);
                 Emit(w, 0x840f, 2);

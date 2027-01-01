@@ -3114,12 +3114,19 @@ export namespace luna::native
 
     auto Declarations(Workspace& w, Id owner, Id flags) noexcept -> void;
 
+    auto PublicInheritance(Workspace& w, Id type) noexcept -> bool
+    {
+        if (Eat(w, "public")) return true;
+        if (Eat(w, "protected") || Eat(w, "private")) return false;
+        return !(w.Shapes[type].Flags & NonPublic);
+    }
+
     auto BaseLayout(Workspace& w, Id type) noexcept -> bool
     {
         auto& shape = w.Shapes[type];
         if (Take(w, ':'))
         {
-            if (!Eat(w, "public") && !Eat(w, "protected")) Eat(w, "private");
+            shape.PublicBase = PublicInheritance(w, type);
             Id base = TypeName(w);
             Complete(w, base);
             if (w.Shapes[base].Kind != RecordType || !w.Shapes[base].Size || base == type)
@@ -3136,7 +3143,7 @@ export namespace luna::native
             // same layout and lifetime order as for ordinary data members.
             while (Take(w, ',') && !w.Status)
             {
-                if (!Eat(w, "public") && !Eat(w, "protected")) Eat(w, "private");
+                bool visible = PublicInheritance(w, type);
                 Id next = TypeName(w);
                 Complete(w, next);
                 if (next == type || next == base || !w.Shapes[next].Size ||
@@ -3146,7 +3153,8 @@ export namespace luna::native
                     return Fail(w, "secondary base requires a second virtual table");
                 for (Id i = shape.First; i; i = w.Names[i].Member)
                     if (w.Names[i].TypeId == next) return Fail(w, "duplicate base class");
-                Id field = Declare(w, w.ScopeId, 0, Field, next, SecondaryBase);
+                Id field = Declare(w, w.ScopeId, 0, Field, next,
+                    visible ? SecondaryBase : SecondaryBase | PrivateMember);
                 Member(w, type, field, 0);
             }
         }

@@ -290,6 +290,15 @@ def check(folder, driver):
     int main(){try {return consume(1,fail(1,2,3,4,5,6,7,14));}
         catch (int result) {return result;}}""")
 
+    program("""struct A{int x;}; struct B{int y;}; struct C: A, public B {int z;};
+    int f(){C c{};c.x=1;c.y=42;c.z=7;throw c;}
+    int main(){try{return f();}catch(const B& b){return b.y;}catch(...){return 1;}}""")
+    program("""struct A{int x;}; class B : A {}; struct C: private A {};
+    int main(){try{throw B{};}catch(A& a){return 1;}catch(...){}
+        try{throw C{};}catch(A& a){return 2;}catch(...){return 42;}}""")
+    program("""struct A{int x;}; struct L : A {}; struct R : A {}; struct D : L, R {};
+    int main(){try{throw D{};}catch(A& a){return 1;}catch(...){return 42;}}""")
+
     print('Native language checks passed')
 
 

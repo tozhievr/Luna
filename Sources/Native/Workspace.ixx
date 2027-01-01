@@ -103,6 +103,9 @@ export namespace luna::native
         Id VTable;
         Id TypeInfo;
         Id ExceptionDestructor;
+        Id CatchMatch;
+        bool Thrown;
+        bool PublicBase;
         Id InitialState;
         Id Conversion;
         Id Enclosing;

@@ -297,6 +297,7 @@ export namespace luna::native
         Pop(w, 0);
         FinishExpression(w, true);
         Id size = w.Shapes[type].Size;
+        w.Shapes[type].Thrown = true;
         if (w.ExceptionBytes < size) w.ExceptionBytes = size;
         Emit(w, 0xba48, 2);
         Emit(w, type, 4);
@@ -415,6 +416,13 @@ export namespace luna::native
                     w.Filters[index] = TypeDescriptor(w, plain);
                     Emit(w, 0xfa83, 2);
                     One(w, static_cast<Byte>(index));
+                }
+                else if (w.Shapes[plain].Kind == RecordType)
+                {
+                    auto& match = w.Shapes[plain].CatchMatch;
+                    if (!match) match = LabelId(w);
+                    One(w, 0xe8);
+                    Relative(w, match);
                 }
                 else
                 {
