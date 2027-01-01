@@ -46,16 +46,8 @@ export namespace luna::native
         {
             if (w.Options & ObjectFile) return 64;
             Id at = 8;
-            while (at < capacity && args[at] != ' ')
-            {
-                char c = args[at];
-                if (at - 8 + 1 >= sizeof(w.EntryName)
-                    || (!Letter(c) && c != '_' && (at == 8 || !Digit(c)))) return 64;
-                w.EntryName[at - 8] = c;
-                ++at;
-            }
-            if (at == 8 || at == capacity) return 64;
-            w.EntryName[at - 8] = 0;
+            while (at < capacity && args[at] != ' ') ++at;
+            if (at == capacity || !SetEntryName(w, args + 8, at - 8)) return 64;
             args += at + 1;
             capacity -= at + 1;
         }
@@ -75,15 +67,9 @@ export namespace luna::native
         while (end < capacity && args[end]) ++end;
         if (end == capacity) return 64;
         Id n = 0;
-        while (n < end && args[n] != ' ')
-        {
-            char c = args[n];
-            if (n == 127 || (!Letter(c) && !Digit(c) && c != '.' && c != '-')) return 64;
-            w.Package[n] = c;
-            ++n;
-        }
-        if (!n || n == end) return 64;
-        w.PackageLength = n;
+        while (n < end && args[n] != ' ') ++n;
+        if (n == end || !SetPackage(w, args, n)) return 64;
+        w.Options |= NextOSHost;
         if (!Load(w, args + n + 1, end - n - 1)) return w.Status;
         if (units && !LoadUnits(w)) return w.Status;
         if (!Index(w)) return w.Status;
@@ -229,14 +215,11 @@ export namespace luna::native
         const char* command = info->full_args[0] ? info->full_args : info->args;
         Id capacity = info->full_args[0] ? sizeof(info->full_args) : sizeof(info->args);
         bool studio = Same(command, "--system --studio", 18);
-        if (!vm || (!fs && !studio)) return io.Exit(6);
+        if (!vm || (!fs && !studio)) return 6;
         if (Same(command, "--system --batch ", 17))
-        {
-            int status = Batch(io, vm, fs, command + 17, capacity - 17);
-            return io.Exit(status);
-        }
+            return Batch(io, vm, fs, command + 17, capacity - 17);
         auto* w = OpenWorkspace(io, vm, fs);
-        if (!w) return io.Exit(3);
+        if (!w) return 3;
         if (studio)
         {
             w->Studio = vm;
@@ -246,7 +229,7 @@ export namespace luna::native
         int status = Compile(*w, command, capacity);
         Report(*w);
         io = w->IO;
-        if (!Unmap(io, vm, reinterpret_cast<Word>(w), sizeof(Workspace))) return io.Exit(6);
-        return io.Exit(status);
+        if (!Unmap(io, vm, reinterpret_cast<Word>(w), sizeof(Workspace))) return 6;
+        return status;
     }
 }

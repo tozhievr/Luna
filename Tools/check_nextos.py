@@ -12,6 +12,44 @@ from vela_queue import run
 Word = c.c_uint64
 
 
+def check_host(directory, compiler):
+    """Exercise Native cross compilation without a host linker or a NextOS VM."""
+    from .check_linux import execute
+
+    def build(*args, status=0):
+        return execute(directory, compiler, '--target=nextos', *args, status=status)
+
+    program = 'static_assert(__luna_platform_type() == 6); int main(){return 42;}'
+    build('-e', program)
+    data = (directory / 'a.vela').read_bytes()
+    if run_program(data) != 42 or data[64:96] != derive_module_id(bytes(32), 'dev.local.app', 'main'):
+        raise AssertionError('invalid default package or exit status')
+    named = 'int enter(void* page){return page ? 42 : 1;} int main(){return 2;}'
+    publisher = bytes(range(32))
+    for size, shift in ((4096, 12), (16384, 14)):
+        build('--entry=enter', '--vela-package=dev.test', '--vela-publisher=' + publisher.hex(),
+              f'--vela-page={size}', '-e', named, '-o', 'named.vela')
+        data = (directory / 'named.vela').read_bytes()
+        info = parse_vela(data, expect_isa=1, expect_page_shift=shift)
+        if info['entry'] != size or data[64:96] != derive_module_id(publisher, 'dev.test', 'main'):
+            raise AssertionError('incorrect entry offset or module ID')
+        if size == 4096 and run_program(data) != 42:
+            raise AssertionError('named entry ignored')
+    for invalid in [('--entry=0bad',), ('--entry=',), ('--entry=a', '--entry=b'),
+                    ('--vela-package=',), ('--vela-package=' + 'x' * 128,),
+                    ('--vela-publisher=aa',), ('--vela-publisher=' + 'G' * 64,),
+                    ('--vela-page=8192',), ('--vela-page=4096', '--vela-page=4096'),
+                    ('--emit=obj', '--entry=enter'), ('--check', '--vela-package=dev.test'),
+                    ('--target=linux', '--entry=enter')]:
+        build(*invalid, '-e', program, status=64)
+    build('--entry=missing', '-e', program, status=1)
+    build('--entry=wrong', '-e', 'int wrong(int x){return x;}', status=1)
+    build('-c', '-e', 'extern "C" int answer(){return 42;}', '-o', 'answer.o')
+    if (directory / 'answer.o').read_bytes()[:4] != b'\x7fELF':
+        raise AssertionError('missing NextOS ELF object')
+    print('Native Vela packages, entry points, page sizes and ELF objects passed')
+
+
 def check(path):
     data = path.read_bytes()
     meta = parse_vela(data, expect_isa=1, expect_page_shift=12)
@@ -123,8 +161,10 @@ def check(path):
                     (Word * 5).from_address(addr)[:] = pending.pop()
                     return 1
                 if number == 2 and not pending:
+                    # Exit never returns on NextOS. Mirror the process status
+                    # to the simulator just as run_program does.
                     exits.append(addr)
-                    return 0
+                    return addr
                 raise ValueError((number, addr, count, flags))
             except Exception as error:
                 errors.append(error)

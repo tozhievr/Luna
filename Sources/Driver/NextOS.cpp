@@ -201,6 +201,5 @@ int start(void* page)
     const char* command = info->full_args[0] ? info->full_args : info->args;
     if (luna::native::Same(command, "--system ", 9)) return luna::native::Run(page);
     ProcessIO.startup = info;
-    int status = Compile(*info);
-    return ProcessIO.Exit(status);
+    return Compile(*info);
 }
