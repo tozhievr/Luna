@@ -3525,6 +3525,30 @@ export namespace luna::native
         shape.FirstMethod = index;
     }
 
+    // Return the opening delimiter and leave the cursor immediately
+    // after the initializer. A base pack is evaluated per subobject.
+    auto SkipInitializer(Workspace& w) noexcept -> Id
+    {
+        Id depth = 0;
+        while (Kind(w) && !w.Status)
+        {
+            Id op = Kind(w);
+            if (!depth && (op == '(' || op == '{'))
+            {
+                Id arguments = w.Position;
+                Group(w);
+                Take(w, Dots);
+                return arguments;
+            }
+            if (op == ';' || op == '}' || (!depth && op == ',')) break;
+            if (op == '<') ++depth;
+            if (op == '>' && depth) --depth;
+            if (op == ShiftRight && depth >= 2) depth -= 2;
+            Group(w);
+        }
+        return Fail(w, "invalid constructor initializer");
+    }
+
     auto Signature(Workspace& w, Id owner, Id name, Id type, Id flags) noexcept -> void
     {
         if (w.Functions + 1 >= FunctionLimit)
@@ -3656,20 +3680,24 @@ export namespace luna::native
             fn.Initializers = w.Position;
             do
             {
-                Id target = Name(w);
-                while (Take(w, Qualify)) target = Name(w);
-                if (Kind(w) == '<')
+                Id start = w.Position;
+                Id arguments = SkipInitializer(w);
+                if (!arguments) return;
+                if (w.Stream[w.Position - 1].Kind == Dots)
                 {
-                    Id record = Lookup(w, w.ScopeId, target);
-                    if (w.Names[record].Kind == Alias)
-                        record = w.Patterns[w.Instances[w.Shapes[w.Names[record].TypeId].Generic].PatternId].SymbolId;
-                    if (w.Names[record].Kind != GenericRecord) Fail(w, "expected base class template");
-                    Id base = Specialize(w, record);
-                    if (w.Names[base].TypeId != w.Shapes[owner].Base)
-                        Fail(w, "initializer does not name the base class");
+                    if (!PackIn(w, start, arguments)) return;
                 }
-                if (Kind(w) != '(' && Kind(w) != '{') Fail(w, "invalid constructor initializer");
-                Group(w);
+                else if (w.Stream[start + 1].Kind == '<' || w.Stream[start + 1].Kind == Qualify)
+                {
+                    Id resume = w.Position;
+                    w.Position = start;
+                    Id base = TypeName(w);
+                    bool direct = base && w.Shapes[owner].Base == base;
+                    for (Id i = w.Shapes[owner].First; i && (w.Names[i].Flags & SecondaryBase); i = w.Names[i].Member)
+                        if (w.Names[i].TypeId == base) direct = true;
+                    if (!direct) Fail(w, "initializer does not name a direct base class");
+                    w.Position = resume;
+                }
             }
             while (Take(w, ','));
         }

@@ -715,6 +715,16 @@ def check(folder, driver):
     template<int I, class T> T& get(Leaf<I,T>& v){return v.n;}
     int main(){S s;get<0>(s)=20;get<1>(s)=22;return get<0>(s)+get<1>(s);}""")
 
+    program("""template<class... T> struct Pair : T... {
+        template<class... U> Pair(U... args):T(args)...{}
+    };
+    struct A{int a;A(int n):a(n){}};
+    struct B{int b;B(int n):b(n){}};
+    int main(){Pair<A,B> p(20,22);return p.a+p.b;}""")
+
+    program("""import std;
+    int main(){auto t=std::make_tuple(20,22);return std::get<0>(t)+std::get<1>(t);}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -374,6 +374,9 @@ export namespace luna::native
         Id record = w.Regions[scope].Record;
         const auto& type = w.Shapes[record];
         if (!record || type.Kind != RecordType || !type.Base) return 0;
+        // Constructors are inherited only by an explicit using declaration.
+        if (name == TokenLimit + 1 + '{' && !type.Inherited) return 0;
+        if (name == TokenLimit + 1 + '~') return 0;
         Id base = Find(w, w.Shapes[type.Base].Scope, name);
         for (Id i = type.First; i && (w.Names[i].Flags & SecondaryBase); i = w.Names[i].Member)
         {

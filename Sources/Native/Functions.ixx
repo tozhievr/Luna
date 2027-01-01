@@ -51,6 +51,38 @@ export namespace luna::native
         return id;
     }
 
+    auto BaseInitializer(Workspace& w, const Function& fn, Id type) noexcept -> Id
+    {
+        if (!fn.Initializers) return 0;
+        Id saved = w.Expansion;
+        Id init = 0;
+        w.Position = fn.Initializers;
+        do
+        {
+            Id start = w.Position;
+            Id arguments = SkipInitializer(w);
+            if (!arguments) return 0;
+            Id resume = w.Position;
+            bool expand = w.Stream[resume - 1].Kind == Dots;
+            Id pack = expand ? PackIn(w, start, arguments) : 0;
+            Id count = expand ? static_cast<Id>(w.Names[pack].Value) : 1;
+            for (Id i = 0; i < count && !w.Status; ++i)
+            {
+                if (expand) w.Expansion = i + 1;
+                w.Position = start;
+                if (TypeName(w) != type || w.Position != arguments) continue;
+                if (init) return Fail(w, "duplicate base initializer");
+                bool braces = Kind(w) == '{';
+                ++w.Position;
+                init = Make(w, ListNode, 0, Arguments(w, braces ? '}' : ')'));
+            }
+            w.Expansion = saved;
+            w.Position = resume;
+        }
+        while (Take(w, ','));
+        return init;
+    }
+
     // Evaluate the member initializers in declaration order. A later
     // initializer may read members already initialized by this constructor.
     auto InitializeMembers(Workspace& w, const Function& fn) noexcept -> void
@@ -59,27 +91,7 @@ export namespace luna::native
         const auto& record = w.Shapes[fn.Owner];
         if (record.Base)
         {
-            Id init = 0;
-            if (fn.Initializers)
-            {
-                w.Position = fn.Initializers;
-                do
-                {
-                    Id first = w.Position;
-                    Id base = TypeName(w);
-                    if (base == record.Base)
-                    {
-                        bool braces = Kind(w) == '{';
-                        ++w.Position;
-                        init = Make(w, ListNode, 0, Arguments(w, braces ? '}' : ')'));
-                        break;
-                    }
-                    w.Position = first;
-                    Name(w);
-                    Group(w);
-                }
-                while (Take(w, ','));
-            }
+            Id init = BaseInitializer(w, fn, record.Base);
             Generate(w, Variable(w, w.Self));
             Initialize(w, record.Base, init, false, true);
             w.ConstructedBase = true;
@@ -88,37 +100,41 @@ export namespace luna::native
         for (Id id = record.First; id && !w.Status; id = w.Names[id].Member)
         {
             const auto& field = w.Names[id];
+            if (field.Flags & SecondaryBase)
+            {
+                Id init = BaseInitializer(w, fn, field.TypeId);
+                Generate(w, Variable(w, w.Self));
+                Offset(w, field.Offset);
+                Initialize(w, field.TypeId, init, false, true);
+                w.ConstructedField = id;
+                FinishExpression(w);
+                continue;
+            }
             Id position = field.Init;
             Id selected = field.AnonymousUnion ? static_cast<Id>(field.Value) : id;
-            bool explicitUnion = false;
+            bool found = false;
             if (fn.Initializers)
             {
                 w.Position = fn.Initializers;
                 do
                 {
-                    Id name = Name(w);
-                    if (Kind(w) == '<' || Kind(w) == Qualify)
-                    {
-                        --w.Position;
-                        TypeName(w);
-                    }
-                    if (field.Name == name)
-                    {
-                        position = w.Position;
-                        break;
-                    }
+                    Id start = w.Position;
+                    Id arguments = SkipInitializer(w);
+                    if (arguments != start + 1) continue;
+                    Id name = w.Stream[start].Link;
+                    Id member = field.Name == name ? id : 0;
                     if (field.AnonymousUnion)
                     {
-                        Id member = Find(w, field.Scope, name);
-                        if (w.Names[member].AnonymousUnion == id)
-                        {
-                            if (explicitUnion) Fail(w, "multiple union members in constructor");
-                            explicitUnion = true;
-                            selected = member;
-                            position = w.Position;
-                        }
+                        Id target = Find(w, field.Scope, name);
+                        if (w.Names[target].AnonymousUnion == id) member = target;
                     }
-                    Group(w);
+                    if (member)
+                    {
+                        if (found) Fail(w, "multiple initializers for the same subobject");
+                        found = true;
+                        selected = member;
+                        position = arguments;
+                    }
                 }
                 while (Take(w, ','));
             }
