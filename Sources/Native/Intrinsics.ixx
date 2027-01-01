@@ -134,8 +134,9 @@ export namespace luna::native
         if (op == SwapWide) return Make(w, op, ULong, first);
         if (op <= CountZeros) return Make(w, op, Int, first);
         if (op == Fence || op == SignalFence) return MakeFence(w, op, first);
-        Id order = w.Tree[last].Op == ImmediateNode ? static_cast<Id>(w.Tree[last].Value) : 5;
-        if (order > 5) return Fail(w, "invalid memory ordering");
+        Word order = 0;
+        bool fixed = ConstantNumber(w, last, order);
+        if (fixed && order > 5) return Fail(w, "invalid memory ordering");
         Id pointer = Decay(w, w.Tree[first].TypeId);
         Id type = w.Shapes[pointer].Base;
         Id size = w.Shapes[type].Size;
@@ -145,6 +146,7 @@ export namespace luna::native
         // The generic forms pass the desired value by address. Lower
         // scalar operations to the same intrinsic as the _n overloads.
         Id output = 0;
+        Id fourth = w.Tree[third].Next;
         if (op == ComparePointer)
         {
             third = Dereference(w, third);
@@ -178,11 +180,28 @@ export namespace luna::native
             second = Value(w, UChar, op == TestSet);
             op = op == TestSet ? Exchange : AtomicStore;
         }
+        if (fixed && (op == AtomicLoad || op == CompareExchange) && (order == 3 || order == 4))
+            return Fail(w, "release ordering cannot be used for an atomic load");
+        if (fixed && op == AtomicStore && order != 0 && order != 3 && order != 5)
+            return Fail(w, "acquire ordering cannot be used for an atomic store");
         Id result = op == CompareExchange ? Boolean : op == AtomicStore ? VoidType : type;
         Id node = Make(w, op, result, first, op == CompareExchange ? third : second);
         if (op == CompareExchange) w.Tree[node].Third = second;
         w.Tree[node].Value = order;
         w.Tree[node].Slot = type;
+        // A locked operation may be stronger than requested, but the
+        // weak flag and both ordering expressions can have side effects.
+        if (!fixed && op == AtomicStore) w.Tree[node].Third = last;
+        else if (!fixed) node = Make(w, SequenceNode, result, last, node);
+        if (op == CompareExchange)
+        {
+            Id weak = fourth;
+            Id success = w.Tree[weak].Next;
+            Word mode = 0;
+            if (!ConstantNumber(w, success, mode)) node = Make(w, SequenceNode, result, success, node);
+            else if (mode > 5) return Fail(w, "invalid compare-exchange success ordering");
+            if (w.Tree[weak].Op != ImmediateNode) node = Make(w, SequenceNode, result, weak, node);
+        }
         if (output)
         {
             if (Unqualified(w, w.Tree[output].TypeId) != Unqualified(w, type))

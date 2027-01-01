@@ -1858,6 +1858,14 @@ def check(folder, driver):
     rejects("int main(){__atomic_thread_fence(-1);}")
     rejects("int main(){__atomic_thread_fence(0.5);}")
 
+    program("""int calls=0;int order(int mode){++calls;return mode;}
+        int main(){int v=0;__atomic_store_n(&v,36,order(3));int x=__atomic_load_n(&v,order(2));
+        int y=37;if(!__atomic_compare_exchange(&v,&x,&y,order(0),order(5),order(0)))return 0;
+        return calls+v;}""")
+    rejects("int main(){int x=0;return __atomic_load_n(&x,3);}")
+    rejects("int main(){int x=0;__atomic_store_n(&x,2,2);}")
+    rejects("int main(){int x=0,y=0;return __atomic_compare_exchange_n(&x,&y,1,false,5,4);}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

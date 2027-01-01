@@ -28,6 +28,23 @@ export namespace luna::native
         Id op = node.Op;
         Id type = node.Slot;
         Id bytes = w.Shapes[type].Size;
+        if (op == AtomicStore && node.Third)
+        {
+            // RSI contains the evaluated order. A plain aligned store
+            // suffices for relaxed and release on this target.
+            Id sequential = LabelId(w);
+            Id done = LabelId(w);
+            Emit(w, 0x05fe83, 3); // cmp esi,5
+            Emit(w, 0x840f, 2);
+            Relative(w, sequential);
+            Store(w, type);
+            Jump(w, done);
+            Here(w, sequential);
+            Width(w, bytes);
+            Emit(w, bytes == 1 ? 0x0786 : 0x0787, 2);
+            Here(w, done);
+            return;
+        }
         if (op == AtomicStore && node.Value != 5)
         {
             Store(w, type);
