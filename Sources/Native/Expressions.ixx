@@ -1166,6 +1166,17 @@ export namespace luna::native
                     pointer = Call(w, method, AddressOf(w, pointer), 0);
                 }
                 Id type = w.Shapes[Decay(w, w.Tree[pointer].TypeId)].Base;
+                if (Take(w, '*'))
+                {
+                    Id offset = Unary(w);
+                    const auto& member = w.Shapes[w.Tree[offset].TypeId];
+                    if (member.Kind != MemberPointerType || BasePosition(w, type, member.Enclosing) == 0xffffffffu ||
+                        w.Shapes[member.Base].Kind == FunctionType) return Fail(w, "expected a related data member");
+                    Id address = Convert(w, ULong, AdjustPointer(w, pointer, member.Enclosing));
+                    Id delta = Binary(w, '-', Convert(w, ULong, offset), Value(w, ULong, 1));
+                    base = Dereference(w, Convert(w, PointerTo(w, member.Base), Binary(w, '+', address, delta)));
+                    continue;
+                }
                 if (Take(w, '~'))
                 {
                     Id target = TypeName(w);
@@ -1218,7 +1229,22 @@ export namespace luna::native
     {
         Id op = Kind(w);
         if (Eat(w, "co_await")) return Await(w, Unary(w));
-        if (Take(w, '&')) return AddressOf(w, Unary(w));
+        if (Take(w, '&'))
+        {
+            if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Qualify)
+            {
+                Id start = w.Position;
+                Id symbol = Qualified(w);
+                const auto& field = w.Names[symbol];
+                if (field.Kind == Field)
+                {
+                    Id owner = w.Regions[field.Scope].Record;
+                    return Value(w, MemberPointerTo(w, owner, field.TypeId), field.Offset + 1);
+                }
+                w.Position = start;
+            }
+            return AddressOf(w, Unary(w));
+        }
         if (Take(w, '*'))
         {
             Id value = Unary(w);

@@ -486,6 +486,25 @@ def check(folder, driver):
     rejects('struct X{int n;}; struct Y{int n;}; int main(){X x;return x.[:^^Y::n:];}')
     rejects('int x=[:^^int:];')
 
+    program("""import std.meta; using namespace std::meta;
+    struct S { int a, b; int f(); };
+    using Data = int S::*;
+    using Method = int (S::*)();
+    static_assert(is_member_object_pointer_type(dealias(^^Data)));
+    static_assert(is_member_function_pointer_type(dealias(^^Method)));
+    constexpr auto first=&S::a;
+    constexpr auto second=&S::[:^^S::b:];
+    static_assert(S{20,22}.*first==20 && S{20,22}.*second==22);
+    int sum(S* s, int S::*p){return s->*p + s->*first;}
+    int main(){
+        S s{20,0};
+        int S::*p=&S::b;
+        s.*p=22;
+        return sum(&s,p);
+    }""")
+    rejects('struct S{int n;};struct T{int n;};int main(){T t;return t.*&S::n;}')
+    rejects('struct S{int n;}; constexpr int S::*p=nullptr; static_assert(S{42}.*p==42);')
+
     print('Native language checks passed')
 
 

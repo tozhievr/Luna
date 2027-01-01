@@ -220,6 +220,22 @@ export namespace luna::native
         return w.Shapes[type].Reference;
     }
 
+    auto MemberPointerTo(Workspace& w, Id owner, Id target) noexcept -> Id
+    {
+        if (w.Shapes[owner].Kind != RecordType || !target || target == VoidType ||
+            w.Shapes[target].Kind == ReferenceType) return Fail(w, "invalid member pointer type");
+        for (Id i = 1; i <= w.Types; ++i)
+        {
+            const auto& shape = w.Shapes[i];
+            if (shape.Kind == MemberPointerType && shape.Enclosing == owner &&
+                shape.Base == target && !shape.Cv) return i;
+        }
+        Id type = NewType(w, MemberPointerType, 8, 8);
+        w.Shapes[type].Base = target;
+        w.Shapes[type].Enclosing = owner;
+        return type;
+    }
+
     auto ArrayOf(Workspace& w, Id type, Id count) noexcept -> Id
     {
         const auto& base = w.Shapes[type];

@@ -45,6 +45,8 @@ export namespace luna::native
         return CanAccess(w, symbol) || Fail(w, "member is inaccessible in this context");
     }
 
+    auto SpliceName(Workspace& w, Id owner) noexcept -> Id;
+
     auto Qualified(Workspace& w, bool baseMember = false) noexcept -> Id
     {
         Id start = w.Position;
@@ -97,6 +99,8 @@ export namespace luna::native
             if (w.Names[id].Kind == Alias) Complete(w, w.Names[id].TypeId);
             Id scope = Region(w, id);
             Eat(w, "template");
+            if (scope && Kind(w) == '[' && w.Stream[w.Position + 1].Kind == ':')
+                return SpliceName(w, w.Regions[scope].Record);
             if (!scope || Kind(w) != Identifier)
             {
                 id = 0;
@@ -397,11 +401,28 @@ export namespace luna::native
         return type;
     }
 
+    auto MemberOwner(Workspace& w) noexcept -> Id
+    {
+        Id symbol = Lookup(w, w.ScopeId, Name(w));
+        Need(w, Qualify);
+        Need(w, '*');
+        if (w.Names[symbol].Kind != Alias) return Fail(w, "expected a class name");
+        return w.Names[symbol].TypeId;
+    }
+
     auto Declarator(Workspace& w, Id type, bool preserve = false, Id* objectCv = nullptr) noexcept -> Id
     {
         while (Take(w, '*'))
         {
             type = PointerTo(w, type);
+            Id cv = Qualifiers(w);
+            if (objectCv) *objectCv = cv;
+            if (preserve) type = WithQualifiers(w, type, cv);
+        }
+        if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Qualify &&
+            w.Stream[w.Position + 2].Kind == '*')
+        {
+            type = MemberPointerTo(w, MemberOwner(w), type);
             Id cv = Qualifiers(w);
             if (objectCv) *objectCv = cv;
             if (preserve) type = WithQualifiers(w, type, cv);
@@ -1406,6 +1427,22 @@ export namespace luna::native
 
     // Walk an aggregate initializer by its declared shape. The initializer
     // belongs to its own module, while index expressions belong to the user.
+    auto ConstAtom(Workspace& w, Id* resultType = nullptr) noexcept -> Word;
+
+    // Data member pointers use a one-based byte displacement in Native.
+    // Zero remains a null member pointer even for a field at offset zero.
+    auto ConstIndirectMember(Workspace& w, Id type) noexcept -> Id
+    {
+        Id pointer = 0;
+        Word offset = ConstAtom(w, &pointer);
+        const auto& target = w.Shapes[pointer];
+        if (target.Kind != MemberPointerType || target.Enclosing != type || !offset)
+            return Fail(w, "invalid pointer to data member");
+        for (Id id = w.Shapes[type].First; id; id = w.Names[id].Member)
+            if (w.Names[id].Offset + 1 == offset && w.Names[id].TypeId == target.Base) return id;
+        return Fail(w, "unknown data member");
+    }
+
     auto ConstMember(Workspace& w, Id symbol, Id* resultType) noexcept -> Word
     {
         const auto& item = w.Names[symbol];
@@ -1427,7 +1464,8 @@ export namespace luna::native
             {
                 Need(w, '.');
                 Id target = 0;
-                if (Splice(w))
+                if (Take(w, '*')) target = ConstIndirectMember(w, type);
+                else if (Splice(w))
                 {
                     Word reflection = SpliceValue(w);
                     if (reflection == ReflectedBase + type && shape.Base)
@@ -1849,7 +1887,8 @@ export namespace luna::native
             const auto& shape = w.Shapes[type];
             if (shape.Kind != RecordType || shape.Size > 8)
                 return Fail(w, "expected small constant object");
-            Id member = Splice(w) ? SpliceName(w, type) : Find(w, shape.Scope, Name(w));
+            Id member = Take(w, '*') ? ConstIndirectMember(w, type) :
+                Splice(w) ? SpliceName(w, type) : Find(w, shape.Scope, Name(w));
             if (!CheckAccess(w, member)) return 0;
             const auto& field = w.Names[member];
             if (field.Kind != Field || field.Offset >= 8)
@@ -2031,8 +2070,6 @@ export namespace luna::native
         return MetaPredicate(w, name, type);
     }
 
-    auto ConstAtom(Workspace& w, Id* resultType = nullptr) noexcept -> Word;
-
     auto ConstFold(Workspace& w, const FoldPlan& plan, Id* resultType) noexcept -> Word
     {
         Id saved = w.Expansion;
@@ -2111,6 +2148,13 @@ export namespace luna::native
         if (Take(w, '&'))
         {
             Id id = Qualified(w);
+            if (w.Names[id].Kind == Field)
+            {
+                const auto& field = w.Names[id];
+                Id owner = w.Regions[field.Scope].Record;
+                if (resultType) *resultType = MemberPointerTo(w, owner, field.TypeId);
+                return field.Offset + 1;
+            }
             if (!archives.Draft || w.Names[id].Kind != Constant || w.Names[id].TypeId != ReflectionInfo)
                 return Fail(w, "expected a C++29 reflection constant");
             if (resultType) *resultType = PointerTo(w, ReflectionInfo);
@@ -2923,6 +2967,14 @@ export namespace luna::native
                 Fail(w, "missing typedef name");
                 return;
             }
+            else if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == Identifier &&
+                     w.Stream[w.Position + 2].Kind == Qualify && w.Stream[w.Position + 3].Kind == '*')
+            {
+                ++w.Position;
+                Id owner = MemberOwner(w);
+                Need(w, ')');
+                type = MemberPointerTo(w, owner, SignatureType(w, type));
+            }
             else if (Kind(w) == '(') type = SignatureType(w, type);
             type = Dimensions(w, type);
             Declare(w, w.ScopeId, name, Alias, type, flags);
@@ -2950,6 +3002,14 @@ export namespace luna::native
             {
                 Id unused = 0;
                 type = Callback(w, type, unused);
+            }
+            else if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == Identifier &&
+                     w.Stream[w.Position + 2].Kind == Qualify && w.Stream[w.Position + 3].Kind == '*')
+            {
+                ++w.Position;
+                Id owner = MemberOwner(w);
+                Need(w, ')');
+                type = MemberPointerTo(w, owner, SignatureType(w, type));
             }
             else if (Kind(w) == '(') type = SignatureType(w, type);
             type = Dimensions(w, type);
@@ -3286,6 +3346,7 @@ export namespace luna::native
                 Id source = Int;
                 Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
                 if (type == Auto && (Floating(source) || source == ReflectionInfo || MetaSpan(w, source) ||
+                    w.Shapes[source].Kind == MemberPointerType ||
                     w.Shapes[source].Kind == PointerType)) item.TypeId = source;
                 item.Value = ConstantCast(w, value, source, type);
                 if (braces) Need(w, '}');
