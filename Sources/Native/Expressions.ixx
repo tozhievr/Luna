@@ -1051,6 +1051,7 @@ export namespace luna::native
             if (Take(w, '('))
             {
                 Id type = w.Tree[base].TypeId;
+                Complete(w, type);
                 Id fn = Find(w, w.Shapes[type].Scope, OperatorBase + '(');
                 Id args = Arguments(w, ')');
                 if (w.Shapes[type].Kind == FunctionType) base = Call(w, 0, 0, args, base);
@@ -1063,6 +1064,7 @@ export namespace luna::native
                 Id type = w.Tree[base].TypeId;
                 if (w.Shapes[type].Kind == RecordType)
                 {
+                    Complete(w, type);
                     Id fn = Find(w, w.Shapes[type].Scope, OperatorBase + '[');
                     base = Call(w, fn, AddressOf(w, base), index);
                 }
