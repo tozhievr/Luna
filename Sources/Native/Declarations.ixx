@@ -312,7 +312,7 @@ export namespace luna::native
 
     // A nested specialization can refer to a pack owned by a different
     // scope. Always expand against the binding that declared the pack.
-    auto PackIn(Workspace& w, Id begin, Id end) noexcept -> Id
+    auto PackIn(Workspace& w, Id begin, Id end, bool required = true) noexcept -> Id
     {
         Id pack = 0;
         for (Id at = begin; at < end; ++at)
@@ -324,7 +324,7 @@ export namespace luna::native
                 return Fail(w, "mismatched pack lengths");
             pack = name;
         }
-        if (!pack) return Fail(w, "expansion contains no parameter pack");
+        if (!pack && required) return Fail(w, "expansion contains no parameter pack");
         return pack;
     }
 
@@ -1144,7 +1144,129 @@ export namespace luna::native
         return value;
     }
 
-    auto ConstAtom(Workspace& w, Id* resultType = nullptr) noexcept -> Word
+    auto ConstBinary(Workspace& w, Id op, Word value, Id& left, Word right, Id type) noexcept -> Word
+    {
+        Id prec = Precedence(op);
+        Id common = Common(w, left, type);
+        if (op == ShiftLeft || op == ShiftRight) common = Common(w, left, Int);
+        if (Floating(common))
+        {
+            if (op == Both || op == Either)
+            {
+                value = Fold(w, op, ConstantCast(w, value, left, Boolean),
+                             ConstantCast(w, right, type, Boolean), false);
+                left = Boolean;
+            }
+            else
+            {
+                value = FoldReal(w, op, ConstantCast(w, value, left, common),
+                                 ConstantCast(w, right, type, common), common);
+                left = prec == 8 || prec == 9 ? Boolean : common;
+            }
+            return value;
+        }
+        if (op != Both && op != Either)
+        {
+            value = Truncate(w, value, common);
+            if (op != ShiftLeft && op != ShiftRight) right = Truncate(w, right, common);
+        }
+        value = Fold(w, op, value, right, IsSigned(w, common));
+        left = prec == 8 || prec == 9 || op == Both || op == Either ? Boolean : common;
+        value = Truncate(w, value, left);
+        return value;
+    }
+
+    struct FoldPlan
+    {
+        Id Op;
+        Id First;
+        Id Limit;
+        Id Initial;
+        Id InitialEnd;
+        Id Count;
+        Id End;
+        bool Right;
+    };
+
+    // Scan only this pair of parentheses. A nested call or sizeof...(T)
+    // owns its own ellipsis. Both evaluation paths use the same direction.
+    auto ReadFold(Workspace& w, FoldPlan& plan) noexcept -> bool
+    {
+        Id start = w.Position + 1;
+        Id end = w.Stream[w.Position].Link;
+        for (Id i = start; i < end; ++i)
+        {
+            Id kind = w.Stream[i].Kind;
+            if (kind == '(' || kind == '[' || kind == '{')
+            {
+                i = w.Stream[i].Link;
+                continue;
+            }
+            if (kind != Dots) continue;
+            Id before = i == start ? 0 : w.Stream[i - 1].Kind;
+            Id after = i + 1 == end ? 0 : w.Stream[i + 1].Kind;
+            Id op = before ? before : after;
+            if (Precedence(op) < 3 || (before && after && before != after)) continue;
+            Id a = before ? PackIn(w, start, i - 1, false) : 0;
+            Id b = after ? PackIn(w, i + 2, end, false) : 0;
+            if ((!a && !b) || (a && b)) return Fail(w, "expected one unexpanded operand in fold");
+            plan.Right = a != 0;
+            plan.Count = static_cast<Id>(w.Names[a ? a : b].Value);
+            plan.First = a ? start : i + 2;
+            plan.Limit = a ? i - 1 : end;
+            plan.Op = op;
+            plan.End = end;
+            if (before && after)
+            {
+                plan.Initial = a ? i + 2 : start;
+                plan.InitialEnd = a ? end : i - 1;
+            }
+            if (!plan.Count && !plan.Initial && op != Both && op != Either)
+                return Fail(w, "fold needs a nonempty pack or an initializer");
+            return true;
+        }
+        return false;
+    }
+
+    auto ConstAtom(Workspace& w, Id* resultType = nullptr) noexcept -> Word;
+
+    auto ConstFold(Workspace& w, const FoldPlan& plan, Id* resultType) noexcept -> Word
+    {
+        Id saved = w.Expansion;
+        Id type = Boolean;
+        Word result = plan.Op == Both;
+        if (plan.Initial)
+        {
+            w.Position = plan.Initial;
+            result = ConstAtom(w, &type);
+            if (w.Position != plan.InitialEnd) Fail(w, "invalid fold initializer");
+        }
+        for (Id i = 0; i < plan.Count && !w.Status; ++i)
+        {
+            w.Expansion = plan.Right ? plan.Count - i : i + 1;
+            w.Position = plan.First;
+            Id next = Int;
+            Word value = ConstAtom(w, &next);
+            if (w.Position != plan.Limit) Fail(w, "invalid constant fold operand");
+            if (!i && !plan.Initial)
+            {
+                result = value;
+                type = next;
+            }
+            else if (plan.Right)
+            {
+                result = ConstBinary(w, plan.Op, value, next, result, type);
+                type = next;
+            }
+            else result = ConstBinary(w, plan.Op, result, type, value, next);
+        }
+        w.Expansion = saved;
+        w.Position = plan.End + 1;
+        if (resultType) *resultType = type;
+        return result;
+    }
+
+    auto ConstAtom(Workspace& w, Id* resultType) noexcept -> Word
     {
         if (resultType) *resultType = Int;
         Id kind = Kind(w);
@@ -1370,8 +1492,11 @@ export namespace luna::native
             if (resultType) *resultType = Boolean;
             return !ConstantCast(w, operand, source, Boolean);
         }
-        if (Take(w, '('))
+        if (kind == '(')
         {
+            FoldPlan plan{};
+            if (ReadFold(w, plan)) return ConstFold(w, plan, resultType);
+            ++w.Position;
             Word value = ConstExpr(w, 2, false, resultType);
             Need(w, ')');
             return value;
@@ -1584,32 +1709,7 @@ export namespace luna::native
             }
             Id type = Int;
             Word right = ConstExpr(w, prec + 1, angle, &type);
-            Id common = Common(w, left, type);
-            if (op == ShiftLeft || op == ShiftRight) common = Common(w, left, Int);
-            if (Floating(common))
-            {
-                if (op == Both || op == Either)
-                {
-                    value = Fold(w, op, ConstantCast(w, value, left, Boolean),
-                                 ConstantCast(w, right, type, Boolean), false);
-                    left = Boolean;
-                }
-                else
-                {
-                    value = FoldReal(w, op, ConstantCast(w, value, left, common),
-                                     ConstantCast(w, right, type, common), common);
-                    left = prec == 8 || prec == 9 ? Boolean : common;
-                }
-                continue;
-            }
-            if (op != Both && op != Either)
-            {
-                value = Truncate(w, value, common);
-                if (op != ShiftLeft && op != ShiftRight) right = Truncate(w, right, common);
-            }
-            value = Fold(w, op, value, right, IsSigned(w, common));
-            left = prec == 8 || prec == 9 || op == Both || op == Either ? Boolean : common;
-            value = Truncate(w, value, left);
+            value = ConstBinary(w, op, value, left, right, type);
         }
         if (resultType) *resultType = left;
         return value;

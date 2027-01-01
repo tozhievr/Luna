@@ -446,6 +446,39 @@ export namespace luna::native
 
     auto Unary(Workspace& w) noexcept -> Id;
 
+    auto FoldTree(Workspace& w, const FoldPlan& plan) noexcept -> Id
+    {
+        Id saved = w.Expansion;
+        Id result = 0;
+        if (plan.Initial)
+        {
+            w.Position = plan.Initial;
+            result = Unary(w);
+            if (w.Position != plan.InitialEnd) Fail(w, "invalid fold initializer");
+        }
+        for (Id i = 0; i < plan.Count && !w.Status; ++i)
+        {
+            w.Expansion = plan.Right ? plan.Count - i : i + 1;
+            w.Position = plan.First;
+            Id value = Unary(w);
+            if (w.Position != plan.Limit) Fail(w, "invalid fold operand");
+            if (!result) result = value;
+            else
+            {
+                if (plan.Op == Both || plan.Op == Either)
+                {
+                    value = Truth(w, value);
+                    result = Truth(w, result);
+                }
+                result = plan.Right ? Combine(w, plan.Op, value, result)
+                                    : Combine(w, plan.Op, result, value);
+            }
+        }
+        w.Expansion = saved;
+        w.Position = plan.End + 1;
+        return result ? result : Value(w, Boolean, plan.Op == Both);
+    }
+
     // Deduced lambdas are type-checked in their own parameter scope. A
     // local named by the return expression may come from an if initializer.
     auto InferResult(Workspace& w, Id symbol) noexcept -> void
@@ -956,8 +989,11 @@ export namespace luna::native
             }
             return Convert(w, type, value);
         }
-        if (Take(w, '('))
+        if (Kind(w) == '(')
         {
+            FoldPlan plan{};
+            if (ReadFold(w, plan)) return FoldTree(w, plan);
+            ++w.Position;
             Id start = w.Position;
             Id type = TypeName(w);
             if (type && Take(w, ')')) return Convert(w, type, Unary(w));

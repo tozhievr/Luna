@@ -65,6 +65,21 @@ def check(folder, driver):
     int main(){return second(12,38);}""")
     rejects('template<class...T> constexpr int at(T... v){return v...[1];} static_assert(at(42)==42);')
 
+    program("""template<class... T> constexpr int sum(T... xs){return (xs + ...);}
+    template<class... T> constexpr int left(T... xs){return (20 - ... - xs);}
+    template<class... T> constexpr int right(T... xs){return (xs - ... - 1);}
+    template<class... T> constexpr bool all(T... xs){return (... && xs);}
+    static_assert(sum(20,21,1) == 42);
+    static_assert(left(3,4,5) == 8);
+    static_assert(right(9,4,2) == 6);
+    static_assert(all() && !all(1,0,1));
+    int main(){
+        int v=20;
+        if(left(3,4,5)!=8 || right(9,4,2)!=6 || !all()) return 1;
+        return sum(v,21,1);
+    }""")
+    rejects('template<class...T> constexpr int sum(T... x){return (x + ...);} static_assert(sum()==0);')
+
     print('Native language checks passed')
 
 
