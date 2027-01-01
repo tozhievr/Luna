@@ -105,6 +105,24 @@ export namespace luna::native
     }
 
     auto TypeName(Workspace& w, bool preserve = false) noexcept -> Id;
+    auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
+
+    // Use a one-based position for both implicit expansion and explicit
+    // pack indexing. The parser keeps zero for an unexpanded pack.
+    auto PackPosition(Workspace& w, Id id) noexcept -> Id
+    {
+        if (Kind(w) == Dots && w.Stream[w.Position + 1].Kind == '[')
+        {
+            w.Position += 2;
+            Word index = ConstExpr(w, 2);
+            Need(w, ']');
+            if (index >= w.Names[id].Value) return Fail(w, "pack index out of range");
+            return static_cast<Id>(index) + 1;
+        }
+        if (w.Expansion > w.Names[id].Value) return Fail(w, "invalid pack expansion");
+        return w.Expansion;
+    }
+
 
     auto DeclvalType(Workspace& w) noexcept -> Id
     {
@@ -244,14 +262,15 @@ export namespace luna::native
                 Eat(w, "typename");
                 Id symbol = Qualified(w);
                 if (w.Names[symbol].Kind == Alias) type = w.Names[symbol].TypeId;
-                else if (w.Names[symbol].Kind == PackArgument && w.Expansion)
+                else if (w.Names[symbol].Kind == PackArgument && w.Names[symbol].Member)
                 {
-                    const auto& binding = w.Names[symbol];
-                    const auto& instance = w.Instances[binding.Member];
-                    if (!binding.Member || w.Expansion > binding.Value)
-                        return Fail(w, "invalid type pack expansion");
-                    Id offset = w.Patterns[instance.PatternId].Count + w.Expansion - 1;
-                    type = static_cast<Id>(instance.Keys[offset]);
+                    const auto& instance = w.Instances[w.Names[symbol].Member];
+                    const auto& pattern = w.Patterns[instance.PatternId];
+                    if (!pattern.Types[pattern.Pack - 1])
+                    {
+                        Id position = PackPosition(w, symbol);
+                        if (position) type = static_cast<Id>(instance.Keys[pattern.Count + position - 1]);
+                    }
                 }
             }
         }
@@ -290,8 +309,6 @@ export namespace luna::native
         }
         return Declarator(w, type, preserve);
     }
-
-    auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
 
     // A nested specialization can refer to a pack owned by a different
     // scope. Always expand against the binding that declared the pack.
@@ -1405,13 +1422,23 @@ export namespace luna::native
         if (w.Names[id].Kind == Constant ||
             (w.Names[id].Kind == Local && (w.Names[id].Flags & Immediate)))
             return ConstField(w, w.Names[id].TypeId, w.Names[id].Value, resultType);
-        if (w.Names[id].Kind == PackArgument && w.Expansion)
+        if (w.Names[id].Kind == PackArgument)
         {
             const auto& binding = w.Names[id];
-            const auto& instance = w.Instances[binding.Member];
-            if (!binding.Member || w.Expansion > binding.Value)
-                return Fail(w, "invalid constant pack expansion");
-            return instance.Keys[w.Patterns[instance.PatternId].Count + w.Expansion - 1];
+            Id position = PackPosition(w, id);
+            if (!position) return Fail(w, "unexpanded constant pack");
+            if (binding.Member)
+            {
+                const auto& instance = w.Instances[binding.Member];
+                const auto& pattern = w.Patterns[instance.PatternId];
+                if (!pattern.Types[pattern.Pack - 1]) return Fail(w, "expected a value pack");
+                if (resultType) *resultType = pattern.Types[pattern.Pack - 1];
+                return instance.Keys[pattern.Count + position - 1];
+            }
+            const auto& element = w.Names[binding.Offset + position - 1];
+            if (element.Kind != Constant) return Fail(w, "pack element is not constant");
+            if (resultType) *resultType = element.TypeId;
+            return element.Value;
         }
         if (w.Names[id].Kind == Global && (w.Names[id].Flags & Immediate))
             return ConstMember(w, id);

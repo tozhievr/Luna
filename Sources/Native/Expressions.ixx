@@ -1026,8 +1026,16 @@ export namespace luna::native
         const auto& item = w.Names[symbol];
         if (item.Kind == PackArgument)
         {
-            if (!w.Expansion || w.Expansion > item.Value) return Fail(w, "unexpanded argument pack");
-            return Variable(w, item.Offset + w.Expansion - 1);
+            Id position = PackPosition(w, symbol);
+            if (!position) return Fail(w, "unexpanded argument pack");
+            if (item.Member)
+            {
+                const auto& instance = w.Instances[item.Member];
+                const auto& pattern = w.Patterns[instance.PatternId];
+                if (!pattern.Types[pattern.Pack - 1]) return Fail(w, "expected a value pack");
+                return Value(w, pattern.Types[pattern.Pack - 1], instance.Keys[pattern.Count + position - 1]);
+            }
+            return Variable(w, item.Offset + position - 1);
         }
         if (item.Kind == GenericRecord) return Construct(w, 0, symbol);
         if (item.Kind == Alias) return Construct(w, item.TypeId);

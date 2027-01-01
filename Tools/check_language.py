@@ -49,6 +49,14 @@ def check(folder, driver):
     rejects('template<class T> int bad(T v){return unknown;} int main(){return bad(42);}')
     accepts('template<class T> int bad(T v){return unknown;} int main(){return 42;}')
 
+    program("""template<class... T> using Last = T...[sizeof...(T)-1];
+    static_assert(sizeof(Last<int,char>) == 1);
+    static_assert(sizeof(Last<char,int>) == 4);
+    template<class... T> int second(T... values){return values...[1];}
+    int main(){return second('x',42,3);}""", revision=26)
+    rejects('template<class...T> using Bad=T...[2]; using X=Bad<int,char>;')
+    rejects('template<class...T> int get(T...v){return v...[2];} int main(){return get(1,2);}')
+
     print('Native language checks passed')
 
 
