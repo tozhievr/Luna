@@ -2507,47 +2507,38 @@ export namespace luna::native
         if (Eat(w, "requires"))
         {
             pattern.Requires = w.Position;
-            if (Eat(w, "requires"))
+            do
             {
-                if (Kind(w) == '(') Group(w);
-                if (Kind(w) == '{') Group(w);
-                else Fail(w, "expected requirements body");
-            }
-            else
-            {
-                do
+                Take(w, '!');
+                if (Eat(w, "requires"))
                 {
-                    Take(w, '!');
-                    if (Eat(w, "requires"))
+                    if (Kind(w) == '(') Group(w);
+                    if (Kind(w) == '{') Group(w);
+                    else Fail(w, "expected nested requirements body");
+                }
+                else if (Kind(w) == '(') Group(w);
+                else
+                {
+                    Name(w);
+                    while (Take(w, Qualify)) Name(w);
+                    if (Take(w, '<'))
                     {
-                        if (Kind(w) == '(') Group(w);
-                        if (Kind(w) == '{') Group(w);
-                        else Fail(w, "expected nested requirements body");
-                    }
-                    else if (Kind(w) == '(') Group(w);
-                    else
-                    {
-                        Name(w);
-                        while (Take(w, Qualify)) Name(w);
-                        if (Take(w, '<'))
+                        Id depth = 1;
+                        while (depth && Kind(w))
                         {
-                            Id depth = 1;
-                            while (depth && Kind(w))
+                            if (Take(w, '<')) ++depth;
+                            else if (Take(w, '>')) --depth;
+                            else if (Take(w, ShiftRight))
                             {
-                                if (Take(w, '<')) ++depth;
-                                else if (Take(w, '>')) --depth;
-                                else if (Take(w, ShiftRight))
-                                {
-                                    if (depth < 2) Fail(w, "invalid type list in constraint");
-                                    depth -= 2;
-                                }
-                                else Group(w);
+                                if (depth < 2) Fail(w, "invalid type list in constraint");
+                                depth -= 2;
                             }
+                            else Group(w);
                         }
                     }
                 }
-                while (Take(w, Both) || Take(w, Either));
             }
+            while (Take(w, Both) || Take(w, Either));
         }
         Id alignment = 0;
         Decorators(w, flags, alignment);
