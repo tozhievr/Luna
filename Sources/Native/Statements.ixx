@@ -827,22 +827,26 @@ export namespace luna::native
         w.ContinueCleanup = depth;
         for (Id i = 0; i < list.Count && !w.Status; ++i)
         {
-            w.Expansion = list.Position[i];
-            w.Position = list.First[i];
-            Id value = Expression(w, 1);
-            if (w.Position != list.Limit[i]) Fail(w, "invalid template for element");
-            w.Expansion = saved;
-            w.ScopeId = NewScope(w, outer);
             w.ContinueLabel = LabelId(w);
-            Id type = list.TypeId;
-            if (Plain(w, type) == Auto)
+            if (list.Reflected || list.ConstantElements) BindExpansion(w, list, i);
+            else
             {
-                Id element = w.Tree[value].TypeId;
-                type = type == Auto ? Decay(w, element) : ReferenceTo(w, element);
+                w.Expansion = list.Position[i];
+                w.Position = list.First[i];
+                Id value = Expression(w, 1);
+                if (w.Position != list.Limit[i]) Fail(w, "invalid template for element");
+                w.Expansion = saved;
+                w.ScopeId = NewScope(w, outer);
+                Id type = list.TypeId;
+                if (Plain(w, type) == Auto)
+                {
+                    Id element = w.Tree[value].TypeId;
+                    type = type == Auto ? Decay(w, element) : ReferenceTo(w, element);
+                }
+                Id local = BindLocal(w, list.Name, type);
+                InitializeLocal(w, local, value);
+                Track(w, local);
             }
-            Id local = BindLocal(w, list.Name, type);
-            InitializeLocal(w, local, value);
-            Track(w, local);
             w.Position = list.Body;
             Body(w);
             Cleanup(w, depth, true);

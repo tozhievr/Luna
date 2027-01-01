@@ -890,6 +890,31 @@ def check(folder, driver):
 
     accepts("struct A{}; struct alignas(128) B:A{}; static_assert(sizeof(B)==128 && alignof(B)==128);")
 
+    program("""
+        import std.meta;
+        using namespace std::meta;
+        struct item { item(int); ~item(); int field; };
+        consteval bool special() {
+            bool found = false;
+            template for (constexpr auto x : std::define_static_array(members_of(^^item))) {
+                if (is_constructor(x)) found = true;
+                if (is_destructor(x) && is_special_member_function(x)) return found;
+            }
+            return false;
+        }
+        static_assert(special());
+        int main() {
+            int n = 0;
+            template for (constexpr auto x : members_of(^^item)) {
+                if constexpr (is_constructor(x)) n += 20;
+                if (is_destructor(x)) n += 21;
+            }
+            template for (constexpr int k : {1}) n += k;
+            return n;
+        }
+    """)
+    rejects("import std.meta; int main(){template for(constexpr auto x : 17) {}}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

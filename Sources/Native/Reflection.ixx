@@ -76,6 +76,8 @@ export namespace luna::native
         if (item.Kind != Routine || w.Routines[item.Offset].Body) return false;
         const auto& scope = w.Regions[item.Scope];
         const auto& parent = w.Regions[scope.Parent];
+        if (scope.Parent == 1 && Is(w, scope.Owner, "std") && Is(w, item.Name, "define_static_array"))
+            return true;
         return parent.Parent == 1 && Is(w, parent.Owner, "std") && Is(w, scope.Owner, "meta");
     }
 

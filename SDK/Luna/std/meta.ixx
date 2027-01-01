@@ -197,3 +197,8 @@ export namespace std::meta
     template <typename t>
     consteval const t* define_static_array(const t* data, unsigned long long count);
 }
+
+export namespace std
+{
+    consteval meta::info_span define_static_array(meta::info_span values);
+}

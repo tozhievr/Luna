@@ -1149,6 +1149,12 @@ export namespace luna::native
         }
         Id point = w.Position;
         Id symbol = Splice(w) ? SpliceName(w) : Qualified(w);
+        if (MetaFunction(w, symbol) && Kind(w) == '(')
+        {
+            Id type = 0;
+            Word value = MetaCall(w, symbol, &type);
+            return Value(w, type, value);
+        }
         if (!symbol)
         {
             Id type = BaseType(w);

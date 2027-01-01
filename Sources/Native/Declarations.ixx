@@ -658,6 +658,9 @@ export namespace luna::native
         Id Body;
         Id After;
         Id Count;
+        bool ConstantElements;
+        bool Reflected;
+        Word Range;
         Id First[GenericLimit];
         Id Limit[GenericLimit];
         Id Position[GenericLimit];
@@ -667,10 +670,26 @@ export namespace luna::native
     {
         if (!Eat(w, "for")) return Fail(w, "expected for after template");
         Need(w, '(');
+        list.ConstantElements = Eat(w, "constexpr");
         list.TypeId = TypeName(w);
         if (!list.TypeId) return Fail(w, "expected a range element type");
         list.Name = Name(w);
         Need(w, ':');
+        if (Kind(w) != '{')
+        {
+            Id type = 0;
+            list.Range = ConstExpr(w, 2, false, &type);
+            if (!MetaSpan(w, type)) return Fail(w, "expected a constant expansion range");
+            if (list.TypeId != Auto && list.TypeId != ReflectionInfo)
+                return Fail(w, "expected a reflection range element");
+            list.Reflected = true;
+            list.Count = static_cast<Id>(list.Range);
+            Need(w, ')');
+            list.Body = w.Position;
+            Discard(w);
+            list.After = w.Position;
+            return !w.Status;
+        }
         Need(w, '{');
         while (!w.Status && Kind(w) && Kind(w) != '}')
         {
@@ -698,25 +717,35 @@ export namespace luna::native
         return !w.Status;
     }
 
+    auto BindExpansion(Workspace& w, const ExpansionList& list, Id index) noexcept -> void
+    {
+        Id type = ReflectionInfo;
+        Word value = 0;
+        if (list.Reflected) value = MetaElement(w, list.Range, index);
+        else
+        {
+            Id saved = w.Expansion;
+            w.Expansion = list.Position[index];
+            w.Position = list.First[index];
+            value = ConstExpr(w, 2, false, &type);
+            if (w.Position != list.Limit[index]) Fail(w, "invalid template for element");
+            w.Expansion = saved;
+        }
+        w.ScopeId = NewScope(w, w.ScopeId);
+        Id target = list.TypeId == Auto ? type : list.TypeId;
+        Id local = Declare(w, w.ScopeId, list.Name, Constant, target, 0);
+        w.Names[local].Value = ConstantCast(w, value, type, target);
+    }
+
     auto ConstExpansion(Workspace& w, Word& result, Id& fuel) noexcept -> bool
     {
         ExpansionList list{};
         if (!ReadExpansion(w, list)) return false;
         Id outer = w.ScopeId;
-        Id saved = w.Expansion;
         bool returned = false;
         for (Id i = 0; i < list.Count && !w.Status && !returned; ++i)
         {
-            w.Expansion = list.Position[i];
-            w.Position = list.First[i];
-            Id type = 0;
-            Word value = ConstExpr(w, 2, false, &type);
-            if (w.Position != list.Limit[i]) Fail(w, "invalid template for element");
-            w.Expansion = saved;
-            w.ScopeId = NewScope(w, outer);
-            Id target = list.TypeId == Auto ? type : list.TypeId;
-            Id local = Declare(w, w.ScopeId, list.Name, Constant, target, 0);
-            w.Names[local].Value = ConstantCast(w, value, type, target);
+            BindExpansion(w, list, i);
             w.Position = list.Body;
             returned = ConstBlock(w, result, fuel);
             w.ScopeId = outer;
@@ -2420,6 +2449,12 @@ export namespace luna::native
         Need(w, '(');
         Id argument = 0;
         Word info = ConstExpr(w, 2, false, &argument);
+        if (Is(w, name, "define_static_array"))
+        {
+            Need(w, ')');
+            if (!MetaSpan(w, argument)) return Fail(w, "expected a constant reflection range");
+            return MetaSubscript(w, argument, info, resultType);
+        }
         Id access = CurrentAccess;
         if (w.Routines[function.Offset].Count > 1 && Take(w, ',')) access = MetaContext(w);
         Need(w, ')');
