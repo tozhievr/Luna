@@ -389,6 +389,45 @@ export namespace luna::native
         FrameState(w, 2);
     }
 
+    // A failed predicate terminates execution. Save the result across calls
+    // in postconditions and resolve names outside the function body's locals.
+    auto Contracts(Workspace& w, bool post) noexcept -> void
+    {
+        const auto& fn = w.Routines[w.Current];
+        if (!fn.Contracts || w.Status) return;
+        Id scope = w.ScopeId;
+        Id resume = w.Position;
+        Id type = w.Names[fn.SymbolId].TypeId;
+        if (w.Shapes[type].Kind == RecordType) type = ReferenceTo(w, type);
+        w.Position = fn.Contracts;
+        Id slot = 0;
+        Id name = 0;
+        while (Predicate(w, post, name))
+        {
+            if (post && !slot && type != VoidType)
+            {
+                slot = FrameSpace(w, ULong);
+                FrameStore(w, ULong, slot);
+            }
+            w.ScopeId = ContractScope(w, fn, w.ParameterScope);
+            if (name)
+            {
+                Id local = Declare(w, w.ScopeId, name, Local, type, ReadOnly);
+                w.Names[local].Offset = slot;
+            }
+            Id valid = LabelId(w);
+            Generate(w, Truth(w, Expression(w, 1)));
+            Need(w, ')');
+            FinishExpression(w, true);
+            Branch(w, valid, true);
+            Emit(w, 0x0b0f, 2);
+            Here(w, valid);
+        }
+        if (slot) FrameLoad(w, ULong, slot);
+        w.Position = resume;
+        w.ScopeId = scope;
+    }
+
     auto Return(Workspace& w) noexcept -> void
     {
         Id type = w.Names[w.Routines[w.Current].SymbolId].TypeId;
@@ -428,6 +467,7 @@ export namespace luna::native
             Cleanup(w, 0, false);
             Pop(w, 0);
         }
+        Contracts(w, true);
         if (Floating(type)) Emit(w, 0xc06e0f4866ull, 5);
         Epilogue(w);
     }

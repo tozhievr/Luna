@@ -760,6 +760,72 @@ export namespace luna::native
         return false;
     }
 
+    // Leave the cursor at the next predicate of the requested kind.
+    // Each postcondition has its own optional name for the return value.
+    auto Predicate(Workspace& w, bool post, Id& name) noexcept -> bool
+    {
+        name = 0;
+        while (!w.Status && (At(w, "pre") || At(w, "post")))
+        {
+            bool result = At(w, "post");
+            ++w.Position;
+            if (post != result)
+            {
+                Group(w);
+                continue;
+            }
+            Need(w, '(');
+            if (post && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == ':')
+            {
+                name = Name(w);
+                Need(w, ':');
+            }
+            return true;
+        }
+        return false;
+    }
+
+    // Contract parameter names belong to the declaration that introduced
+    // them. A later definition can use other names for the same arguments.
+    auto ContractScope(Workspace& w, const Function& fn, Id scope) noexcept -> Id
+    {
+        Id block = NewScope(w, scope);
+        if (!fn.ContractFirst) return block;
+        for (Id i = 0; i < fn.Count && !w.Status; ++i)
+        {
+            const auto& prior = w.Arguments[fn.ContractFirst + i];
+            const auto& arg = w.Arguments[fn.First + i];
+            if (!prior.Name || prior.Name == arg.Name) continue;
+            Id alias = Declare(w, block, prior.Name, ObjectAlias, prior.TypeId, 0);
+            w.Names[alias].Offset = Find(w, scope, arg.Name);
+        }
+        return block;
+    }
+
+    auto ConstContracts(Workspace& w, const Function& fn, bool post, Word result) noexcept -> void
+    {
+        if (!fn.Contracts || w.Status) return;
+        Id resume = w.Position;
+        w.Position = fn.Contracts;
+        Id name = 0;
+        while (Predicate(w, post, name))
+        {
+            Id scope = w.ScopeId;
+            w.ScopeId = ContractScope(w, fn, scope);
+            if (name)
+            {
+                Id type = w.Names[fn.SymbolId].TypeId;
+                Id value = Declare(w, w.ScopeId, name, Constant, type, Immediate);
+                w.Names[value].Value = Truncate(w, result, type);
+            }
+            if (!ConstExpr(w, 2)) Fail(w, post ? "constant postcondition failed" :
+                                               "constant precondition failed");
+            Need(w, ')');
+            w.ScopeId = scope;
+        }
+        w.Position = resume;
+    }
+
     auto ConstInvoke(Workspace& w, Id id, Word* args, Id count) noexcept -> Word
     {
         const auto& item = w.Names[id];
@@ -798,10 +864,12 @@ export namespace luna::native
             w.Names[pack].Offset = start;
             w.Names[pack].Value = fn.PackCount;
         }
+        ConstContracts(w, fn, false, 0);
         w.Position = fn.Body;
         Id fuel = 1000000;
         Word value = 0;
         if (!ConstBlock(w, value, fuel)) Fail(w, "constant function is missing a return");
+        ConstContracts(w, fn, true, value);
         w.Position = resume;
         w.ScopeId = scope;
         w.File = file;
@@ -2665,6 +2733,21 @@ export namespace luna::native
             // scope, then remove ineligible members from overload lookup.
             if (!ConstExpr(w, 2)) flags |= Deleted;
         }
+        while (!w.Status && (At(w, "pre") || At(w, "post")))
+        {
+            if (!fn.Contracts) fn.Contracts = w.Position;
+            bool post = At(w, "post");
+            ++w.Position;
+            if (Kind(w) != '(' || w.Stream[w.Position + 1].Kind == ')')
+            {
+                Fail(w, "expected a contract predicate");
+                return;
+            }
+            if (w.Stream[w.Position + 1].Kind == Identifier && w.Stream[w.Position + 2].Kind == ':' &&
+                (!post || type == VoidType))
+                Fail(w, "a contract result name requires a non-void postcondition");
+            Group(w);
+        }
         if (Eat(w, "override")) flags |= Override;
         Eat(w, "final");
         if (w.Options & MsAbiHost) flags |= MsAbi;
@@ -2685,6 +2768,11 @@ export namespace luna::native
             while (i < fn.Count && w.Arguments[old.First + i].TypeId
                 == w.Arguments[fn.First + i].TypeId) ++i;
             if (i != fn.Count) continue;
+            if (!fn.Contracts && old.Contracts)
+            {
+                fn.Contracts = old.Contracts;
+                fn.ContractFirst = old.ContractFirst ? old.ContractFirst : old.First;
+            }
             for (i = 0; i < fn.Count; ++i)
             {
                 auto& arg = w.Arguments[fn.First + i];

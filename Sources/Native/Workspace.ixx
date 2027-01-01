@@ -164,6 +164,8 @@ export namespace luna::native
         Id First;
         Id Count;
         Id Body;
+        Id Contracts;
+        Id ContractFirst;
         Id Origin;
         Id Variants;
         Id ObjectName;
@@ -324,6 +326,7 @@ export namespace luna::native
         Id Nodes;
         Id ScopeId;
         Id Current;
+        Id ParameterScope;
         Id Self;
         Id Result;
         Id Frame;

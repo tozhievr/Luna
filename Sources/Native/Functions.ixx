@@ -201,6 +201,8 @@ export namespace luna::native
         Id incoming = Align(w.Frame, 16);
         if (coroutine) BeginCoroutine(w, fn);
         BeginLifetimes(w);
+        w.ParameterScope = w.ScopeId;
+        Contracts(w, false);
         if (fn.Flags & Constructor) InitializeMembers(w, fn);
         if (bitcode.Bound[index]) CompileBitcode(w, bitcode.Routines[bitcode.Bound[index]]);
         else if (fn.Body) Statement(w);
@@ -210,6 +212,7 @@ export namespace luna::native
         else if (item.TypeId == VoidType || Is(w, item.Name, "main"))
         {
             Emit(w, 0xc031, 2);
+            Contracts(w, true);
             Epilogue(w);
         }
         else Emit(w, 0x0b0f, 2); // unreachable if all paths return
@@ -218,7 +221,7 @@ export namespace luna::native
         if (w.SiteCount) ExceptionTable(w, fn);
         fn.LocalBytes = coroutine ? incoming : Align(w.Frame, 16);
         Little(w.Image + framePatch, fn.LocalBytes - ((fn.Flags & MsAbi) ? 16 : 0), 4);
-        if (!coroutine) OptimizeLeaf(w, fn, savedLabels, savedFixups);
+        if (!coroutine && !fn.Contracts) OptimizeLeaf(w, fn, savedLabels, savedFixups);
         if (fn.Frameless) w.FrameCount = frames;
         else FrameState(w, 0);
     }

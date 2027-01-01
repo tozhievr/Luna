@@ -1,5 +1,6 @@
 """Compile and execute portable language examples with only the Native driver."""
 from pathlib import Path
+from signal import SIGILL
 from tempfile import TemporaryDirectory
 
 from .check_linux import ROOT, execute
@@ -196,6 +197,33 @@ def check(folder, driver):
     rejects('struct C{C& operator++()=default;};')
     rejects('struct C{int x; C operator++(int)=default;}; int main(){C c{1};c++;}')
     rejects('constexpr int n=1; static_assert(n++==1);')
+
+    program("""constexpr int square(int n) pre(n>=0) post(r: r>=0) {return n*n;}
+    static_assert(square(6)==36);
+    bool equal(int x, int y){return x==y;}
+    int choose(int n) pre(n>0) pre(n<9) post(v:equal(v,n+1)) post(r:r>0){
+        if(n==5){int n=42;return n-36;} return n+1;
+    }
+    int main(){return square(6)+choose(5);}""", revision=26)
+    program("""struct Pair {int x,y;};
+    Pair halves(int n) pre(n>0) post(p:p.x+p.y==n){return Pair{n/2,n-n/2};}
+    void check(int n) pre(n>0) post(n<100) {}
+    int main(){auto p=halves(83);check(p.y);return p.y;}""")
+    program('int f(int n) pre(n>0){return n;} int main(){return f(0);}', status=-SIGILL)
+    program('int f(int n) post(r:r>n){return n;} int main(){return f(1);}', status=-SIGILL)
+    rejects('int f(int n) pre(foo>0){return n;}')
+    rejects('void f() post(r:r==0) {}')
+    rejects('int f(int n) pre(){return n;}')
+    rejects('int f(int n) post(r:missing){return n;}')
+    rejects('constexpr int f(int x) pre(x!=0){return x+1;} static_assert(f(0)==1);')
+    rejects('constexpr int f(int x) post(r:r>0){return x;} static_assert(f(0)==0);')
+
+    program("""int shift(int left, int right) pre(left<right) post(r:r==right-left);
+    int shift(int right, int left){return left-right;}
+    int main(){return shift(2,44);}""")
+    program("""constexpr int f(int x) pre(x>0) post(r:r>x);
+    constexpr int f(int y){return y+1;}
+    static_assert(f(41)==42); int main(){return f(41);}""")
 
     print('Native language checks passed')
 
