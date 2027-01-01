@@ -553,6 +553,13 @@ export namespace luna::native
 
     auto Unary(Workspace& w) noexcept -> Id;
 
+    auto Sequence(Workspace& w, Id first, Id last) noexcept -> Id
+    {
+        Id result = Make(w, SequenceNode, w.Tree[last].TypeId, first, last);
+        w.Tree[result].Flags = w.Tree[last].Flags & (LValue | Expiring);
+        return result;
+    }
+
     auto FoldTree(Workspace& w, const FoldPlan& plan) noexcept -> Id
     {
         Id saved = w.Expansion;
@@ -570,6 +577,8 @@ export namespace luna::native
             Id value = Unary(w);
             if (w.Position != plan.Limit) Fail(w, "invalid fold operand");
             if (!result) result = value;
+            else if (plan.Op == ',')
+                result = plan.Right ? Sequence(w, value, result) : Sequence(w, result, value);
             else
             {
                 if (plan.Op == Both || plan.Op == Either)
@@ -583,7 +592,8 @@ export namespace luna::native
         }
         w.Expansion = saved;
         w.Position = plan.End + 1;
-        return result ? result : Value(w, Boolean, plan.Op == Both);
+        if (result) return result;
+        return Value(w, plan.Op == ',' ? VoidType : Boolean, plan.Op == Both);
     }
 
     // Deduced lambdas are type-checked in their own parameter scope. A
@@ -1293,7 +1303,7 @@ export namespace luna::native
             if (type && Take(w, ')')) return Convert(w, type, Unary(w));
             w.Position = start;
             Id value = Expression(w, 1);
-            while (Take(w, ',')) value = Make(w, SequenceNode, w.Tree[value].TypeId, value, Expression(w, 1));
+            while (Take(w, ',')) value = Sequence(w, value, Expression(w, 1));
             Need(w, ')');
             return value;
         }

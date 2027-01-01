@@ -3937,7 +3937,7 @@ export namespace luna::native
             Id before = i == start ? 0 : w.Stream[i - 1].Kind;
             Id after = i + 1 == end ? 0 : w.Stream[i + 1].Kind;
             Id op = before ? before : after;
-            if (Precedence(op) < 3 || (before && after && before != after)) continue;
+            if ((op != ',' && Precedence(op) < 3) || (before && after && before != after)) continue;
             Id a = before ? PackIn(w, start, i - 1, false) : 0;
             Id b = after ? PackIn(w, i + 2, end, false) : 0;
             if ((!a && !b) || (a && b)) return Fail(w, "expected one unexpanded operand in fold");
@@ -3952,7 +3952,7 @@ export namespace luna::native
                 plan.Initial = a ? i + 2 : start;
                 plan.InitialEnd = a ? end : i - 1;
             }
-            if (!plan.Count && !plan.Initial && op != Both && op != Either)
+            if (!plan.Count && !plan.Initial && op != Both && op != Either && op != ',')
                 return Fail(w, "fold needs a nonempty pack or an initializer");
             return true;
         }
@@ -4323,6 +4323,26 @@ export namespace luna::native
         Id saved = w.Expansion;
         Id type = Boolean;
         Word result = plan.Op == Both;
+        if (plan.Op == ',')
+        {
+            // The built-in comma operator always sequences left to right,
+            // including a right fold. An empty unary comma fold is void.
+            type = VoidType;
+            Id count = plan.Count + (plan.Initial ? 1 : 0);
+            for (Id i = 0; i < count && !w.Status; ++i)
+            {
+                bool initial = plan.Initial && i == (plan.Right ? plan.Count : 0);
+                w.Expansion = initial ? saved : i + (plan.Initial && !plan.Right ? 0 : 1);
+                w.Position = initial ? plan.Initial : plan.First;
+                result = ConstAtom(w, &type);
+                if (w.Position != (initial ? plan.InitialEnd : plan.Limit))
+                    Fail(w, "invalid constant comma fold operand");
+            }
+            w.Expansion = saved;
+            w.Position = plan.End + 1;
+            if (resultType) *resultType = type;
+            return result;
+        }
         if (plan.Initial)
         {
             w.Position = plan.Initial;

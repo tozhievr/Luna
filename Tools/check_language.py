@@ -2036,6 +2036,16 @@ def check(folder, driver):
         int main() { Indices<17, 25> values; return sum(values); }
     """)
 
+    program("""
+        template<class... T> constexpr int last(T... values) { return (values, ...); }
+        static_assert(last(2, 7, 42) == 42);
+        int result;
+        int append(int value) { return result = 10 * result + value; }
+        template<class... T> void fill(T... v) { (append(v), ...); }
+        template<class... T> int finish(T... v) { return (..., append(v)); }
+        int main() { fill(); fill(4); return finish(2); }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
