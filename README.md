@@ -27,6 +27,8 @@
 
 # Luna
 
+**Luna has no preprocessor.** Load named modules with `import` and `export import`. For example, `std.scalar` provides `std::size_t`. Directives, macros and header inclusion are outside the language.
+
 Luna is an independent compiler project from **Luna Labs**. Native Luna compiles contemporary C++ — **C++26** and the **C++29** draft — to static x86-64 images for Linux, Windows, macOS and NextOS. After the first build, Luna rebuilds itself from source and the SDK without libc, an external assembler or a linker.
 
 Luna is a modern-only language. Modules, concepts, compile-time evaluation and the C++26/29 surface are the contract. Older dialects from C++98 through C++23 sit outside that contract. Coverage of the shipping Native compiler and the wider recode samples is written up in [Documentations/en/language.md](Documentations/en/language.md).
