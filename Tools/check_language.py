@@ -1708,6 +1708,13 @@ def check(folder, driver):
         template<class T>int pick(...){return 2;} struct X{using result=int;};
         int main(){return pick<int>(1)+pick<X>(0);}""")
 
+    indexed = """template<class T>struct A{static constexpr int i=1;};
+        template<class T>struct B{static constexpr int i=2;};
+        template<template<class>class... Ts>using Second=Ts...[1]<int>;"""
+    accepts(indexed + "static_assert(Second<A,B>::i==2);")
+    rejects(indexed + "static_assert(Second<A>::i==1);")
+    rejects(indexed + "static_assert(Second<A,B>::i==2);",26)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

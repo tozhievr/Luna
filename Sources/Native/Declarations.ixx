@@ -77,6 +77,26 @@ export namespace luna::native
 
     auto SpliceName(Workspace& w, Id owner) noexcept -> Id;
 
+    auto PackPosition(Workspace& w, Id id) noexcept -> Id;
+
+    auto IndexedTemplate(Workspace& w, Id id) noexcept -> Id
+    {
+        const auto& pack = w.Names[id];
+        if (pack.Kind != PackArgument || !pack.Member) return id;
+        const auto& instance = w.Instances[pack.Member];
+        const auto& pattern = w.Patterns[instance.PatternId];
+        Id slot = TemplateSlot(pattern, pack.Name);
+        if (slot == pattern.Count || !pattern.Templates[slot]) return id;
+        if (Kind(w) == Dots && w.Stream[w.Position + 1].Kind == '[' && !archives.Draft)
+            return Fail(w, "template pack indexing requires C++29");
+        Id index = PackPosition(w, id);
+        if (!index) return id;
+        Id target = static_cast<Id>(instance.Keys[pack.Offset + index - 1]);
+        if (target > w.Symbols || !TemplateMatches(pattern.Templates[slot], w.Names[target].Kind))
+            return Fail(w, "incompatible template pack element");
+        return target;
+    }
+
     auto Qualified(Workspace& w, bool baseMember = false) noexcept -> Id
     {
         Id start = w.Position;
@@ -139,6 +159,7 @@ export namespace luna::native
                 if (!id) id = original;
             }
         }
+        if (w.Names[id].Kind == PackArgument) id = IndexedTemplate(w, id);
         if (Kind(w) == '<' && TemplateName(w.Names[id].Kind)) id = Specialize(w, id);
         while (id && Kind(w) == Qualify)
         {
@@ -7768,6 +7789,9 @@ export namespace luna::native
                             return Limit(w, "template argument pack too large");
                         Word value = pattern.Templates[i] ? Qualified(w)
                             : pattern.Types[i] ? ValueKey(w, pattern.Types[i]) : TypeName(w);
+                        if (pattern.Templates[i] &&
+                            !TemplateMatches(pattern.Templates[i], w.Names[static_cast<Id>(value)].Kind))
+                            return Fail(w, "incompatible template pack argument");
                         if (!pattern.Types[i] && !pattern.Templates[i] && !value)
                             return Fail(w, "expected a pack type");
                         keys[pattern.Count + n++] = value;
