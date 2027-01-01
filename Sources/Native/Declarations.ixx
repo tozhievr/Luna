@@ -154,6 +154,7 @@ export namespace luna::native
     auto Dimensions(Workspace& w, Id type) noexcept -> Id;
     auto SignatureType(Workspace& w, Id result) noexcept -> Id;
     auto ReflectionOperand(Workspace& w) noexcept -> Id;
+    auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
 
     auto ValueKey(Workspace& w, Id expected) noexcept -> Word
     {
@@ -168,7 +169,6 @@ export namespace luna::native
         Id id = Declare(w, w.ScopeId, name, Constant, type, flags);
         w.Names[id].Value = value;
     }
-    auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
 
     // Use a one-based position for both implicit expansion and explicit
     // pack indexing. The parser keeps zero for an unexpanded pack.
@@ -1900,6 +1900,19 @@ export namespace luna::native
         return Fail(w, "unknown data member");
     }
 
+    auto BitMask(Id width) noexcept -> Word
+    {
+        return ~Word(0) >> (64 - width);
+    }
+
+    auto NarrowField(Workspace& w, const Symbol& field, Word value) noexcept -> Word
+    {
+        if (!field.BitWidth) return Truncate(w, value, field.TypeId);
+        Word bits = value & BitMask(field.BitWidth);
+        Word sign = Word(1) << (field.BitWidth - 1);
+        return IsSigned(w, field.TypeId) ? (bits ^ sign) - sign : bits;
+    }
+
     auto ConstMember(Workspace& w, Id symbol, Id* resultType) noexcept -> Word
     {
         const auto& item = w.Names[symbol];
@@ -2021,19 +2034,6 @@ export namespace luna::native
         if (!item || member.Name != name) return 0;
         if (!fields) return member.Value == value;
         return member.TypeId == expected && member.Offset == value;
-    }
-
-    auto BitMask(Id width) noexcept -> Word
-    {
-        return ~Word(0) >> (64 - width);
-    }
-
-    auto NarrowField(Workspace& w, const Symbol& field, Word value) noexcept -> Word
-    {
-        if (!field.BitWidth) return Truncate(w, value, field.TypeId);
-        Word bits = value & BitMask(field.BitWidth);
-        Word sign = Word(1) << (field.BitWidth - 1);
-        return IsSigned(w, field.TypeId) ? (bits ^ sign) - sign : bits;
     }
 
     // Pack small constexpr records by their target layout. Field offsets
