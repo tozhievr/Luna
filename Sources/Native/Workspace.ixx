@@ -370,6 +370,15 @@ export namespace luna::native
         Id Label;
     };
 
+    struct ControlTarget
+    {
+        Id Name;
+        Id Exit;
+        Id Next;
+        Id ExitDepth;
+        Id NextDepth;
+    };
+
     struct ThrownValue
     {
         Id TypeId;
@@ -491,6 +500,8 @@ export namespace luna::native
         Id GuardSlots[4096];
         Id BreakCleanup;
         Id ContinueCleanup;
+        Id TargetCount;
+        ControlTarget Targets[128];
         Id BreakLabel;
         Id ContinueLabel;
         Id Options;
@@ -508,6 +519,7 @@ export namespace luna::native
         Id Recursion;
         Id ConstantReturn;
         Id ConstantFlow;
+        Id ConstantLabel;
         Id ConstantHandlers;
         ThrownValue ConstantException;
         ThrownValue ConstantCaught;

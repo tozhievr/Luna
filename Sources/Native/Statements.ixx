@@ -374,7 +374,7 @@ export namespace luna::native
         Need(w, ';');
     }
 
-    auto Statement(Workspace& w, bool protectedBlock = false) noexcept -> void;
+    auto Statement(Workspace& w, bool protectedBlock = false, Id label = 0) noexcept -> void;
 
     // One cleanup routine per non-trivial payload. This code follows an
     // unconditional exceptional transfer, outside normal control flow.
@@ -914,7 +914,54 @@ export namespace luna::native
         w.Position = list.After;
     }
 
-    auto RangeLoop(Workspace& w, Id top) noexcept -> void
+    // Named transfers may leave nested scopes. Remember the cleanup depth
+    // of each enclosing target, including any for-initializer or range.
+    auto ControlBody(Workspace& w, Id label, bool loop) noexcept -> void
+    {
+        if (label)
+        {
+            if (w.TargetCount == 128)
+            {
+                Limit(w, "too many nested labelled statements");
+                return;
+            }
+            auto& target = w.Targets[w.TargetCount++];
+            target.Name = label;
+            target.Exit = w.BreakLabel;
+            target.Next = loop ? w.ContinueLabel : 0;
+            target.ExitDepth = w.BreakCleanup;
+            target.NextDepth = w.ContinueCleanup;
+        }
+        Body(w);
+        if (label) --w.TargetCount;
+    }
+
+    auto ControlTransfer(Workspace& w) noexcept -> void
+    {
+        bool exit = At(w, "break");
+        ++w.Position;
+        Id depth = exit ? w.BreakCleanup : w.ContinueCleanup;
+        Id target = exit ? w.BreakLabel : w.ContinueLabel;
+        if (archives.Draft && Kind(w) == Identifier)
+        {
+            Id name = Name(w);
+            target = 0;
+            for (Id i = w.TargetCount; i; --i)
+            {
+                const auto& entry = w.Targets[i - 1];
+                if (entry.Name != name) continue;
+                depth = exit ? entry.ExitDepth : entry.NextDepth;
+                target = exit ? entry.Exit : entry.Next;
+                break;
+            }
+        }
+        if (!target) Fail(w, "missing enclosing break or continue target");
+        Need(w, ';');
+        Cleanup(w, depth, false);
+        Jump(w, target);
+    }
+
+    auto RangeLoop(Workspace& w, Id top, Id label) noexcept -> void
     {
         Id declared = TypeName(w);
         Id binding = Kind(w) == '[' && Plain(w, declared) == Auto ? w.Position : 0;
@@ -1000,7 +1047,7 @@ export namespace luna::native
         InitializeLocal(w, item, value);
         Track(w, item);
         if (binding) BindMembers(w, binding, item);
-        Body(w);
+        ControlBody(w, label, true);
         Cleanup(w, w.ContinueCleanup, true);
         Here(w, w.ContinueLabel);
         if (pointer) Generate(w, Make(w, PrefixNode, iterator, Variable(w, cursor), PlusPlus));
@@ -1015,7 +1062,7 @@ export namespace luna::native
         Cleanup(w, entryDepth, true);
     }
 
-    auto Loop(Workspace& w, bool counted, bool after) noexcept -> void
+    auto Loop(Workspace& w, bool counted, bool after, Id label) noexcept -> void
     {
         Id outer = w.ScopeId;
         w.ScopeId = NewScope(w, outer);
@@ -1035,7 +1082,7 @@ export namespace luna::native
             Need(w, '(');
             if (counted && !HeaderHas(w, ';') && HeaderHas(w, ':'))
             {
-                RangeLoop(w, top);
+                RangeLoop(w, top, label);
                 w.BreakCleanup = exitDepth;
                 w.ContinueCleanup = nextDepth;
                 w.ScopeId = outer;
@@ -1072,7 +1119,7 @@ export namespace luna::native
             }
             Need(w, ')');
         }
-        Body(w);
+        ControlBody(w, label, true);
         Here(w, w.ContinueLabel);
         if (after)
         {
@@ -1121,7 +1168,7 @@ export namespace luna::native
         w.ContinueLabel = savedContinue;
     }
 
-    auto Switch(Workspace& w) noexcept -> void
+    auto Switch(Workspace& w, Id label) noexcept -> void
     {
         Id scope = w.ScopeId;
         Id depth = w.CleanupCount;
@@ -1145,7 +1192,7 @@ export namespace luna::native
         FinishExpression(w, true);
         Normalize(w, w.SwitchType);
         Jump(w, dispatch);
-        Body(w);
+        ControlBody(w, label, false);
         Jump(w, w.BreakLabel);
 
         // Placing the tests after the body lets us preserve source-order
@@ -1204,7 +1251,7 @@ export namespace luna::native
         Here(w, label);
     }
 
-    auto Statement(Workspace& w, bool protectedBlock) noexcept -> void
+    auto Statement(Workspace& w, bool protectedBlock, Id label) noexcept -> void
     {
         if (w.Status) return;
         while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '['
@@ -1241,8 +1288,9 @@ export namespace luna::native
         else if (Eat(w, "goto")) NamedTarget(w, false);
         else if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == ':' && !At(w, "default"))
         {
+            Id name = w.Stream[w.Position].Link;
             NamedTarget(w, true);
-            if (Kind(w) != '}') Statement(w);
+            if (Kind(w) != '}') Statement(w, false, name);
         }
         else if (Eat(w, "contract_assert"))
         {
@@ -1270,22 +1318,14 @@ export namespace luna::native
             if (w.Active.Handle) Fail(w, "use co_return in a coroutine");
             else Return(w);
         }
-        else if (Eat(w, "switch")) Switch(w);
+        else if (Eat(w, "switch")) Switch(w, label);
         else if (At(w, "case") || At(w, "default")) Case(w);
         else if (Eat(w, "if")) Conditional(w);
-        else if (Eat(w, "while")) Loop(w, false, false);
-        else if (Eat(w, "for")) Loop(w, true, false);
+        else if (Eat(w, "while")) Loop(w, false, false, label);
+        else if (Eat(w, "for")) Loop(w, true, false, label);
         else if (Eat(w, "template")) ExpansionLoop(w);
-        else if (Eat(w, "do")) Loop(w, false, true);
-        else if (At(w, "break") || At(w, "continue"))
-        {
-            Cleanup(w, At(w, "break") ? w.BreakCleanup : w.ContinueCleanup, false);
-            Id target = At(w, "break") ? w.BreakLabel : w.ContinueLabel;
-            if (!target) Fail(w, "missing break or continue target");
-            ++w.Position;
-            Need(w, ';');
-            Jump(w, target);
-        }
+        else if (Eat(w, "do")) Loop(w, false, true, label);
+        else if (At(w, "break") || At(w, "continue")) ControlTransfer(w);
         else if (Eat(w, "using")) Using(w, 0);
         else if (Eat(w, "typedef")) Typedef(w, 0);
         else if (Eat(w, "enum")) Enumeration(w, 0);

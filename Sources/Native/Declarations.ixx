@@ -1034,7 +1034,15 @@ export namespace luna::native
         return returned;
     }
 
-    auto ConstSwitch(Workspace& w, Word& result, Id& fuel, bool method) noexcept -> bool
+    auto ConsumeFlow(Workspace& w, Id flow, Id label) noexcept -> bool
+    {
+        if (w.ConstantFlow != flow || (w.ConstantLabel && w.ConstantLabel != label)) return false;
+        w.ConstantFlow = 0;
+        w.ConstantLabel = 0;
+        return true;
+    }
+
+    auto ConstSwitch(Workspace& w, Word& result, Id& fuel, bool method, Id label) noexcept -> bool
     {
         Id parent = w.ScopeId;
         w.ScopeId = NewScope(w, parent);
@@ -1066,9 +1074,9 @@ export namespace luna::native
         {
             if (Eat(w, "case"))
             {
-                Word label = ConstExpr(w, 2);
+                Word key = ConstExpr(w, 2);
                 Need(w, ':');
-                if (label == selector) match = w.Position;
+                if (key == selector) match = w.Position;
             }
             else if (Eat(w, "default"))
             {
@@ -1089,8 +1097,7 @@ export namespace luna::native
             else if (Eat(w, "default")) Need(w, ':');
             else if (ConstBlock(w, result, fuel, method))
             {
-                if (w.ConstantFlow == ConstBreak) w.ConstantFlow = 0;
-                else returned = true;
+                returned = !ConsumeFlow(w, ConstBreak, label);
                 break;
             }
         }
@@ -1113,6 +1120,12 @@ export namespace luna::native
                 Limit(w, "constant expression step limit");
                 return false;
             }
+            Id label = 0;
+            if (archives.Draft && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == ':')
+            {
+                label = Name(w);
+                Need(w, ':');
+            }
             if (Eat(w, "throw"))
             {
                 ThrowConstant(w);
@@ -1123,6 +1136,7 @@ export namespace luna::native
             {
                 w.ConstantFlow = At(w, "break") ? ConstBreak : ConstContinue;
                 ++w.Position;
+                w.ConstantLabel = archives.Draft && Kind(w) == Identifier ? Name(w) : 0;
                 Need(w, ';');
                 w.ScopeId = outer;
                 return true;
@@ -1185,7 +1199,7 @@ export namespace luna::native
             }
             else if (Eat(w, "switch"))
             {
-                if (ConstSwitch(w, result, fuel, method))
+                if (ConstSwitch(w, result, fuel, method, label))
                 {
                     w.ScopeId = outer;
                     return true;
@@ -1212,18 +1226,13 @@ export namespace luna::native
                     Id body = w.Position;
                     if (ConstBlock(w, result, fuel, method))
                     {
-                        if (w.ConstantFlow == ConstBreak)
+                        if (ConsumeFlow(w, ConstBreak, label))
                         {
-                            w.ConstantFlow = 0;
                             w.Position = body;
                             Discard(w);
                             break;
                         }
-                        if (w.ConstantFlow == ConstContinue)
-                        {
-                            w.ConstantFlow = 0;
-                            continue;
-                        }
+                        if (ConsumeFlow(w, ConstContinue, label)) continue;
                         w.ScopeId = outer;
                         return true;
                     }
@@ -1276,13 +1285,11 @@ export namespace luna::native
                     w.Position = body;
                     if (ConstBlock(w, result, fuel, method))
                     {
-                        if (w.ConstantFlow == ConstBreak)
+                        if (ConsumeFlow(w, ConstBreak, label))
                         {
-                            w.ConstantFlow = 0;
                             break;
                         }
-                        if (w.ConstantFlow == ConstContinue) w.ConstantFlow = 0;
-                        else
+                        if (!ConsumeFlow(w, ConstContinue, label))
                         {
                             w.ScopeId = outer;
                             return true;

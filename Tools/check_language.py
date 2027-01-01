@@ -1451,6 +1451,27 @@ def check(folder, driver):
         static_assert(parse(-3)==3);int main(){return parse(-42);}""")
     rejects("int f() try {return 1;}")
 
+    program("""constexpr int find(){
+        int n=0;
+        outer: for(int i=0;i<4;++i){
+            for(int j=0;j<10;++j){++n;if(j==2) break outer;}
+        }
+        scan: for(int k=0;k<4;++k){for(;;){n+=10;continue scan;}}
+        return n-1;
+    } static_assert(find()==42); int main(){return find();}""")
+    accepts('void f(int n){s: switch(n){case 1: break s;}}')
+    rejects('void f(int n){s: switch(n){case 1: continue s;}}')
+    rejects('void f(){outer:while(false){} for(;;){break outer;}}')
+    rejects('void f(){outer:for(;;){break outer;}}',revision=26)
+
+    program("""int count; struct Guard{~Guard(){++count;}};
+        int main(){
+            out: for(int i=0;i<3;i++){
+                Guard x; for(;;){ Guard y; if(i==1)break out; continue out; }
+            }
+            return count==4?42:count;
+        }""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
