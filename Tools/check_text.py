@@ -178,7 +178,46 @@ int main()
 }
 """
 
+RETHROW = r"""import std.text;
+
+int released;
+struct Countdown
+{
+    int x;
+    ~Countdown() { released = released * 10 + x; }
+};
+
+void read(int n)
+{
+    Countdown first{1};
+    if (n) throw std::format_error("bad argument");
+}
+
+void relay(int n)
+{
+    Countdown second{2};
+    try { read(n); }
+    catch (std::format_error const&) { throw; }
+}
+
+int main()
+{
+    try
+    {
+        relay(1);
+        return 1;
+    }
+    catch (std::format_error const& err)
+    {
+        if (released != 12) return 2;
+        std::println("{}", err.what());
+    }
+    return 0;
+}
+"""
+
 CASES = (
+    ('Rethrow', RETHROW, b"", b"bad argument\n"),
     ('Print', PRINT, b"result={}\n", "Luna 29 {Moon} 002a\n19 7\ntrue -17 18446744073709551615\n   42 3.14\n3.142\nПривет, мир\nresult=42\n".encode()),
     ('ScanResult', SCANRESULT, b"", b""),
     ('Numbers', NUMBERS, b"", b""),

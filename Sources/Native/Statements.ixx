@@ -721,11 +721,7 @@ export namespace luna::native
     auto Epilogue(Workspace& w) noexcept -> void
     {
         if (w.ExceptionTarget) Emit(w, 0xd231, 2);
-        if (w.Routines[w.Current].Flags & MsAbi)
-        {
-            Emit(w, 0xf87d8b48, 4); // mov rdi,[rbp-8]
-            Emit(w, 0xf0758b48, 4); // mov rsi,[rbp-16]
-        }
+        RestoreNonvolatile(w);
         One(w, 0xc9);
         FrameState(w, 0);
         One(w, 0xc3);

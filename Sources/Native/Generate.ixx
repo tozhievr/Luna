@@ -308,7 +308,8 @@ export namespace luna::native
     auto ProtectedCall(Workspace& w, const Function& fn) noexcept -> bool
     {
         return w.NativeHandlers && fn.Body && !fn.VirtualSlot &&
-            !(fn.Flags & (NoThrow | External | MsAbi | Destructor)) && !IsCoroutine(w, fn);
+            (!(fn.Flags & MsAbi) || (w.Options & WindowsHost)) &&
+            !(fn.Flags & (NoThrow | External | Destructor)) && !IsCoroutine(w, fn);
     }
 
     auto ProtectedEntry(Workspace& w, Function& fn) noexcept -> Id
@@ -439,6 +440,15 @@ export namespace luna::native
                       w.ConstructedBase, w.ConstructedVirtual, true);
     }
 
+    auto RestoreNonvolatile(Workspace& w) noexcept -> void
+    {
+        if (w.Routines[w.Current].Flags & MsAbi)
+        {
+            Emit(w, 0xf87d8b48, 4); // mov rdi,[rbp-8]
+            Emit(w, 0xf0758b48, 4); // mov rsi,[rbp-16]
+        }
+    }
+
     // Release exactly the objects on the exceptional edge. The normal
     // continuation retains its temporaries and its expression stack.
     auto TransferException(Workspace& w, bool delivered = false) noexcept -> void
@@ -481,7 +491,11 @@ export namespace luna::native
         }
         if (w.ActiveHandler) Jump(w, handler.Label);
         else if (!w.ExceptionTarget) Terminate(w);
-        else if (delivered) Emit(w, 0xc3c9, 2);
+        else if (delivered)
+        {
+            RestoreNonvolatile(w);
+            Emit(w, 0xc3c9, 2);
+        }
         else
         {
             // A rethrow can refer to the current catch's storage. Copy it
@@ -494,6 +508,7 @@ export namespace luna::native
             Emit(w, 0xd18948, 3); // mov rcx,rdx
             Emit(w, 0x20e9c148, 4);
             Emit(w, 0xa4f3, 2);
+            RestoreNonvolatile(w);
             Emit(w, 0xc3c9, 2);
             Here(w, uncaught);
             Terminate(w);

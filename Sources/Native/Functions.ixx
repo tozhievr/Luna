@@ -221,7 +221,9 @@ export namespace luna::native
         w.Active = Coroutine{};
         w.Self = 0;
         w.Result = 0;
-        w.Frame = 0;
+        // Reserve Win64's saved RDI and RSI before allocating the slot
+        // for a direct call's hidden exception receiver in R10.
+        w.Frame = (fn.Flags & MsAbi) ? 16 : 0;
         w.Nodes = 0;
         w.Depth = 0;
         w.CleanupCount = 0;
@@ -255,7 +257,6 @@ export namespace luna::native
         {
             // RDI and RSI are nonvolatile for firmware callers.
             Emit(w, 0x5657, 2);
-            w.Frame = 16;
         }
         Emit(w, 0xec8148, 3);
         Id framePatch = w.CodeSize;
