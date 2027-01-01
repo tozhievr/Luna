@@ -35,6 +35,46 @@ export namespace luna::native
         return out;
     }
 
+    auto MachDataSection(Byte* out, Word address, Id offset, Id size, bool zero) noexcept -> void
+    {
+        CopyName(out, zero ? "__bss" : "__data", zero ? 5 : 6);
+        CopyName(out + 16, "__DATA", 6);
+        Little(out + 32, address, 8);
+        Little(out + 40, size, 8);
+        Little(out + 48, offset, 4);
+        Little(out + 52, 3, 4);
+        Little(out + 64, zero ? 1 : 0, 4);
+    }
+
+    // LC_DYLD_INFO_ONLY uses segment-relative offsets. Segment 2 is
+    // __DATA, after __PAGEZERO and __TEXT. Combine adjacent pointers.
+    auto MachRebases(Workspace& w, const Id* base, Id text, Id dataEnd) noexcept -> Id
+    {
+        Id cursor = dataEnd;
+        Id previous = 0;
+        for (Id i = 0; i < w.Fixups; ++i)
+        {
+            const auto& ref = w.References[i];
+            if (!ref.Section) continue;
+            Id site = base[ref.Section] + ref.Site;
+            if (cursor > ImageLimit - 16) return Limit(w, "Mach-O rebase table too large");
+            if (!previous) w.Image[cursor++] = 0x11; // SET_TYPE_IMM POINTER
+            if (site == previous + 8 && w.Image[cursor - 1] < 0x5f)
+                ++w.Image[cursor - 1];
+            else
+            {
+                w.Image[cursor++] = 0x22; // SET_SEGMENT_AND_OFFSET_ULEB
+                cursor += Leb(w.Image + cursor, site - text);
+                w.Image[cursor++] = 0x51; // DO_REBASE_IMM_TIMES 1
+            }
+            previous = site;
+        }
+        if (!previous) return 0;
+        Id end = Align(cursor + 1, 8);
+        while (cursor < end) w.Image[cursor++] = 0; // DONE
+        return end - dataEnd;
+    }
+
     auto MachImage(Workspace& w) noexcept -> Id
     {
         Id text = Align(w.CodeSize, 4096);
@@ -61,11 +101,14 @@ export namespace luna::native
                 if (ref.Section != DataSection && ref.Section != ConstSection)
                     return Fail(w, "invalid data relocation");
                 Id site = base[ref.Section] + ref.Site;
+                if (site < text || site > rw - 8) return Fail(w, "macOS relocation outside data");
                 Word address = DarwinBase + static_cast<Word>(target) + static_cast<int>(ref.Addend);
                 Little(w.Image + site, address, 8);
             }
             else Little(w.Image + ref.Site, target + ref.Addend - ref.Site - 4, 4);
         }
+        Id rebases = MachRebases(w, base, text, rw);
+        if (w.Status) return 0;
         Id commands = 0;
         Id cursor = 32;
         MachSegment(w, cursor, "__PAGEZERO", 0, DarwinBase, 0, 0, 0, 0, 0);
@@ -82,11 +125,27 @@ export namespace luna::native
         ++commands;
         if (w.ReadOnlySize || w.DataSize || w.ZeroSize)
         {
-            MachSegment(w, cursor, "__DATA", DarwinBase + text, image - text, text, rw - text, 3, 3, 0);
+            Id count = (rw > text ? 1 : 0) + (w.ZeroSize ? 1 : 0);
+            Byte* section = MachSegment(w, cursor, "__DATA", DarwinBase + text,
+                image - text, text, rw - text, 3, 3, count) + 72;
+            if (rw > text)
+            {
+                MachDataSection(section, DarwinBase + text, text, rw - text, false);
+                section += 80;
+            }
+            if (w.ZeroSize) MachDataSection(section, DarwinBase + rw, 0, w.ZeroSize, true);
             ++commands;
         }
-        MachSegment(w, cursor, "__LINKEDIT", DarwinBase + image, 4096, rw, 0, 1, 1, 0);
+        Id linkSize = rebases ? Align(rebases, 4096) : 4096;
+        MachSegment(w, cursor, "__LINKEDIT", DarwinBase + image, linkSize, rw, rebases, 1, 1, 0);
         ++commands;
+        if (rebases)
+        {
+            Byte* info = MachCommand(w, cursor, 0x80000022, 48);
+            Little(info + 8, rw, 4);
+            Little(info + 12, rebases, 4);
+            ++commands;
+        }
         Byte* linker = MachCommand(w, cursor, 0xe, 32);
         Little(linker + 8, 12, 4);
         const char* dyld = "/usr/lib/dyld";
@@ -111,7 +170,8 @@ export namespace luna::native
         for (Id i = 0; i < 27; ++i) dylib[24 + i] = static_cast<Byte>(lib[i]);
         ++commands;
         Byte* sym = MachCommand(w, cursor, 2, 24);
-        Little(sym + 8, rw, 4);
+        Little(sym + 8, rw + rebases, 4);
+        Little(sym + 16, rw + rebases, 4);
         ++commands;
         MachCommand(w, cursor, 0xb, 80);
         ++commands;
@@ -124,6 +184,6 @@ export namespace luna::native
         Little(w.Image + 16, commands, 4);
         Little(w.Image + 20, cursor - 32, 4);
         Little(w.Image + 24, 0x00200085, 4);
-        return rw;
+        return rw + rebases;
     }
 }

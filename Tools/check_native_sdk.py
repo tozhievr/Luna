@@ -212,6 +212,47 @@ def check_pe(image):
     assert locations == list(range(locations[0], locations[0] + 521 * 8, 8))
 
 
+def check_macho(image):
+    """Decode the rebase bytecode independently of the compiler."""
+    commands, = unpack_from('<I', image, 16)
+    header = 32
+    segments = []
+    rebase = b''
+    for _ in range(commands):
+        cmd, size = unpack_from('<II', image, header)
+        if cmd == 0x19:
+            segments.append(unpack_from('<16s4Q', image, header + 8))
+        elif cmd == 0x80000022:
+            start, length = unpack_from('<II', image, header + 8)
+            rebase = image[start:start + length]
+        header += size
+    text, data, link = segments[1:]
+    assert data[0].rstrip(b'\0') == b'__DATA' and link[3:] == (start, len(rebase))
+    assert rebase[0] == 0x11 and rebase[-1] == 0
+    i = 1
+    sites = []
+    while rebase[i]:
+        assert rebase[i] == 0x22
+        i += 1
+        offset = shift = 0
+        while True:
+            byte = rebase[i]
+            i += 1
+            offset |= (byte & 127) << shift
+            if not byte & 128:
+                break
+            shift += 7
+        assert 0x51 <= rebase[i] <= 0x5F
+        for _ in range(rebase[i] & 15):
+            assert offset + 8 <= data[4]
+            address, = unpack_from('<Q', image, data[3] + offset)
+            assert text[1] <= address < text[1] + text[2]
+            sites.append(offset)
+            offset += 8
+        i += 1
+    assert sites == list(range(16, 16 + 521 * 8, 8))
+
+
 def check(folder, driver, all_modules):
     def run(*args):
         return execute(folder, driver, '-I', ROOT / 'SDK/Linux', '-I', ROOT / 'SDK/Luna',
@@ -244,6 +285,8 @@ def check(folder, driver, all_modules):
         'int main(){A x; A* p=&x; zero[7136]=1; return p->f520()==520?0:1;}')
     run('--target=windows', 'Methods.cpp', '-o', 'Methods.exe')
     check_pe((folder / 'Methods.exe').read_bytes())
+    run('--target=macos', 'Methods.cpp', '-o', 'Methods.darwin')
+    check_macho((folder / 'Methods.darwin').read_bytes())
     (folder / 'Memory.cpp').write_text(MEMORY)
     program('Memory.cpp')
     (folder / 'Letters.cpp').write_text(LETTERS)
