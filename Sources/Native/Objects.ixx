@@ -15,6 +15,11 @@ export namespace luna::native
         if (!fn.Body && !((fn.Flags & Defaulted) && (fn.Flags & Destructor)))
         {
             auto& symbol = w.Names[fn.SymbolId];
+            if (w.Options & CheckBodies)
+            {
+                fn.Label = LabelId(w);
+                return fn.Label;
+            }
             if (w.Gate && Is(w, symbol.Name, "__luna_nextos_syscall") && fn.Count == 4)
                 return w.Gate;
             // Direct Vela images have no external linker. C linkage gives

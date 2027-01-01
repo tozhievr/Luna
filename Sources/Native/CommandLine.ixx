@@ -91,7 +91,12 @@ export namespace luna::native
                 Usage(w);
                 return 0;
             }
-            else if (EqualOption(option, "-fsyntax-only") || EqualOption(option, "--check")) job.Check = true;
+            else if (EqualOption(option, "-fsyntax-only")) job.Check = true;
+            else if (EqualOption(option, "--check"))
+            {
+                job.Check = true;
+                w.Options |= CheckBodies;
+            }
             else if (EqualOption(option, "-c") || EqualOption(option, "--emit=obj")) job.Object = true;
             else if (EqualOption(option, "-o") && i + 1 < argc && !job.Output) job.Output = argv[++i];
             else if (option[0] == '-' || job.Count == ModuleLimit - 1) return MissingOption(w, option);
@@ -123,6 +128,30 @@ export namespace luna::native
         }
         outputPath = job.Output;
         return -1;
+    }
+
+    // Check local free functions, including foreign adapters. Overload
+    // resolution must run, but imported implementations need not be linked.
+    auto CheckUnit(Workspace& w) noexcept -> int
+    {
+        if (!(w.Options & CheckBodies)) return 0;
+        w.Options |= ObjectFile;
+        w.CodeSize = ObjectStart;
+        w.InitLabel = LabelId(w);
+        Id last = w.Functions;
+        for (Id i = 1; i <= last && !w.Status; ++i)
+        {
+            const auto& fn = w.Routines[i];
+            if (!fn.Body || fn.Owner || fn.Origin) continue;
+            Id file = w.Names[fn.SymbolId].ModuleId;
+            if (file && w.Files[file].Length >= 4 &&
+                Same(w.Files[file].Path + w.Files[file].Length - 4, ".ixx", 4)) continue;
+            Schedule(w, i);
+            if (!w.Status) CompileFunction(w, i);
+        }
+        if (!w.Status) return 0;
+        Report(w);
+        return 1;
     }
 
     auto PrepareCommand(Workspace& w, Invocation& job, Id host, int argc, char** argv) noexcept -> int
@@ -160,7 +189,7 @@ export namespace luna::native
             return 1;
         }
         if (archives.Emit) return PublishInterface(w, job.Output);
-        if (job.Check) return 0;
+        if (job.Check) return CheckUnit(w);
         if (job.Object && job.Count)
         {
             Id entry = EntryPoint(w, "main", 0);
