@@ -4,6 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
+export import std.identity;
 import std.types;
 import std.traits;
 
