@@ -324,6 +324,14 @@ export namespace luna::native
             if (receiver && fn.Owner && !(fn.Flags & Static))
             {
                 Id object = w.Shapes[Decay(w, w.Tree[receiver].TypeId)].Base;
+                const auto& pointer = w.Tree[receiver];
+                bool stable = pointer.Op != AddressNode || Stable(w, pointer.Left);
+                if (stable && (fn.Flags & RValueMethod)) continue;
+                if (!stable && (fn.Flags & LValueMethod))
+                {
+                    if (!(fn.Flags & ReadOnly)) continue;
+                    ++rank;
+                }
                 if (w.Shapes[object].Cv & 1)
                 {
                     if (!(fn.Flags & ReadOnly)) continue;

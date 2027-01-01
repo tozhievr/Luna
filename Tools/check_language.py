@@ -549,6 +549,13 @@ def check(folder, driver):
     }""")
     rejects('static_assert(__builtin_clz(0)==0);')
 
+    program("""struct S {
+        int f() & {return 20;}
+        int f() && {return 22;}
+    };
+    int main(){S s; return s.f()+S{}.f();}""")
+    rejects('struct S{int f() && {return 42;}}; int main(){S s;return s.f();}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

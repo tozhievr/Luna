@@ -74,6 +74,8 @@ export namespace luna::native
     constexpr Id ExplicitMember = 67108864;
     constexpr Id MutableMember = 134217728;
     constexpr Id VolatileMember = 268435456;
+    constexpr Id LValueMethod = 536870912;
+    constexpr Id RValueMethod = 1073741824;
     constexpr Id Variadic = 4194304;
     constexpr Id NoUniqueAddress = 2097152;
     constexpr Id ConstInit = 1048576;

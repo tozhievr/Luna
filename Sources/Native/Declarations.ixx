@@ -3505,7 +3505,8 @@ export namespace luna::native
         Id memberCv = Qualifiers(w);
         if (memberCv & 1) flags |= ReadOnly;
         if (memberCv & 2) flags |= VolatileMember;
-        bool rvalueOnly = !Take(w, '&') && Take(w, Both);
+        if (Take(w, '&')) flags |= LValueMethod;
+        else if (Take(w, Both)) flags |= RValueMethod;
         if (Eat(w, "noexcept"))
         {
             if (Kind(w) != '(') flags |= NoThrow;
@@ -3572,6 +3573,7 @@ export namespace luna::native
                 || prior.ModuleId != w.File) continue;
             const auto& old = w.Routines[prior.Offset];
             if (old.Count != fn.Count || old.Body || old.Owner != fn.Owner) continue;
+            if ((old.Flags ^ fn.Flags) & (ReadOnly | VolatileMember | LValueMethod | RValueMethod)) continue;
             Id i = 0;
             while (i < fn.Count && w.Arguments[old.First + i].TypeId
                 == w.Arguments[fn.First + i].TypeId) ++i;
@@ -3595,7 +3597,7 @@ export namespace luna::native
         {
             if (Eat(w, "default"))
             {
-                if (archives.Draft && owner && rvalueOnly && name == OperatorBase + '=' && fn.Count == 1 &&
+                if (archives.Draft && owner && (flags & RValueMethod) && name == OperatorBase + '=' && fn.Count == 1 &&
                     Unqualified(w, Plain(w, w.Arguments[fn.First].TypeId)) == owner)
                     Fail(w, "defaulted assignment cannot be rvalue-qualified in C++29");
                 if ((name == OperatorBase + PlusPlus || name == OperatorBase + MinusMinus) &&
