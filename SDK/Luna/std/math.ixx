@@ -6,6 +6,7 @@
 
 import pal.config;
 import std.math.fused;
+import std.math.rounding;
 import pal.clock;
 import std.types;
 import std.traits;
@@ -36,91 +37,6 @@ namespace luna::math::detail
     [[nodiscard]] constexpr auto d_abs(double x) noexcept -> double
     {
         return x < 0.0 ? -x : x;
-    }
-
-    [[nodiscard]] constexpr auto d_sqrt_const(double x) noexcept -> double
-    {
-        if (x < 0.0)
-        {
-            return __builtin_nan("");
-        }
-        if (x == 0.0 || __builtin_isinf(x) || __builtin_isnan(x))
-        {
-            return x;
-        }
-        double g = x > 1.0 ? x * 0.5 : 1.0;
-        for (int i = 0; i < 64; ++i)
-        {
-            double next_g = 0.5 * (g + (x / g));
-            if (next_g == g)
-            {
-                break;
-            }
-            g = next_g;
-        }
-        return g;
-    }
-
-    [[nodiscard]] constexpr auto d_floor_const(double x) noexcept -> double
-    {
-        if (__builtin_isnan(x) || __builtin_isinf(x))
-        {
-            return x;
-        }
-        if (d_abs(x) >= 4503599627370496.0)
-        {
-            return x;
-        }
-        long long i = static_cast<long long>(x);
-        double d = static_cast<double>(i);
-        return (d > x) ? (d - 1.0) : d;
-    }
-
-    [[nodiscard]] constexpr auto d_ceil_const(double x) noexcept -> double
-    {
-        if (__builtin_isnan(x) || __builtin_isinf(x))
-        {
-            return x;
-        }
-        if (d_abs(x) >= 4503599627370496.0)
-        {
-            return x;
-        }
-        long long i = static_cast<long long>(x);
-        double d = static_cast<double>(i);
-        return (d < x) ? (d + 1.0) : d;
-    }
-
-    [[nodiscard]] constexpr auto d_trunc_const(double x) noexcept -> double
-    {
-        if (__builtin_isnan(x) || __builtin_isinf(x))
-        {
-            return x;
-        }
-        if (d_abs(x) >= 4503599627370496.0)
-        {
-            return x;
-        }
-        return static_cast<double>(static_cast<long long>(x));
-    }
-
-    [[nodiscard]] constexpr auto d_round_const(double x) noexcept -> double
-    {
-        if (__builtin_isnan(x) || __builtin_isinf(x))
-        {
-            return x;
-        }
-        if (d_abs(x) >= 4503599627370496.0)
-        {
-            return x;
-        }
-        double t = d_trunc_const(x);
-        double frac = x - t;
-        if (x >= 0.0)
-        {
-            return frac >= 0.5 ? (t + 1.0) : t;
-        }
-        return frac <= -0.5 ? (t - 1.0) : t;
     }
 
     [[nodiscard]] constexpr auto d_ldexp(double x, int exp) noexcept -> double
@@ -209,7 +125,7 @@ namespace luna::math::detail
         {
             return 0.0;
         }
-        double const fl = d_floor_const(x);
+        double const fl = integral_value(x, 1);
         int const i = static_cast<int>(fl);
         double const f = (x - fl) * ln2;
         double s = 1.0;
@@ -224,7 +140,7 @@ namespace luna::math::detail
 
     [[nodiscard]] constexpr auto reduce_half_pi(double x, int& quad) noexcept -> double
     {
-        double const k = d_round_const(x / half_pi);
+        double const k = integral_value(x / half_pi, 5);
         quad = static_cast<int>(static_cast<long long>(k)) & 3;
         constexpr double hp1 = 1.5707963267948966;
         constexpr double hp2 = 6.123233995736766e-17;
@@ -534,17 +450,12 @@ export namespace std
     {
         if consteval
         {
-            return luna::math::detail::d_sqrt_const(x);
+            auto bits = luna::math::detail::root_bits(__builtin_bit_cast(unsigned long long, x), 52, 2047);
+            return __builtin_bit_cast(double, static_cast<unsigned long long>(bits));
         }
         else
         {
-            if (x < 0.0)
-            {
-                return __builtin_nan("");
-            }
-            double out = 0.0;
-            __asm__ volatile("vsqrtsd %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
+            return __builtin_sqrt(x);
         }
     }
 
@@ -552,17 +463,12 @@ export namespace std
     {
         if consteval
         {
-            return static_cast<float>(luna::math::detail::d_sqrt_const(static_cast<double>(x)));
+            auto bits = luna::math::detail::root_bits(__builtin_bit_cast(unsigned, x), 23, 255);
+            return __builtin_bit_cast(float, static_cast<unsigned>(bits));
         }
         else
         {
-            if (x < 0.0f)
-            {
-                return __builtin_nanf("");
-            }
-            float out = 0.0f;
-            __asm__ volatile("vsqrtss %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
+            return __builtin_sqrtf(x);
         }
     }
 
@@ -584,30 +490,12 @@ export namespace std
 
     [[nodiscard]] constexpr auto floor(double x) noexcept -> double
     {
-        if consteval
-        {
-            return luna::math::detail::d_floor_const(x);
-        }
-        else
-        {
-            double out = 0.0;
-            __asm__ volatile("vroundsd $1, %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
-        }
+        return luna::math::detail::round_value<1, double>(x);
     }
 
     [[nodiscard]] constexpr auto floor(float x) noexcept -> float
     {
-        if consteval
-        {
-            return static_cast<float>(luna::math::detail::d_floor_const(static_cast<double>(x)));
-        }
-        else
-        {
-            float out = 0.0f;
-            __asm__ volatile("vroundss $1, %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
-        }
+        return luna::math::detail::round_value<1, float>(x);
     }
 
     [[nodiscard]] constexpr auto floor(long double x) noexcept -> long double
@@ -622,30 +510,12 @@ export namespace std
 
     [[nodiscard]] constexpr auto ceil(double x) noexcept -> double
     {
-        if consteval
-        {
-            return luna::math::detail::d_ceil_const(x);
-        }
-        else
-        {
-            double out = 0.0;
-            __asm__ volatile("vroundsd $2, %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
-        }
+        return luna::math::detail::round_value<2, double>(x);
     }
 
     [[nodiscard]] constexpr auto ceil(float x) noexcept -> float
     {
-        if consteval
-        {
-            return static_cast<float>(luna::math::detail::d_ceil_const(static_cast<double>(x)));
-        }
-        else
-        {
-            float out = 0.0f;
-            __asm__ volatile("vroundss $2, %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
-        }
+        return luna::math::detail::round_value<2, float>(x);
     }
 
     [[nodiscard]] constexpr auto ceil(long double x) noexcept -> long double
@@ -660,30 +530,12 @@ export namespace std
 
     [[nodiscard]] constexpr auto trunc(double x) noexcept -> double
     {
-        if consteval
-        {
-            return luna::math::detail::d_trunc_const(x);
-        }
-        else
-        {
-            double out = 0.0;
-            __asm__ volatile("vroundsd $3, %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
-        }
+        return luna::math::detail::round_value<3, double>(x);
     }
 
     [[nodiscard]] constexpr auto trunc(float x) noexcept -> float
     {
-        if consteval
-        {
-            return static_cast<float>(luna::math::detail::d_trunc_const(static_cast<double>(x)));
-        }
-        else
-        {
-            float out = 0.0f;
-            __asm__ volatile("vroundss $3, %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
-        }
+        return luna::math::detail::round_value<3, float>(x);
     }
 
     [[nodiscard]] constexpr auto trunc(long double x) noexcept -> long double
@@ -698,30 +550,12 @@ export namespace std
 
     [[nodiscard]] constexpr auto rint(double x) noexcept -> double
     {
-        if consteval
-        {
-            return luna::math::detail::d_round_const(x);
-        }
-        else
-        {
-            double out = 0.0;
-            __asm__ volatile("vroundsd $4, %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
-        }
+        return luna::math::detail::round_value<4, double>(x);
     }
 
     [[nodiscard]] constexpr auto rint(float x) noexcept -> float
     {
-        if consteval
-        {
-            return static_cast<float>(luna::math::detail::d_round_const(static_cast<double>(x)));
-        }
-        else
-        {
-            float out = 0.0f;
-            __asm__ volatile("vroundss $4, %1, %1, %0" : "=x"(out) : "x"(x));
-            return out;
-        }
+        return luna::math::detail::round_value<4, float>(x);
     }
 
     [[nodiscard]] constexpr auto rint(long double x) noexcept -> long double
@@ -731,12 +565,12 @@ export namespace std
 
     [[nodiscard]] constexpr auto nearbyint(double x) noexcept -> double
     {
-        return std::rint(x);
+        return luna::math::detail::round_value<12, double>(x);
     }
 
     [[nodiscard]] constexpr auto nearbyint(float x) noexcept -> float
     {
-        return std::rint(x);
+        return luna::math::detail::round_value<12, float>(x);
     }
 
     [[nodiscard]] constexpr auto nearbyint(long double x) noexcept -> long double
@@ -746,40 +580,12 @@ export namespace std
 
     [[nodiscard]] constexpr auto round(double x) noexcept -> double
     {
-        if (__builtin_isnan(x) || __builtin_isinf(x))
-        {
-            return x;
-        }
-        if (fabs(x) >= 4503599627370496.0)
-        {
-            return x;
-        }
-        double const t = std::trunc(x);
-        double const frac = x - t;
-        if (x >= 0.0)
-        {
-            return frac >= 0.5 ? (t + 1.0) : t;
-        }
-        return frac <= -0.5 ? (t - 1.0) : t;
+        return luna::math::detail::integral_value(x, 5);
     }
 
     [[nodiscard]] constexpr auto round(float x) noexcept -> float
     {
-        if (__builtin_isnan(x) || __builtin_isinf(x))
-        {
-            return x;
-        }
-        if (fabs(x) >= 8388608.0f)
-        {
-            return x;
-        }
-        float const t = std::trunc(x);
-        float const frac = x - t;
-        if (x >= 0.0f)
-        {
-            return frac >= 0.5f ? (t + 1.0f) : t;
-        }
-        return frac <= -0.5f ? (t - 1.0f) : t;
+        return luna::math::detail::integral_value(x, 5);
     }
 
     [[nodiscard]] constexpr auto round(long double x) noexcept -> long double

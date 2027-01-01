@@ -233,12 +233,73 @@ def sdk_fma(folder, driver, sdk):
     print(f'SDK std::fma passed {count} comparisons, including cancellation and four rounding modes')
 
 
+def sdk_rounding(folder, driver, sdk):
+    source = '''import std.math;
+        static_assert(std::sqrt(0x1p-1074) == 0x1p-537);
+        static_assert(std::sqrt(0x1p1000) == 0x1p500);
+        static_assert(__builtin_bit_cast(unsigned, std::sqrt(2.f)) == 0x3fb504f3u);
+        static_assert(__builtin_bit_cast(unsigned long long, std::sqrt(2.)) == 0x3ff6a09e667f3bcdull);
+        static_assert(std::rint(2.5) == 2.0 && std::round(2.5) == 3.0);
+        static_assert(std::signbit(std::ceil(-0.25)) && std::isnan(std::sqrt(-1.0)));
+        static_assert(std::isinf(__builtin_huge_val()) && !std::isnormal(0.0f));
+    '''
+    operations = ('sqrt', 'floor', 'ceil', 'trunc', 'round', 'rint', 'nearbyint')
+    for name, suffix, _, _ in TYPES:
+        for op in operations:
+            source += f'extern "C" {name} {suffix}{op}({name} x){{return std::{op}(x);}}\n'
+        source += (f'extern "C" int {suffix}class({name} x){{return std::fpclassify(x)'
+                   '+(std::signbit(x)?8:0);}\n')
+    system = c.CDLL('libm.so.6')
+    previous = system.fegetround()
+    count = 0
+    features = inspect(folder, driver)[2]
+    for i, (arch, required) in enumerate((('x86-64', 'sse2'), ('x86-64-v2', 'sse4.1'), ('x86-64-v3', 'avx'))):
+        flags = ['-march=' + arch, f'--stdlib-dir={sdk}']
+        assembly, library = compile_unit(folder, f'round{i}', driver, flags, source, required in features)
+        for op in ('ss', 'sd'):
+            assert ('sqrt' + op in assembly)
+            assert ('round' + op in assembly) == (i > 0)
+            assert ('vround' + op in assembly) == ('vsqrt' + op in assembly) == (i == 2)
+        if not library:
+            continue
+        for _, suffix, scalar, k in TYPES:
+            minimum = 2.**(-126 if suffix == 'f' else -1022)
+            cases = [0., -0., 0.5, -0.5, 1.5, -1.5, 2.5, -2.5, math.inf, -math.inf, math.nan,
+                     minimum, -minimum, 0.5 * minimum, -0.5 * minimum]
+            cases += [v for triple in values(suffix, scalar, k) for v in triple]
+            classify = getattr(library, suffix + 'class')
+            classify.argtypes = [scalar]
+            classify.restype = c.c_int
+            for x in cases:
+                category = (0 if math.isnan(x) else 1 if math.isinf(x) else 2 if x == 0.
+                            else 3 if abs(x) < minimum else 4)
+                expected = category + (8 if math.copysign(1., x) < 0 else 0)
+                assert classify(x) == expected, (arch, suffix, x, expected, classify(x))
+            for op in operations:
+                target = getattr(library, suffix + op)
+                reference_fn = getattr(system, op + ('f' if suffix == 'f' else ''))
+                target.argtypes = reference_fn.argtypes = [scalar]
+                target.restype = reference_fn.restype = scalar
+                try:
+                    for mode in (0, 0x400, 0x800, 0xc00):
+                        assert system.fesetround(mode) == 0
+                        for x in cases:
+                            actual = target(x)
+                            expected = reference_fn(x)
+                            assert same(suffix, actual, expected), (arch, mode, suffix, op, x, actual, expected)
+                            count += 1
+                finally:
+                    assert system.fesetround(previous) == 0
+    print(f'Classification, square root and rounding passed {count} arithmetic comparisons')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--driver', type=Path, default=ROOT / 'build/luna')
     parser.add_argument('--sdk', type=Path, default=ROOT / 'SDK/Luna')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='luna-floating-') as tmp:
+        sdk_rounding(Path(tmp), args.driver.resolve(), args.sdk.resolve())
         scalar_tests(Path(tmp), args.driver.resolve())
         register_tests(Path(tmp), args.driver.resolve())
         sdk_fma(Path(tmp), args.driver.resolve(), args.sdk.resolve())
