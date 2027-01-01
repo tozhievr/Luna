@@ -351,6 +351,65 @@ export namespace luna::native
         return done;
     }
 
+    auto DestroyPrefix(Workspace& w, Id type, Id address, Id last, bool primary,
+                       Id shared, bool explicitCtor) noexcept -> void
+    {
+        for (Id i = last; i && !w.Status; i = w.Names[i].Previous)
+        {
+            const auto& field = w.Names[i];
+            if (field.VirtualBase || !Nontrivial(w, field.TypeId)) continue;
+            FrameLoad(w, ULong, address);
+            Offset(w, field.Offset);
+            Destroy(w, field.TypeId, (field.Flags & SecondaryBase) != 0);
+        }
+        if (primary)
+        {
+            FrameLoad(w, ULong, address);
+            Destroy(w, w.Shapes[type].Base, true);
+        }
+        if (shared)
+        {
+            Id done = explicitCtor ? SkipSharedBases(w, type) : 0;
+            for (Id i = shared; i && !w.Status; i = w.Names[i].Previous)
+            {
+                const auto& entry = w.Names[i];
+                if (!Nontrivial(w, entry.TypeId)) continue;
+                FrameLoad(w, ULong, address);
+                Offset(w, entry.Offset);
+                Destroy(w, entry.TypeId, true);
+            }
+            if (done) Here(w, done);
+        }
+    }
+
+    auto CancelPartial(Workspace& w, const PartialObject& part) noexcept -> void
+    {
+        if (!part.Address) return;
+        const auto& shape = w.Shapes[part.TypeId];
+        if (shape.Kind == RecordType)
+        {
+            DestroyPrefix(w, part.TypeId, part.Address, part.Last, part.Primary, part.VirtualTail, false);
+            return;
+        }
+        if (!part.Cursor) return;
+        // The cursor points at the element whose constructor failed.
+        FrameLoad(w, ULong, part.Address);
+        Push(w);
+        FrameLoad(w, ULong, part.Cursor);
+        Id again = LabelId(w);
+        Id done = LabelId(w);
+        Here(w, again);
+        Emit(w, 0x24043b48, 4);
+        Emit(w, 0x840f, 2);
+        Relative(w, done);
+        Emit(w, 0x2d48, 2);
+        Emit(w, w.Shapes[shape.Base].Size, 4);
+        Destroy(w, shape.Base);
+        Jump(w, again);
+        Here(w, done);
+        Pop(w, 0);
+    }
+
     // On constructor failure the complete object never became live.
     // Unwind its fully initialized subobjects in reverse declaration order.
     auto CancelConstruction(Workspace& w) noexcept -> void
@@ -376,32 +435,8 @@ export namespace luna::native
             else Destroy(w, fn.Owner);
             return;
         }
-        for (Id i = w.ConstructedField; i && !w.Status; i = w.Names[i].Previous)
-        {
-            const auto& field = w.Names[i];
-            if (field.VirtualBase || !Nontrivial(w, field.TypeId)) continue;
-            FrameLoad(w, ULong, w.Names[w.Self].Offset);
-            Offset(w, field.Offset);
-            Destroy(w, field.TypeId, (field.Flags & SecondaryBase) != 0);
-        }
-        if (w.ConstructedBase)
-        {
-            FrameLoad(w, ULong, w.Names[w.Self].Offset);
-            Destroy(w, w.Shapes[fn.Owner].Base, true);
-        }
-        if (w.ConstructedVirtual)
-        {
-            Id done = SkipSharedBases(w, fn.Owner);
-            for (Id i = w.ConstructedVirtual; i && !w.Status; i = w.Names[i].Previous)
-            {
-                const auto& entry = w.Names[i];
-                if (!Nontrivial(w, entry.TypeId)) continue;
-                FrameLoad(w, ULong, w.Names[w.Self].Offset);
-                Offset(w, entry.Offset);
-                Destroy(w, entry.TypeId, true);
-            }
-            Here(w, done);
-        }
+        DestroyPrefix(w, fn.Owner, w.Names[w.Self].Offset, w.ConstructedField,
+                      w.ConstructedBase, w.ConstructedVirtual, true);
     }
 
     // Release exactly the objects on the exceptional edge. The normal
@@ -412,11 +447,16 @@ export namespace luna::native
         Id depth = w.Depth;
         AdjustStack(w, depth, false);
         bool cancel = !w.ActiveHandler && (w.ConstructedField || w.ConstructedBase || w.ConstructedVirtual);
-        if (w.CleanupCount > handler.Depth || w.TemporaryCount || cancel || w.AllocationGuard)
+        bool partial = false;
+        for (Id i = 0; i < w.InitializationDepth; ++i)
+            if (w.Partial[i].Address) partial = true;
+        if (w.CleanupCount > handler.Depth || w.TemporaryCount || cancel || w.AllocationGuard || partial)
         {
             Push(w);
             One(w, 0x52);
             ++w.Depth;
+            // Subobjects still live in the storage guarded by operator delete.
+            for (Id i = w.InitializationDepth; i && !w.Status; --i) CancelPartial(w, w.Partial[i - 1]);
             if (w.AllocationGuard)
             {
                 // A second exception during unwinding terminates execution.
@@ -741,6 +781,7 @@ export namespace luna::native
             Limit(w, "initialization recursion limit");
             return;
         }
+        w.Partial[w.InitializationDepth] = PartialObject{};
         ++w.InitializationDepth;
         InitializeObject(w, type, init, zero, base);
         --w.InitializationDepth;
@@ -1117,15 +1158,27 @@ export namespace luna::native
             Id ctor = Select(w, Find(w, shape.Scope, OperatorBase + '{'), 0);
             if (w.Routines[ctor].Flags & Defaulted) construct = false;
         }
+        auto& part = w.Partial[w.InitializationDepth - 1];
+        if (!construct && (w.ActiveHandler || w.ExceptionTarget) && Nontrivial(w, type))
+        {
+            part.TypeId = type;
+            part.Address = FrameSpace(w, ULong);
+            Emit(w, 0x24048b48, 4);
+            FrameStore(w, ULong, part.Address);
+            if (shape.Kind == ArrayType) part.Cursor = FrameSpace(w, ULong);
+        }
         if (!construct && !base && shape.VirtualBases)
         {
             for (Id i = shape.VirtualBases; i && !w.Status; i = w.Names[i].Member)
             {
                 const auto& entry = w.Names[i];
-                if (!NeedsInitialization(w, entry.TypeId)) continue;
-                Emit(w, 0x24048b48, 4);
-                Offset(w, entry.Offset);
-                Initialize(w, entry.TypeId, 0, false, true);
+                if (NeedsInitialization(w, entry.TypeId))
+                {
+                    Emit(w, 0x24048b48, 4);
+                    Offset(w, entry.Offset);
+                    Initialize(w, entry.TypeId, 0, false, true);
+                }
+                part.VirtualTail = i;
             }
         }
         if (construct)
@@ -1183,6 +1236,7 @@ export namespace luna::native
                     Store(w, ULong);
                 }
             }
+            part.Primary = shape.Base && !shape.VirtualBase;
             Id receiver = 0;
             for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
             {
@@ -1223,10 +1277,15 @@ export namespace luna::native
                     value = DefaultExpression(w, field.Init, field.Scope, field.ModuleId);
                     w.Self = outer;
                 }
-                else if (!value && !NeedsInitialization(w, field.TypeId)) continue;
+                else if (!value && !NeedsInitialization(w, field.TypeId))
+                {
+                    part.Last = id;
+                    continue;
+                }
                 Emit(w, 0x24048b48, 4);
                 Offset(w, field.Offset);
                 InitializeMember(w, field, value, false);
+                part.Last = id;
                 if (shape.Flags & UnionType) break;
             }
         }
@@ -1238,6 +1297,7 @@ export namespace luna::native
                 Emit(w, 0x24048b48, 4);
                 Offset(w, i * w.Shapes[shape.Base].Size);
                 Id value = TakeElement(w, shape.Base, next);
+                if (part.Cursor) FrameStore(w, ULong, part.Cursor);
                 Initialize(w, shape.Base, value, false);
             }
             if (i < shape.Count && NeedsInitialization(w, shape.Base))
@@ -1251,6 +1311,7 @@ export namespace luna::native
                 Offset(w, i * w.Shapes[shape.Base].Size);
                 Id again = LabelId(w);
                 Here(w, again);
+                if (part.Cursor) FrameStore(w, ULong, part.Cursor);
                 Push(w);
                 Initialize(w, shape.Base, 0, false);
                 Pop(w, 0);

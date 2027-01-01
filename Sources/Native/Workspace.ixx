@@ -259,6 +259,19 @@ export namespace luna::native
         Word Value;
     };
 
+    // The completed prefix of an object with an implicit constructor.
+    // These are compiler-side records. A loop over an array also needs
+    // the address of the current element in the generated stack frame.
+    struct PartialObject
+    {
+        Id TypeId;
+        Id Address;
+        Id VirtualTail;
+        Id Last;
+        Id Cursor;
+        bool Primary;
+    };
+
     struct Materialized
     {
         Id Object;
@@ -550,6 +563,7 @@ export namespace luna::native
         Id ReflectionCount;
         Id Reflections[SymbolLimit];
         Id InitializationDepth;
+        PartialObject Partial[128];
         Id PatternCount;
         Id InstanceCount;
         Id ActiveInstance;

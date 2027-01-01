@@ -1942,6 +1942,35 @@ def check(folder, driver):
         rejects(diamond + "struct E : D, A {}; int main() { E v; A* a = &v; }", revision)
         rejects(diamond + "struct E : B { virtual int f() { return 0; } };", revision)
 
+    program("""
+        int n;
+        struct A { A() { n = 1; } ~A() { n += 41; } };
+        struct B : virtual A { B() { throw 3; } };
+        struct D : B {};
+        int main() { try { D d; } catch (int) { return n; } return 1; }
+    """)
+    program("""
+        int n;
+        struct A { A() { n = 1; } ~A() { n += 41; } };
+        struct B : virtual A { B() {} };
+        struct D : B { D() { throw 3; } };
+        int main() { try { D d; } catch (int) { return n; } return 1; }
+    """)
+    program("""
+        int seen; int result;
+        struct Guard {
+            int i;
+            Guard() : i(++seen) { if (i == 4) throw 1; }
+            ~Guard() { result = result * 10 + i; }
+        };
+        struct Group { Guard a; Guard values[5]; };
+        int main() {
+            try { Group g; }
+            catch (int) { return seen == 4 && result == 321 ? 42 : 2; }
+            return 1;
+        }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
