@@ -9,7 +9,7 @@ import pal.clock;
 import std.types;
 import std.traits;
 import std.utility;
-import std.limits;
+export import std.limits;
 import std.exception;
 import std.memory;
 import std.vocab;

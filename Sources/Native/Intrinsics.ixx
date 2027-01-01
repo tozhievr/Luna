@@ -14,6 +14,8 @@ export namespace luna::native
     constexpr Id SwapBytes = 1094;
     constexpr Id SwapWide = 1095;
     constexpr Id AbsInt = 1096;
+    constexpr Id Population = 1097;
+    constexpr Id PopulationWide = 1098;
     constexpr Id CountZeros = 1100;
     constexpr Id Fence = 1101;
     constexpr Id AtomicLoad = 1102;
@@ -34,6 +36,8 @@ export namespace luna::native
     auto Builtin(Workspace& w) noexcept -> Id
     {
         if (Kind(w) != Identifier || w.Source[w.Stream[w.Position].Begin] != '_') return 0;
+        if (Eat(w, "__builtin_popcount")) return Population;
+        if (Eat(w, "__builtin_popcountll")) return PopulationWide;
         if (Eat(w, "__builtin_clz")) return Leading;
         if (Eat(w, "__builtin_clzll")) return LeadingWide;
         if (Eat(w, "__builtin_abs")) return AbsInt;

@@ -2684,6 +2684,33 @@ export namespace luna::native
             return !Nontrivial(w, type);
         }
         if (Eat(w, "nullptr")) return 0;
+        if (At(w, "__builtin_popcount") || At(w, "__builtin_popcountll") ||
+            At(w, "__builtin_clz") || At(w, "__builtin_clzll") ||
+            At(w, "__builtin_ctz") || At(w, "__builtin_ctzll"))
+        {
+            bool count = At(w, "__builtin_popcount") || At(w, "__builtin_popcountll");
+            bool leading = At(w, "__builtin_clz") || At(w, "__builtin_clzll");
+            bool wide = At(w, "__builtin_popcountll") || At(w, "__builtin_clzll") || At(w, "__builtin_ctzll");
+            ++w.Position;
+            Need(w, '(');
+            Word value = ConstExpr(w, 2);
+            Need(w, ')');
+            if (!wide) value = static_cast<Id>(value);
+            Id bits = 0;
+            if (count)
+            {
+                for (; value; value &= value - 1) ++bits;
+                return bits;
+            }
+            if (!value) return Fail(w, "zero is invalid for a bit scan");
+            Word mask = leading ? (1ull << (wide ? 63 : 31)) : 1;
+            while (!(value & mask))
+            {
+                ++bits;
+                mask = leading ? mask >> 1 : mask << 1;
+            }
+            return bits;
+        }
         if (Eat(w, "__BYTE_ORDER__") || Eat(w, "__ORDER_LITTLE_ENDIAN__")) return 1234;
         if (Eat(w, "__ORDER_BIG_ENDIAN__")) return 4321;
         if (Take(w, PlusPlus) || Take(w, MinusMinus))

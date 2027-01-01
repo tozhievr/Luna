@@ -1135,6 +1135,21 @@ export namespace luna::native
                 Fetch(w, node.TypeId);
             }
         }
+        else if (op == Population || op == PopulationWide)
+        {
+            // Clear the lowest set bit per iteration, without requiring
+            // the optional POPCNT extension on the target processor.
+            Generate(w, node.Left);
+            if (op == PopulationWide) One(w, 0x48);
+            Emit(w, 0xc289, 2);       // mov edx,eax
+            Emit(w, 0xc031, 2);       // xor eax,eax
+            Emit(w, 0xd28548, 3);     // test rdx,rdx
+            Emit(w, 0x0b74, 2);       // jz done
+            Emit(w, 0xff4a8d48, 4);   // lea rcx,[rdx-1]
+            Emit(w, 0xc0ff, 2);       // inc eax
+            Emit(w, 0xca2148, 3);     // and rdx,rcx
+            Emit(w, 0xf575, 2);       // jnz loop
+        }
         else if (op == Leading || op == LeadingWide)
         {
             Generate(w, node.Left);

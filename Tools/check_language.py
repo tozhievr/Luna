@@ -538,6 +538,17 @@ def check(folder, driver):
     static_assert(std::clamp(5,1,4)==4);
     static_assert(std::gcd(27,18)==9 && std::gcd(-27,18)==9);""")
 
+    program("""import std.math;
+    static_assert(std::rotl(1u,5)==32u && std::bit_floor(25u)==16u);
+    static_assert(std::popcount(0x5au)==4 && std::popcount(0ull)==0);
+    static_assert(std::countl_zero(1ull)==63 && std::countr_zero(16u)==4);
+    int ones(unsigned long long x){return std::popcount(x);}
+    int main(){
+        return ones(0)==0 && ones(0xffffffffffffffffull)==64 &&
+               std::popcount(0x80000001u)==2 ? 42 : 1;
+    }""")
+    rejects('static_assert(__builtin_clz(0)==0);')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
