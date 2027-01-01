@@ -90,8 +90,10 @@ export namespace luna::native
                 continue;
             }
             Id init = 0;
+            Id initializer = 0;
             if (Take(w, '=') || Kind(w) == '{')
             {
+                initializer = w.Position;
                 Id element = w.Shapes[type].Base;
                 bool infer = w.Shapes[type].Kind == ArrayType && !w.Shapes[type].Count &&
                     Kind(w) == '{' && !((element == Char || element == UChar) &&
@@ -117,7 +119,23 @@ export namespace luna::native
                 if (w.Shapes[type].Kind == ReferenceType) type = ReferenceTo(w, w.Tree[init].TypeId);
                 else type = Decay(w, w.Tree[init].TypeId);
             }
+            bool folded = initializer && (flags & Immediate) && w.Shapes[type].Kind == RecordType
+                && w.Shapes[type].Size <= 8 && w.Stream[initializer].Kind != '{';
+            Word value = 0;
+            if (folded)
+            {
+                Id resume = w.Position;
+                w.Position = initializer;
+                value = ConstExpr(w, 2);
+                if (w.Position != resume) Fail(w, "invalid constexpr initializer");
+                w.Position = resume;
+            }
             Id local = BindLocal(w, name, type, alignment);
+            if (folded)
+            {
+                w.Names[local].Flags |= Immediate;
+                w.Names[local].Value = value;
+            }
             auto& plan = w.Leaf;
             if (plan.Count < 2 && !flags && !binding && !alignment && init && plan.Phase == plan.Count)
             {

@@ -1009,6 +1009,85 @@ export namespace luna::native
         return member.TypeId == expected && member.Offset == value;
     }
 
+    // Pack small constexpr records by their target layout. Field offsets
+    // include padding and writes must not change neighbouring bytes.
+    auto PutConstantField(Workspace& w, Id field, Word object, Word value) noexcept -> Word
+    {
+        const auto& member = w.Names[field];
+        Id size = w.Shapes[member.TypeId].Size;
+        if (member.Kind != Field || !size || size > 8 || member.Offset > 8 - size)
+            return Fail(w, "constant field does not fit in one word");
+        Id shift = member.Offset * 8;
+        Word mask = ~Word(0) >> (64 - size * 8);
+        return (object & ~(mask << shift)) | ((value & mask) << shift);
+    }
+
+    auto ConstObject(Workspace& w, Id type) noexcept -> Word
+    {
+        Complete(w, type);
+        const auto& shape = w.Shapes[type];
+        if (shape.Size > 8 || shape.Inherited || (shape.Flags & UnionType))
+            return Fail(w, "unsupported constant object layout");
+        const auto& fn = w.Routines[shape.Constructor];
+        if (shape.Constructor && (!fn.Body || !(fn.Flags & Immediate) || fn.Count || fn.Initializers))
+            return Fail(w, "expected a constexpr default constructor");
+        if (++w.Recursion > 128) return Limit(w, "constant call depth exceeded");
+        Id resume = w.Position;
+        Id scope = w.ScopeId;
+        Id file = w.File;
+        w.ScopeId = shape.Scope;
+        w.File = w.Names[shape.Declaration].ModuleId;
+        Word value = 0;
+        for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
+        {
+            if (!w.Names[id].Init) continue;
+            w.Position = w.Names[id].Init;
+            bool braces = Take(w, '{');
+            Word initial = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
+            if (braces) Need(w, '}');
+            value = PutConstantField(w, id, value, initial);
+        }
+        if (shape.Constructor)
+        {
+            w.File = w.Names[fn.SymbolId].ModuleId;
+            w.Position = fn.Body;
+            Need(w, '{');
+            while (!w.Status && Kind(w) && Kind(w) != '}')
+            {
+                if (Eat(w, "this")) Need(w, Arrow);
+                Id field = Find(w, shape.Scope, Name(w));
+                Need(w, '=');
+                Word initial = ConstExpr(w, 2);
+                Need(w, ';');
+                value = PutConstantField(w, field, value, initial);
+            }
+            Need(w, '}');
+        }
+        w.Position = resume;
+        w.ScopeId = scope;
+        w.File = file;
+        --w.Recursion;
+        return value;
+    }
+
+    auto ConstField(Workspace& w, Id type, Word value, Id* resultType) noexcept -> Word
+    {
+        while (Take(w, '.') && !w.Status)
+        {
+            Complete(w, type);
+            const auto& shape = w.Shapes[type];
+            if (shape.Kind != RecordType || shape.Size > 8)
+                return Fail(w, "expected small constant object");
+            const auto& field = w.Names[Find(w, shape.Scope, Name(w))];
+            if (field.Kind != Field || field.Offset >= 8)
+                return Fail(w, "expected a constant data member");
+            type = field.TypeId;
+            value = Truncate(w, value >> (8 * field.Offset), type);
+        }
+        if (resultType) *resultType = type;
+        return value;
+    }
+
     auto ConstAtom(Workspace& w, Id* resultType = nullptr) noexcept -> Word
     {
         if (resultType) *resultType = Int;
@@ -1323,7 +1402,9 @@ export namespace luna::native
             w.Position = id ? start + 1 : start;
         }
         if (resultType && w.Names[id].TypeId) *resultType = w.Names[id].TypeId;
-        if (w.Names[id].Kind == Constant) return w.Names[id].Value;
+        if (w.Names[id].Kind == Constant ||
+            (w.Names[id].Kind == Local && (w.Names[id].Flags & Immediate)))
+            return ConstField(w, w.Names[id].TypeId, w.Names[id].Value, resultType);
         if (w.Names[id].Kind == PackArgument && w.Expansion)
         {
             const auto& binding = w.Names[id];
@@ -1349,7 +1430,11 @@ export namespace luna::native
                 id = Instantiate(w, w.Names[id].Offset, keys);
             }
         }
-        if (w.Names[id].Kind == Routine && Kind(w) == '(') return ConstCall(w, id);
+        if (w.Names[id].Kind == Routine && Kind(w) == '(')
+        {
+            Word result = ConstCall(w, id);
+            return ConstField(w, w.Names[id].TypeId, result, resultType);
+        }
         if (w.Names[id].Kind == Alias && Take(w, '{'))
         {
             Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
@@ -1362,7 +1447,11 @@ export namespace luna::native
             {
                 w.Position += 2;
                 if (w.Shapes[w.Names[id].TypeId].Kind == RecordType)
-                    return Fail(w, "expected scalar value initialization");
+                {
+                    type = w.Names[id].TypeId;
+                    Word result = ConstObject(w, type);
+                    return ConstField(w, type, result, resultType);
+                }
                 return 0;
             }
             return Truncate(w, ConstAtom(w), w.Names[id].TypeId);
