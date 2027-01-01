@@ -80,6 +80,30 @@ def check(root):
     compile_source('Overload.cpp', '-o', 'overload')
     execute(root, './overload', status=42)
 
+    (root / 'DefaultArrays.cpp').write_text('''
+int created;
+int destroyed;
+struct Slot { int value = 7; };
+struct Guard {
+    int index;
+    Guard() : index(++created) {}
+    ~Guard(){ destroyed = destroyed * 10 + index; }
+};
+int main()
+{
+    Slot slots[2][3];
+    if (slots[0][0].value != 7 || slots[1][2].value != 7) return 11;
+    {
+        Guard guards[3];
+        if (created != 3 || guards[0].index != 1 || guards[2].index != 3) return 12;
+    }
+    return destroyed == 321 ? 42 : 13;
+}
+''')
+    for level in range(4):
+        compile_source(f'-O{level}', 'DefaultArrays.cpp', '-o', 'default-arrays')
+        execute(root, './default-arrays', status=42)
+
     (root / 'Globals.cpp').write_text('''
 int count;
 int Next(){return ++count;}

@@ -143,7 +143,9 @@ export namespace luna::native
                 plan.Initial[plan.Count++] = init;
             }
             else plan.Phase = LeafRejected;
-            if (init || w.Shapes[type].Kind == RecordType)
+            Id element = type;
+            while (w.Shapes[element].Kind == ArrayType) element = w.Shapes[element].Base;
+            if (init || w.Shapes[element].Kind == RecordType)
             {
                 FrameAddress(w, w.Names[local].Offset);
                 if (w.Shapes[type].Kind == ReferenceType) w.Extending = init;
