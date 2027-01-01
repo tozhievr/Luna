@@ -163,6 +163,7 @@ export namespace luna::native
             }
             power += negative ? -exponent : exponent;
         }
+        else if (hex) return Fail(w, "hexadecimal floating literal requires a binary exponent");
         else if (hex) return Fail(w, "missing binary exponent");
         type = Double;
         if (first < end && (w.Source[first] == 'f' || w.Source[first] == 'F'))

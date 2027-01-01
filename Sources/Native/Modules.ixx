@@ -128,6 +128,7 @@ export namespace luna::native
         if (file.State == 2) return true;
         if (file.State == 1) return Fail(w, "cyclic module import");
         file.State = 1;
+        if (!imported) file.Input = true;
         w.File = id;
         w.Position = 0;
         // A command-line source already occupies its range in the input pool.

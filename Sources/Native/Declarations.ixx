@@ -4502,6 +4502,7 @@ export namespace luna::native
             Need(w, ';');
             return;
         }
+        Id priorAuto = 0;
         do
         {
             Id cv = baseCv;
@@ -4578,6 +4579,12 @@ export namespace luna::native
             }
             if (field) Member(w, owner, symbol, alignment);
             DeclaratorValue(w, symbol);
+            if (!owner && !constant && base == Auto)
+            {
+                if (!item.Init) Fail(w, "auto variable requires an initializer");
+                item.Previous = priorAuto;
+                priorAuto = symbol;
+            }
         }
         while (Take(w, ','));
         Need(w, ';');

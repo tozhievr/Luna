@@ -4,6 +4,7 @@
 */
 
 import Native.Library;
+import Native.Linkage;
 
 namespace luna::native
 {
@@ -82,7 +83,7 @@ namespace luna::native
         for (Id j = 0; j < w.RootLength; ++j) w.Root[j] = path[j];
         Id source = ModuleId(w, path, n);
         Id bytes = 0;
-        if (source && Visit(w, source, false) && Index(w))
+        if (source && Visit(w, source, false) && Index(w) && CheckGlobals(w) && BindUnits(w))
         {
             if (family)
             {

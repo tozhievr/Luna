@@ -1144,6 +1144,19 @@ def check(folder, driver):
     rejects('template<int... I> constexpr int n=sizeof...(I);'
             f'static_assert(n<{",".join(map(str, range(512)))}> != 0);')
 
+    rejects('auto a=1,b=1.0;')
+    rejects('auto value;')
+    rejects('int n=0b102;')
+    rejects('int n=0o128;')
+    rejects('const int n=1; int* p=&n;')
+    rejects('int* p=1;')
+    rejects('int get(); constinit int n=get();')
+    rejects('auto n=0x1.2;')
+    rejects('auto n=1e+;')
+    rejects("char c='';")
+    rejects('struct X{X()=delete;}; X value;')
+    program('auto a=20,b=22; int main(){return a+b;}')
+
     program('int main(){int x=20; auto f=[x,y=22](){return x+y;}; return f();}')
     program('int main(){int n=1; auto f=[&y=n]{y=42;}; f(); return n;}')
     program('int main(){auto f=[n=41]()mutable{return ++n;};return f();}')
@@ -1155,7 +1168,11 @@ def check(folder, driver):
 
     accepts('inline void (*const Ignore)(int)=reinterpret_cast<void (*)(int)>(1ull);')
     rejects('void f(); void (*p)() noexcept=f;')
+    program('auto f=[x=42]{return x;}; int main(){return f();}')
     rejects('int f(){int _=1; int _=2; return _;}')
+
+    rejects('char word[2]="ab";')
+    program('char word[3]="ab";int main(){return word[2]+42;}')
 
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()

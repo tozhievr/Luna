@@ -308,7 +308,7 @@ export namespace luna::native
             Report(w);
             return 1;
         }
-        if (!archives.Emit && !BindUnits(w))
+        if (!CheckGlobals(w) || (!archives.Emit && !BindUnits(w)))
         {
             Report(w);
             return 1;

@@ -5,6 +5,7 @@
 */
 
 export import Native.Image;
+export import Native.Linkage;
 export import Native.ELF;
 export import Native.COFF;
 
@@ -72,7 +73,7 @@ export namespace luna::native
         w.Options |= NextOSHost;
         if (!Load(w, args + n + 1, end - n - 1)) return w.Status;
         if (units && !LoadUnits(w)) return w.Status;
-        if (!Index(w)) return w.Status;
+        if (!Index(w) || !CheckGlobals(w) || !BindUnits(w)) return w.Status;
         if (!Program(w)) return w.Status;
         Say(w, "Luna modules ");
         Decimal(w, w.Modules);
