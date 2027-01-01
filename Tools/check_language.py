@@ -529,6 +529,15 @@ def check(folder, driver):
     rejects('int _unknown(int x){return x;} int main(){return 42_unknown;}')
     rejects('constexpr auto operator""_k(unsigned long long n){return n;} static_assert(2 _k==2);')
 
+    accepts("""template<class T> constexpr T sum(T a,T b){using R=T;R x=a;return x+b;}
+    static_assert(sum(20,22)==42);
+    static_assert(sum(1u,2u)==3u);""")
+    rejects('template<class T> constexpr int f(T,T){return 0;} static_assert(f(1,2u)==0);')
+
+    accepts("""import std.algorithm;
+    static_assert(std::clamp(5,1,4)==4);
+    static_assert(std::gcd(27,18)==9 && std::gcd(-27,18)==9);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
