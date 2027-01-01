@@ -1153,6 +1153,8 @@ def check(folder, driver):
     rejects('void f(int n){auto g=[n]{return ++n;};}')
     rejects('void f(int n){auto g=[n,n]{return n;};}')
 
+    accepts('inline void (*const Ignore)(int)=reinterpret_cast<void (*)(int)>(1ull);')
+    rejects('void f(); void (*p)() noexcept=f;')
     rejects('int f(){int _=1; int _=2; return _;}')
 
     for revision, rejected in REJECTED.items():

@@ -99,10 +99,10 @@ export namespace luna::native
         const auto& fn = w.Routines[item.Offset];
         if (fn.Owner != owner || (fn.Flags & Deleted) || fn.Count != requested.Count ||
             ((fn.Flags ^ requested.Flags) & MsAbi)) return false;
-        if (owner && (((fn.Flags ^ requested.Flags) & ReadOnly) ||
-            (requested.Flags & ~fn.Flags & NoThrow))) return false;
+        if (owner && ((fn.Flags ^ requested.Flags) & ReadOnly)) return false;
+        if (requested.Flags & ~fn.Flags & NoThrow) return false;
         for (Id i = 0; i < fn.Count; ++i)
-            if (w.Arguments[fn.First + i].TypeId != w.Arguments[requested.First + i].TypeId) return false;
+            if (!SameParameter(w, w.Arguments[fn.First + i], w.Arguments[requested.First + i])) return false;
         if (item.TypeId == Auto) InferResult(w, symbol);
         return item.TypeId == shape.Base;
     }
@@ -1095,6 +1095,12 @@ export namespace luna::native
             Need(w, '<');
             Id type = TypeName(w);
             if (!type) return Fail(w, "missing cast type");
+            if (CallbackDeclarator(w))
+            {
+                Id name = 0;
+                type = Callback(w, type, name);
+                if (name) return Fail(w, "unexpected name in callback cast");
+            }
             Need(w, '>');
             Need(w, '(');
             Id value = Expression(w, 1);

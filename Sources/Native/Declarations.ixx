@@ -3876,8 +3876,8 @@ export namespace luna::native
             const auto& old = w.Routines[shape.Count];
             if (old.Count != fn.Count || old.SymbolId) continue;
             Id p = 0;
-            while (p < fn.Count && w.Arguments[old.First + p].TypeId ==
-                w.Arguments[fn.First + p].TypeId) ++p;
+            while (p < fn.Count && SameParameter(w, w.Arguments[old.First + p],
+                w.Arguments[fn.First + p])) ++p;
             if (p == fn.Count) return t;
         }
         Id type = NewType(w, FunctionType, 8, 8);
