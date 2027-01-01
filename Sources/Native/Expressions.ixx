@@ -780,7 +780,9 @@ export namespace luna::native
         {
             Id type = 0;
             auto number = Number(w, type);
-            return Value(w, type, number);
+            Id literal = LiteralSuffix(w, type);
+            Id value = Value(w, type, number);
+            return literal ? Call(w, literal, 0, value) : value;
         }
         if (Kind(w) == String)
         {

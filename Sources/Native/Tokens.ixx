@@ -223,6 +223,7 @@ export namespace luna::native
                 {
                     char ch = w.Source[i];
                     char prev = w.Source[i - 1];
+                    if (ch == '_') break;
                     if (!Letter(ch) && !Digit(ch) && ch != '.' && ch != '\''
                         && !((ch == '+' || ch == '-') &&
                             ((prev == 'e' || prev == 'E') && d != 'x' && d != 'X'
@@ -279,6 +280,7 @@ export namespace luna::native
 
     auto Is(Workspace& w, Id token, const char* word) noexcept -> bool
     {
+        if (token >= TokenLimit) return false;
         const auto& t = w.Stream[token];
         if (t.Kind != Identifier) return false;
         for (Id i = 0; i < t.Length; ++i)

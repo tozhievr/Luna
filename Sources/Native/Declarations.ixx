@@ -20,6 +20,7 @@ export namespace luna::native
 
     constexpr Id OperatorBase = TokenLimit + 1;
     constexpr Id ConversionBase = OperatorBase + 4096;
+    constexpr Id LiteralBase = ConversionBase + TypeLimit;
     constexpr Id Immediate = 512;
     auto Complete(Workspace& w, Id type) noexcept -> void;
     auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe = false) noexcept -> Id;
@@ -359,13 +360,38 @@ export namespace luna::native
         return preserve ? WithQualifiers(w, type, cv) : Unqualified(w, type);
     }
 
+    // Suffixes are identifiers adjacent to the literal. Resolve them
+    // separately from ordinary functions with the same identifier.
+    auto LiteralSuffix(Workspace& w, Id& type) noexcept -> Id
+    {
+        if (Kind(w) != Identifier) return 0;
+        const auto& token = w.Stream[w.Position - 1];
+        if (token.Begin + token.Length != w.Stream[w.Position].Begin) return 0;
+        Id key = LiteralBase + Name(w);
+        if (token.Kind == Literal) type = Floating(type) ? LongDouble : ULong;
+        Id first = Lookup(w, w.ScopeId, key);
+        for (Id id = first; id; id = w.Names[id].Next)
+        {
+            const auto& entry = w.Names[id];
+            if (entry.Name != key || entry.Scope != w.Names[first].Scope || entry.Kind != Routine) continue;
+            const auto& fn = w.Routines[entry.Offset];
+            if (fn.Count == 1 && w.Arguments[fn.First].TypeId == type && !(fn.Flags & Deleted)) return id;
+        }
+        return Fail(w, "no matching literal operator");
+    }
+
     // Determine expression types without executing the operands. In
     // particular, decltype(a{} / b{}) does not divide by zero.
     auto Unevaluated(Workspace& w, Id minimum) noexcept -> Id
     {
         Id type = 0;
         Id kind = Kind(w);
-        if (kind == Literal || kind == Character) Number(w, type);
+        if (kind == Literal || kind == Character)
+        {
+            Number(w, type);
+            Id literal = LiteralSuffix(w, type);
+            if (literal) type = w.Names[literal].TypeId;
+        }
         else if (Eat(w, "true") || Eat(w, "false")) type = Boolean;
         else if (Take(w, '('))
         {
@@ -2131,6 +2157,12 @@ export namespace luna::native
         if (kind == Literal || kind == Character)
         {
             Word bits = Number(w, type);
+            Id literal = LiteralSuffix(w, type);
+            if (literal)
+            {
+                bits = ConstInvoke(w, literal, &bits, 1);
+                type = w.Names[literal].TypeId;
+            }
             if (resultType) *resultType = type;
             return bits;
         }
@@ -3270,7 +3302,11 @@ export namespace luna::native
     auto OperatorName(Workspace& w) noexcept -> Id
     {
         Id op = Kind(w);
-        if (Take(w, String)) return Name(w);
+        if (Take(w, String))
+        {
+            if (w.Stream[w.Position - 1].Length != 2) return Fail(w, "expected an empty string after operator");
+            return LiteralBase + Name(w);
+        }
         if (op == '(' || op == '[') Group(w);
         else if (op == Identifier)
         {
@@ -4992,7 +5028,8 @@ export namespace luna::native
         {
             Id type = 0;
             Number(w, type);
-            return type;
+            Id literal = LiteralSuffix(w, type);
+            return literal ? w.Names[literal].TypeId : type;
         }
         if (Eat(w, "true") || Eat(w, "false")) return Boolean;
         return w.Names[Qualified(w)].TypeId;

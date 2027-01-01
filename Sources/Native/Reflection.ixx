@@ -306,7 +306,8 @@ export namespace luna::native
         }
         if (Is(w, name, "is_constructor")) return method && (flags & Constructor);
         if (Is(w, name, "is_destructor")) return method && (flags & Destructor);
-        if (Is(w, name, "is_conversion_function")) return method && item.Name > TokenLimit + 4096;
+        if (Is(w, name, "is_conversion_function")) return method && item.Name > TokenLimit + 4096 &&
+            item.Name < TokenLimit + 4097 + TypeLimit;
         if (Is(w, name, "is_operator_function"))
             return method && item.Name > TokenLimit && item.Name <= TokenLimit + 4096 &&
                    !(flags & (Constructor | Destructor));

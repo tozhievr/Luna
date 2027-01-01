@@ -519,6 +519,15 @@ def check(folder, driver):
     %>""", revision=26)
     rejects('int and=42;')
 
+    program("""constexpr auto operator""_k(unsigned long long n){return n*1000;}
+    constexpr int operator""_unit(unsigned long long n){return int(n);}
+    constexpr int operator""_unit(char c){return c-'0';}
+    int _unit(int x){return x-1;}
+    static_assert(2_k==2000 && '2'_unit==2);
+    int main(){return 40_unit + '1'_unit + _unit(2);}""", revision=26)
+    rejects('int _unknown(int x){return x;} int main(){return 42_unknown;}')
+    rejects('constexpr auto operator""_k(unsigned long long n){return n;} static_assert(2 _k==2);')
+
     print('Native language checks passed')
 
 
