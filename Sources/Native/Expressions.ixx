@@ -1233,7 +1233,13 @@ export namespace luna::native
             ++w.Position;
             bool parens = Take(w, '(');
             Id type = 0;
+            Id start = w.Position;
             if (parens) type = TypeName(w);
+            if (type && (Kind(w) == '{' || Kind(w) == '('))
+            {
+                type = 0;
+                w.Position = start;
+            }
             if (type && Kind(w) == '[') type = Dimensions(w, type);
             if (!type)
             {

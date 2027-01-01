@@ -1668,6 +1668,15 @@ def check(folder, driver):
     accepts("""struct A{int call()noexcept;int bad();};A a;
         static_assert(noexcept(a.call()) && !noexcept(a.bad()));""")
 
+    program("""template<class T>struct Box{T n;};Box(int)->Box<long>;
+        static_assert(sizeof(Box{42}.n)==sizeof(long));
+        int main(){Box b{42};return sizeof(b.n)==sizeof(long)?b.n:0;}""")
+    program("""template<class T>struct Box{T n;};
+        template<template<class>class C>constexpr auto make(){return C{42};}
+        static_assert(make<Box>().n==42);int main(){Box b{42};return b.n;}""")
+    accepts("""template<class T=int,int N=3>struct S{T data[N];};
+        static_assert(sizeof(S<>{}.data)==3*sizeof(int));""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

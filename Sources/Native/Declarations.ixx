@@ -1727,10 +1727,31 @@ export namespace luna::native
             node.Flags = node.TypeId != types[i] && !RValueReference(w, types[i]) ? LValue : 0;
             node.Next = i + 1 < count ? w.Nodes + 1 : 0;
         }
-        Id best = BestTemplate(w, symbol, first);
+        Id best = w.Names[symbol].Kind == GenericRecord ? symbol : BestTemplate(w, symbol, first);
         Id result = best ? Deduce(w, best, first) : 0;
         w.Nodes = saved;
         return result;
+    }
+
+    auto DeduceObject(Workspace& w, Id symbol) noexcept -> Id
+    {
+        Id start = w.Position;
+        Id close = Take(w, '{') ? '}' : ')';
+        if (close == ')') Need(w, '(');
+        Id types[ArgumentLimit]{};
+        Id count = 0;
+        while (Kind(w) && Kind(w) != close)
+        {
+            if (count == ArgumentLimit) return Limit(w, "too many initializer arguments");
+            Id type = Unevaluated(w, 3);
+            if (!type) return Fail(w, "cannot deduce initializer type");
+            types[count++] = type;
+            if (!Take(w, ',')) break;
+        }
+        Need(w, close);
+        w.Position = start;
+        Id target = ConstDeduce(w, symbol, types, count);
+        return w.Names[target].TypeId;
     }
 
     // Parse arguments once, including side effects in constexpr calls.
@@ -2346,11 +2367,21 @@ export namespace luna::native
                 index = w.Names[symbol].Offset;
             }
             if (w.Patterns[index].Guide) index = w.Patterns[index].Guide;
-            if (!w.Patterns[index].Arguments) return Fail(w, "missing class template deduction guide");
         }
         const auto& pattern = w.Patterns[index];
-        Id end = w.Stream[pattern.Arguments].Link;
-        Id pos = pattern.Arguments + 1;
+        Id open = pattern.Arguments;
+        Id separator = ',';
+        if (!open && w.Names[symbol].Kind == GenericRecord)
+        {
+            // The implicit deduction candidate of an aggregate uses the
+            // member declarations in their original order.
+            open = pattern.Body;
+            while (w.Stream[open].Kind == Identifier) ++open;
+            if (w.Stream[open].Kind != '{') return Fail(w, "missing class template deduction guide");
+            separator = ';';
+        }
+        Id end = w.Stream[open].Link;
+        Id pos = open + 1;
         Word keys[GenericLimit]{};
         if (pattern.Owner && Is(w, pos, "this"))
         {
@@ -2365,9 +2396,14 @@ export namespace luna::native
             Id type = w.Tree[args].TypeId;
             Id depth = 0;
             Id argument = 0;
-            while (pos < end && (depth || w.Stream[pos].Kind != ','))
+            while (pos < end && (depth || w.Stream[pos].Kind != separator))
             {
                 const auto& token = w.Stream[pos];
+                if (separator == ';' && !depth && token.Kind == '=')
+                {
+                    while (pos < end && w.Stream[pos].Kind != ';') ++pos;
+                    break;
+                }
                 if (token.Kind == '<') ++depth;
                 if (token.Kind == '>' && depth) --depth;
                 if (token.Kind == ShiftRight && depth >= 2) depth -= 2;
@@ -4315,8 +4351,11 @@ export namespace luna::native
                     if (!position) return Fail(w, "unexpanded pack in sizeof");
                     symbol = w.Names[symbol].Offset + position - 1;
                 }
-                type = w.Names[symbol].TypeId;
+                if (w.Names[symbol].Kind == GenericRecord && (Kind(w) == '{' || Kind(w) == '('))
+                    type = DeduceObject(w, symbol);
+                else type = w.Names[symbol].TypeId;
             }
+            if (type && (Kind(w) == '{' || Kind(w) == '(')) Group(w);
             while (dereferences && !w.Status)
             {
                 type = Decay(w, type);
@@ -4338,6 +4377,7 @@ export namespace luna::native
                 {
                     if (Take(w, Arrow)) type = w.Shapes[type].Base;
                     else Need(w, '.');
+                    Complete(w, type);
                     Id member = Find(w, w.Shapes[type].Scope, Name(w));
                     type = w.Names[member].TypeId;
                 }
@@ -4441,10 +4481,10 @@ export namespace luna::native
             Word result = ConstCall(w, id);
             return ConstField(w, w.Names[id].TypeId, result, resultType);
         }
-        if (w.Names[id].Kind == Alias && Kind(w) == '{' &&
-            w.Shapes[w.Names[id].TypeId].Kind == RecordType)
+        if (Kind(w) == '{' && (w.Names[id].Kind == GenericRecord ||
+            (w.Names[id].Kind == Alias && w.Shapes[w.Names[id].TypeId].Kind == RecordType)))
         {
-            type = w.Names[id].TypeId;
+            type = w.Names[id].Kind == GenericRecord ? DeduceObject(w, id) : w.Names[id].TypeId;
             Word value = ConstAggregate(w, type);
             return ConstField(w, type, value, resultType);
         }
@@ -6485,6 +6525,29 @@ export namespace luna::native
                 }
             }
             else if (Eat(w, "using")) Using(w, modifiers);
+            else if (!owner && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '(' &&
+                w.Stream[w.Stream[w.Position + 1].Link + 1].Kind == Arrow &&
+                w.Names[Lookup(w, w.ScopeId, w.Stream[w.Position].Link)].Kind == GenericRecord)
+            {
+                if (w.PatternCount + 1 >= PatternLimit)
+                {
+                    Limit(w, "template storage exhausted");
+                    return;
+                }
+                Id symbol = Lookup(w, w.ScopeId, Name(w));
+                Id index = ++w.PatternCount;
+                auto& guide = w.Patterns[index];
+                guide.Arguments = w.Position;
+                guide.SymbolId = symbol;
+                Group(w);
+                Need(w, Arrow);
+                guide.Body = w.Position;
+                if (w.Stream[w.Position].Link != w.Names[symbol].Name || w.Stream[w.Position + 1].Kind != '<')
+                    Fail(w, "deduction guide must return its class template");
+                w.Patterns[w.Names[symbol].Offset].Guide = index;
+                while (Kind(w) && Kind(w) != ';') Group(w);
+                Need(w, ';');
+            }
             else if (Eat(w, "typedef")) Typedef(w, modifiers);
             else if (Eat(w, "static_assert")) StaticAssertion(w);
             else if ((modifiers & (External | Exported)) && Take(w, '{'))
