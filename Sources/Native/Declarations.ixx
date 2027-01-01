@@ -23,7 +23,15 @@ export namespace luna::native
     constexpr Id LiteralBase = ConversionBase + TypeLimit;
     auto Complete(Workspace& w, Id type) noexcept -> void;
     auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe = false) noexcept -> Id;
-    auto Specialize(Workspace& w, Id symbol, Id supplied = 0) noexcept -> Id;
+    struct ReflectedArguments
+    {
+        Id Values[GenericLimit];
+        Id Count;
+        bool Probe;
+    };
+
+    auto Specialize(Workspace& w, Id symbol, Id supplied = 0,
+                    const ReflectedArguments* reflected = nullptr) noexcept -> Id;
 
     auto TemplateName(Id kind) noexcept -> bool
     {
@@ -2471,6 +2479,43 @@ export namespace luna::native
         return ReflectedConstant + ConstantSymbol(w, target, ConstantCast(w, value, type, target));
     }
 
+    auto Substitute(Workspace& w, Word info, bool probe) noexcept -> Word
+    {
+        Id symbol = ReflectedSymbol(w, info);
+        ReflectedArguments args{};
+        args.Probe = probe;
+        Need(w, ',');
+        if (Take(w, '{'))
+        {
+            while (Kind(w) && Kind(w) != '}' && !w.Status)
+            {
+                if (args.Count == GenericLimit) return Limit(w, "too many reflected arguments");
+                Id type = 0;
+                Word value = ConstExpr(w, 2, false, &type);
+                if (type != ReflectionInfo) return Fail(w, "expected a reflected argument");
+                args.Values[args.Count++] = static_cast<Id>(value);
+                if (!Take(w, ',')) break;
+            }
+            Need(w, '}');
+        }
+        else
+        {
+            Id type = 0;
+            Word range = ConstExpr(w, 2, false, &type);
+            if (!MetaSpan(w, type)) return Fail(w, "expected a reflection range");
+            args.Count = static_cast<Id>(range);
+            if (args.Count > GenericLimit) return Limit(w, "too many reflected arguments");
+            for (Id i = 0; i < args.Count; ++i) args.Values[i] = MetaElement(w, range, i);
+        }
+        Need(w, ')');
+        if (!TemplateName(w.Names[symbol].Kind) && w.Names[symbol].Kind != GenericFunction)
+            return probe ? 0 : Fail(w, "expected a reflected template");
+        Id result = Specialize(w, symbol, 0, &args);
+        if (probe) return result != 0;
+        if (w.Names[result].Kind == Alias) return ReflectType(w, w.Names[result].TypeId);
+        return ReflectDeclaration(w, result);
+    }
+
     auto MetaCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
     {
         const auto& function = w.Names[id];
@@ -2480,6 +2525,11 @@ export namespace luna::native
         Need(w, '(');
         Id argument = 0;
         Word info = ConstExpr(w, 2, false, &argument);
+        if (Is(w, name, "substitute") || Is(w, name, "can_substitute"))
+        {
+            if (argument != ReflectionInfo) return Fail(w, "expected a reflection");
+            return Substitute(w, info, Is(w, name, "can_substitute"));
+        }
         if (Is(w, name, "define_static_array"))
         {
             Need(w, ')');
@@ -5356,7 +5406,32 @@ export namespace luna::native
         return valid;
     }
 
-    auto Specialize(Workspace& w, Id symbol, Id supplied) noexcept -> Id
+    auto ReflectedKey(Workspace& w, const Pattern& pattern, Id slot, Id info, Word& key) noexcept -> bool
+    {
+        if (pattern.Templates[slot])
+        {
+            Id id = ReflectedSymbol(w, info);
+            if (!TemplateName(w.Names[id].Kind)) return false;
+            key = id;
+        }
+        else if (pattern.Types[slot])
+        {
+            Id id = ReflectedValue(w, info);
+            if (!id) return false;
+            Id target = pattern.Types[slot];
+            const auto& value = w.Names[id];
+            if (target != Auto && target < TypeLimit && target != value.TypeId) return false;
+            key = value.Value;
+        }
+        else
+        {
+            key = ReflectedType(w, info);
+            if (!key) return false;
+        }
+        return true;
+    }
+
+    auto Specialize(Workspace& w, Id symbol, Id supplied, const ReflectedArguments* reflected) noexcept -> Id
     {
         const auto& entry = w.Names[symbol];
         Id index = 0;
@@ -5373,9 +5448,28 @@ export namespace luna::native
         if (!index) return Fail(w, "missing primary template");
         const auto& pattern = w.Patterns[index];
         Word keys[GenericLimit]{};
-        Need(w, '<');
+        bool probe = reflected && reflected->Probe;
+        if (!reflected) Need(w, '<');
+        else if (reflected->Count > pattern.Count && !pattern.Pack)
+            return probe ? 0 : Fail(w, "too many template arguments");
         for (Id i = 0; i < pattern.Count && !w.Status; ++i)
         {
+            if (reflected && pattern.Pack == i + 1)
+            {
+                Id length = reflected->Count > i ? reflected->Count - i : 0;
+                if (pattern.Count + length > GenericLimit) return Limit(w, "template argument pack too large");
+                keys[i] = length;
+                for (Id j = 0; j < length; ++j)
+                    if (!ReflectedKey(w, pattern, i, reflected->Values[i + j], keys[pattern.Count + j]))
+                        return probe ? 0 : Fail(w, "invalid reflected pack element");
+                break;
+            }
+            if (reflected && i < reflected->Count)
+            {
+                if (!ReflectedKey(w, pattern, i, reflected->Values[i], keys[i]))
+                    return probe ? 0 : Fail(w, "invalid reflected template argument");
+                continue;
+            }
             if (pattern.Pack == i + 1)
             {
                 Id n = 0;
@@ -5483,7 +5577,7 @@ export namespace luna::native
                 keys[i] = n;
                 break;
             }
-            bool omitted = Kind(w) == '>' || Kind(w) == ShiftRight;
+            bool omitted = reflected || Kind(w) == '>' || Kind(w) == ShiftRight;
             Id pos = w.Position;
             Id scope = w.ScopeId;
             Id module = w.File;
@@ -5525,7 +5619,7 @@ export namespace luna::native
                         if (keys[i]) continue;
                     }
                 }
-                if (!pattern.Defaults[i]) return Fail(w, "missing template argument");
+                if (!pattern.Defaults[i]) return probe ? 0 : Fail(w, "missing template argument");
                 // Default arguments are resolved at the declaration and
                 // can depend on arguments which precede them.
                 const auto& generic = w.Names[pattern.SymbolId];
@@ -5584,15 +5678,18 @@ export namespace luna::native
         }
         // A trailing empty expansion does not supply an argument, even
         // when the destination template has only fixed parameters.
-        while (Kind(w) == ',' && w.Stream[w.Position + 1].Kind == Identifier &&
+        while (!reflected && Kind(w) == ',' && w.Stream[w.Position + 1].Kind == Identifier &&
                w.Stream[w.Position + 2].Kind == Dots && w.Stream[w.Position + 3].Kind != '[')
         {
             Id pack = Lookup(w, w.ScopeId, w.Stream[w.Position + 1].Link);
             if (w.Names[pack].Kind != PackArgument || w.Names[pack].Value) break;
             w.Position += 3;
         }
-        if (Kind(w) == ShiftRight) w.HalfAngle = w.Position;
-        else if (!Need(w, '>')) return 0;
+        if (!reflected)
+        {
+            if (Kind(w) == ShiftRight) w.HalfAngle = w.Position;
+            else if (!Need(w, '>')) return 0;
+        }
         Id best = 0;
         Id rank = 0;
         Word selected[GenericLimit]{};
@@ -5637,8 +5734,8 @@ export namespace luna::native
                 for (Id j = 0; j < GenericLimit; ++j) selected[j] = deduced[j];
             }
         }
-        if (best) return Instantiate(w, best, selected);
-        return Instantiate(w, index, keys);
+        if (best) return Instantiate(w, best, selected, probe);
+        return Instantiate(w, index, keys, probe);
     }
 
     auto ObjectMethod(Workspace& w, Id type, Id id) noexcept -> Id

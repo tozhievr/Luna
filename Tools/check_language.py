@@ -928,6 +928,22 @@ def check(folder, driver):
     rejects("import std.meta; using namespace std::meta; static_assert(extract<int>(^^int));")
     rejects("import std.meta; using namespace std::meta; static_assert(extract<int>(reflect_constant(1u)));")
 
+    accepts("""
+        import std.meta;
+        using namespace std::meta;
+        template<class T, class U=T> struct pair {};
+        template<class... Ts> struct list {};
+        template<int value> struct tag {};
+        static_assert(substitute(^^pair, {^^int}) == ^^pair<int,int>);
+        static_assert(can_substitute(^^pair, {^^double, ^^int}));
+        static_assert(!can_substitute(^^pair, {}));
+        static_assert(!can_substitute(^^pair, {reflect_constant(1)}));
+        static_assert(substitute(^^list, template_arguments_of(^^pair<int, bool>)) == ^^list<int, bool>);
+        static_assert(substitute(^^tag, {reflect_constant(42)}) == ^^tag<42>);
+    """)
+    rejects("import std.meta; template<class T> struct box {}; "
+            "constexpr auto bad=std::meta::substitute(^^box, {});")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
