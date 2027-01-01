@@ -239,6 +239,7 @@ export namespace luna::native
             const auto& arg = w.Arguments[fn.First + i];
             Id local = Incoming(w, arg.Name, arg.TypeId, layout.Location[param++]);
             w.Names[local].ObjectCv = arg.ObjectCv;
+            w.Names[local].PointedCv = arg.PointedCv;
             if (bitcode.Bound[index]) micro.Parameters[i] = w.Names[local].Offset;
             if (i == 0) w.Leaf.First = local;
             if (i == 1) w.Leaf.Second = local;
@@ -303,27 +304,42 @@ export namespace luna::native
         return 0;
     }
 
-    // Count every subobject, including inaccessible paths. A handler for
-    // a base must select exactly one subobject through public inheritance.
-    auto ExceptionBase(Workspace& w, Id actual, Id expected, bool visible, Id& matches) noexcept -> Id
+    // Each emitted table identifies one concrete type in the linked image.
+    // Share one lookup per pair of static types, including null preservation.
+    auto CastMatchers(Workspace& w) noexcept -> void
     {
-        if (matches > 1) return 0xffffffffu;
-        if (actual == expected)
+        for (Id i = 0; i < w.CastCount && !w.Status; ++i)
         {
-            ++matches;
-            return visible ? 0 : 0xffffffffu;
+            const auto& cast = w.Casts[i];
+            Here(w, cast.Label);
+            Id none = LabelId(w);
+            Branch(w, none, false);
+            Emit(w, 0xc18948, 3); // mov rcx,rax
+            Emit(w, 0x108b48, 3); // mov rdx,[rax]
+            for (Id type = 1; type <= w.Types && !w.Status; ++type)
+            {
+                const auto& shape = w.Shapes[type];
+                if (!shape.VTable || shape.Unqualified) continue;
+                Id count = 0;
+                Id source = PublicBasePosition(w, type, cast.Source, true, count);
+                if (source || count != 1) continue;
+                count = 0;
+                Id target = PublicBasePosition(w, type, cast.Destination, true, count);
+                if (target == 0xffffffffu || count != 1) continue;
+                Id next = LabelId(w);
+                StaticAddress(w, shape.VTable);
+                Emit(w, 0xc23948, 3); // cmp rdx,rax
+                Emit(w, 0x850f, 2);
+                Relative(w, next);
+                Emit(w, 0x818d48, 3); // lea rax,[rcx+target]
+                Emit(w, target, 4);
+                One(w, 0xc3);
+                Here(w, next);
+            }
+            Here(w, none);
+            Emit(w, 0xc031, 2);
+            One(w, 0xc3);
         }
-        const auto& shape = w.Shapes[actual];
-        Id offset = 0xffffffffu;
-        if (shape.Base)
-            offset = ExceptionBase(w, shape.Base, expected, visible && shape.PublicBase, matches);
-        for (Id i = shape.First; i && (w.Names[i].Flags & SecondaryBase); i = w.Names[i].Member)
-        {
-            const auto& field = w.Names[i];
-            Id base = ExceptionBase(w, field.TypeId, expected, visible && !(field.Flags & PrivateMember), matches);
-            if (base != 0xffffffffu) offset = field.Offset + base;
-        }
-        return offset;
     }
 
     // Return the comparison flags and adjust only the catch variable's
@@ -341,7 +357,7 @@ export namespace luna::native
                 if (!candidate.Thrown || candidate.Kind != RecordType || candidate.Unqualified || i == type)
                     continue;
                 Id matches = 0;
-                Id offset = ExceptionBase(w, i, type, true, matches);
+                Id offset = PublicBasePosition(w, i, type, true, matches);
                 if (matches != 1 || offset == 0xffffffffu) continue;
                 Id next = LabelId(w);
                 Emit(w, 0xfa81, 2);
@@ -425,6 +441,7 @@ export namespace luna::native
             }
             else InitializeGlobal(w, w.Initializers[w.Initialized++]);
         }
+        if (!w.Status) CastMatchers(w);
         if (!w.Status) ExceptionFrames(w);
         if (!w.Status) Startup(w);
         return !w.Status;

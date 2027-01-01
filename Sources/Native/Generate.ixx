@@ -1135,6 +1135,18 @@ export namespace luna::native
         if (node.TypeId != Boolean) Normalize(w, node.TypeId);
     }
 
+    auto CastLabel(Workspace& w, Id source, Id target) noexcept -> Id
+    {
+        for (Id i = 0; i < w.CastCount; ++i)
+            if (w.Casts[i].Source == source && w.Casts[i].Destination == target) return w.Casts[i].Label;
+        if (w.CastCount == FunctionLimit) return Limit(w, "dynamic_cast table exhausted");
+        auto& cast = w.Casts[w.CastCount++];
+        cast.Source = source;
+        cast.Destination = target;
+        cast.Label = LabelId(w);
+        return cast.Label;
+    }
+
     auto Generate(Workspace& w, Id id) noexcept -> void
     {
         if (w.Status) return;
@@ -1393,6 +1405,12 @@ export namespace luna::native
         else if (op == TrapNode) Emit(w, 0x0b0f, 2);
         else if (op == PostfixNode || op == PrefixNode) Step(w, node);
         else if (op == ReinterpretNode) Generate(w, node.Left);
+        else if (op == DynamicCastNode)
+        {
+            Generate(w, node.Left);
+            One(w, 0xe8);
+            Relative(w, CastLabel(w, node.Right, Unqualified(w, w.Shapes[node.TypeId].Base)));
+        }
         else if (op == AdjustNode)
         {
             Generate(w, node.Left);

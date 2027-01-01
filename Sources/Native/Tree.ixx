@@ -45,6 +45,7 @@ export namespace luna::native
     constexpr Id WritePkruNode = 1065;
     constexpr Id LoadGsNode = 1066;
     constexpr Id HostCallNode = 1067;
+    constexpr Id DynamicCastNode = 1068;
     constexpr Id MoveBytesNode = 1055;
     constexpr Id AwaitNode = 1053;
     constexpr Id NoopNode = 1054;
@@ -108,6 +109,29 @@ export namespace luna::native
         Id id = Make(w, ImmediateNode, type);
         w.Tree[id].Value = Truncate(w, value, type);
         return id;
+    }
+
+    // Count every subobject, including inaccessible paths. A conversion to
+    // a base must select exactly one subobject through public inheritance.
+    auto PublicBasePosition(Workspace& w, Id actual, Id expected, bool visible, Id& matches) noexcept -> Id
+    {
+        if (matches > 1) return 0xffffffffu;
+        if (actual == expected)
+        {
+            ++matches;
+            return visible ? 0 : 0xffffffffu;
+        }
+        const auto& shape = w.Shapes[actual];
+        Id offset = 0xffffffffu;
+        if (shape.Base)
+            offset = PublicBasePosition(w, shape.Base, expected, visible && shape.PublicBase, matches);
+        for (Id i = shape.First; i && (w.Names[i].Flags & SecondaryBase); i = w.Names[i].Member)
+        {
+            const auto& field = w.Names[i];
+            Id base = PublicBasePosition(w, field.TypeId, expected, visible && !(field.Flags & PrivateMember), matches);
+            if (base != 0xffffffffu) offset = field.Offset + base;
+        }
+        return offset;
     }
 
     auto BasePosition(Workspace& w, Id type, Id base) noexcept -> Id

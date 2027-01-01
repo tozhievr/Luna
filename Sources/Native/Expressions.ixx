@@ -748,6 +748,51 @@ export namespace luna::native
         return Call(w, instance, receiver, args);
     }
 
+    auto PointedQualifiers(Workspace& w, Id value) noexcept -> Id
+    {
+        const auto& node = w.Tree[value];
+        if (w.Shapes[node.TypeId].Kind != PointerType) return 0;
+        Id cv = w.Shapes[w.Shapes[node.TypeId].Base].Cv;
+        if (node.Op == VariableNode) cv |= w.Names[node.Left].PointedCv;
+        if (node.Op == AddressNode && w.Tree[node.Left].Op == VariableNode)
+            cv |= w.Names[w.Tree[node.Left].Left].ObjectCv;
+        return cv;
+    }
+
+    auto DynamicCast(Workspace& w) noexcept -> Id
+    {
+        Need(w, '<');
+        Id type = TypeName(w, true);
+        if (w.Shapes[type].Kind != PointerType) return Fail(w, "dynamic_cast requires a pointer target");
+        Need(w, '>');
+        Need(w, '(');
+        Id value = Expression(w, 1);
+        Need(w, ')');
+        Id input = w.Tree[value].TypeId;
+        if (w.Shapes[input].Kind != PointerType) return Fail(w, "dynamic_cast requires a pointer operand");
+        Id from = w.Shapes[input].Base;
+        Id to = w.Shapes[type].Base;
+        if (PointedQualifiers(w, value) & ~w.Shapes[to].Cv) return Fail(w, "dynamic_cast removes cv qualification");
+        Id source = Unqualified(w, from);
+        Id target = Unqualified(w, to);
+        Complete(w, source);
+        Complete(w, target);
+        if (w.Shapes[source].Kind != RecordType || !w.Shapes[source].Size ||
+            (target != VoidType && (w.Shapes[target].Kind != RecordType || !w.Shapes[target].Size)))
+            return Fail(w, "dynamic_cast requires complete class types");
+        Id matches = 0;
+        Id offset = PublicBasePosition(w, source, target, true, matches);
+        if (matches)
+        {
+            if (matches != 1 || offset == 0xffffffffu) return Fail(w, "inaccessible or ambiguous base");
+            return Make(w, offset ? AdjustNode : ReinterpretNode, type, value, offset);
+        }
+        if (!w.Shapes[source].DispatchCount) return Fail(w, "dynamic_cast requires a polymorphic source");
+        // The primary base owns the sole virtual dispatch address point.
+        if (target == VoidType) return Make(w, ReinterpretNode, type, value);
+        return Make(w, DynamicCastNode, type, value, source);
+    }
+
     auto Primary(Workspace& w) noexcept -> Id
     {
         Id op = Kind(w);
@@ -1003,6 +1048,7 @@ export namespace luna::native
             const auto& shape = w.Shapes[Plain(w, type)];
             return Value(w, ULong, size ? shape.Size : shape.Align);
         }
+        if (Eat(w, "dynamic_cast")) return DynamicCast(w);
         if (Eat(w, "static_cast") || Eat(w, "reinterpret_cast") || Eat(w, "const_cast"))
         {
             Need(w, '<');

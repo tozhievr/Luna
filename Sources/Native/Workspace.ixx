@@ -148,6 +148,7 @@ export namespace luna::native
         Id Previous;
         Id InitFunction;
         Id ObjectCv;
+        Id PointedCv;
         Id Alignment;
         Id Offset;
         Id Init;
@@ -163,6 +164,7 @@ export namespace luna::native
         Id TypeId;
         Id Init;
         Id ObjectCv;
+        Id PointedCv;
     };
 
     struct Function
@@ -307,6 +309,13 @@ export namespace luna::native
         Id Phase;
     };
 
+    struct CastTarget
+    {
+        Id Source;
+        Id Destination;
+        Id Label;
+    };
+
     struct Workspace
     {
         Coroutine Active;
@@ -388,6 +397,8 @@ export namespace luna::native
         bool ConstructedBase;
         Id ExceptionBytes;
         Id ExceptionSites;
+        Id CastCount;
+        CastTarget Casts[FunctionLimit];
         ExceptionSpill ExceptionSpills[4096];
         Id HandlerCount;
         Id FilterCount;

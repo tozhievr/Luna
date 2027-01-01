@@ -104,7 +104,8 @@ export namespace luna::native
         do
         {
             Id cv = baseCv;
-            Id type = Declarator(w, base, false, &cv);
+            Id pointedCv = 0;
+            Id type = Declarator(w, base, false, &cv, &pointedCv);
             if (type == Auto && Kind(w) == '[' && (flags & Immediate))
             {
                 ConstBindings(w, flags);
@@ -196,6 +197,7 @@ export namespace luna::native
                 w.Position = resume;
             }
             Id local = BindLocal(w, name, type, alignment);
+            w.Names[local].PointedCv = base == Auto ? PointedQualifiers(w, init) : pointedCv;
             w.Names[local].ObjectCv = cv | ((flags & Immediate) ? 1 : 0);
             if (folded)
             {

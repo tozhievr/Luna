@@ -759,6 +759,28 @@ def check(folder, driver):
     rejects('struct A{virtual int f()=0;};A a;')
     rejects('struct A{virtual int f()=0;};int main(){A a;return 42;}')
 
+    program("""
+        struct base { virtual ~base() = default; };
+        struct extra { int n = 42; };
+        struct child : base, extra {};
+        struct leaf : child {};
+        int main() {
+            base b;
+            leaf v;
+            base *p = &v, *q = &b, *empty = nullptr;
+            if (dynamic_cast<child*>(q) || dynamic_cast<child*>(empty)) return 1;
+            if (dynamic_cast<child*>(p) != &v || dynamic_cast<void*>(p) != &v) return 2;
+            extra *s = dynamic_cast<extra*>(p);
+            return s && s == dynamic_cast<extra*>(&v) ? s->n : 3;
+        }
+    """, status=42)
+    rejects("struct a {}; struct b : a {}; int main(){a x; dynamic_cast<b*>(&x);}")
+    rejects("struct a {}; int main(){const a *p=nullptr; dynamic_cast<a*>(p);}")
+    rejects("struct a {}; struct b : private a {}; int main(){b x; dynamic_cast<a*>(&x);}")
+
+    rejects("struct a {}; int main(){const a a1{}; auto p=&a1; dynamic_cast<a*>(p);}")
+    accepts("struct a {}; int main(){const a *p=nullptr; dynamic_cast<const a*>(p);}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

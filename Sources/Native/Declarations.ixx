@@ -143,7 +143,7 @@ export namespace luna::native
         return cv;
     }
 
-    auto TypeName(Workspace& w, bool preserve = false, Id* objectCv = nullptr) noexcept -> Id;
+    auto TypeName(Workspace& w, bool preserve = false, Id* objectCv = nullptr, Id* pointedCv = nullptr) noexcept -> Id;
     auto Dimensions(Workspace& w, Id type) noexcept -> Id;
     auto SignatureType(Workspace& w, Id result) noexcept -> Id;
     auto ReflectionOperand(Workspace& w) noexcept -> Id;
@@ -451,10 +451,12 @@ export namespace luna::native
         return w.Names[symbol].TypeId;
     }
 
-    auto Declarator(Workspace& w, Id type, bool preserve = false, Id* objectCv = nullptr) noexcept -> Id
+    auto Declarator(Workspace& w, Id type, bool preserve = false, Id* objectCv = nullptr,
+                    Id* pointedCv = nullptr) noexcept -> Id
     {
         while (Take(w, '*'))
         {
+            if (objectCv && pointedCv) *pointedCv = *objectCv;
             type = PointerTo(w, type);
             Id cv = Qualifiers(w);
             if (objectCv) *objectCv = cv;
@@ -473,7 +475,7 @@ export namespace luna::native
         return type;
     }
 
-    auto TypeName(Workspace& w, bool preserve, Id* objectCv) noexcept -> Id
+    auto TypeName(Workspace& w, bool preserve, Id* objectCv, Id* pointedCv) noexcept -> Id
     {
         Id type = BaseType(w, preserve, objectCv);
         if (!type) return 0;
@@ -484,7 +486,7 @@ export namespace luna::native
             w.Position += 5;
             return PointerTo(w, ArrayOf(w, type, 0));
         }
-        return Declarator(w, type, preserve, objectCv);
+        return Declarator(w, type, preserve, objectCv, pointedCv);
     }
 
     auto ReflectionOperand(Workspace& w) noexcept -> Id
@@ -3276,7 +3278,7 @@ export namespace luna::native
                     ++w.Position;
                 }
             }
-            Id argument = TypeName(w, false, &parameter.ObjectCv);
+            Id argument = TypeName(w, false, &parameter.ObjectCv, &parameter.PointedCv);
             if (!argument) Fail(w, "unknown parameter type");
             if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')
                 argument = Callback(w, argument, parameter.Name);
