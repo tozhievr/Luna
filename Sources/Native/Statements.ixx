@@ -54,6 +54,21 @@ export namespace luna::native
         w.Position = resume;
     }
 
+    // ConstObject packs scalar fields into a single word. A small array
+    // still needs element initialization, even if it happens to fit.
+    auto ScalarRecord(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind != RecordType || shape.Size > 8 || shape.Base || shape.Inherited ||
+            shape.DispatchCount || (shape.Flags & UnionType)) return false;
+        for (Id id = shape.First; id; id = w.Names[id].Member)
+        {
+            Id field = w.Names[id].TypeId;
+            if (w.Shapes[field].Kind == ArrayType || w.Shapes[field].Kind == RecordType) return false;
+        }
+        return true;
+    }
+
     auto LocalDeclaration(Workspace& w, Id base, Id flags, Id alignment = 0) noexcept -> void
     {
         do
@@ -119,8 +134,8 @@ export namespace luna::native
                 if (w.Shapes[type].Kind == ReferenceType) type = ReferenceTo(w, w.Tree[init].TypeId);
                 else type = Decay(w, w.Tree[init].TypeId);
             }
-            bool folded = initializer && (flags & Immediate) && w.Shapes[type].Kind == RecordType
-                && w.Shapes[type].Size <= 8 && w.Stream[initializer].Kind != '{';
+            bool folded = initializer && (flags & Immediate) && ScalarRecord(w, type)
+                && w.Stream[initializer].Kind != '{';
             Word value = 0;
             if (folded)
             {

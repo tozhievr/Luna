@@ -91,6 +91,29 @@ int main()
 }
 """
 
+LETTERS = """template<int N>
+struct Letters
+{
+    char data[N];
+};
+
+template<unsigned long N>
+consteval auto prefix(const char (&word)[N])
+{
+    Letters<N - 1> result{};
+    for (unsigned i = 0; i < N - 1; ++i) result.data[i] = word[i];
+    return result;
+}
+
+int main()
+{
+    constexpr auto four = prefix("Luna");
+    constexpr auto eight = prefix("compiler");
+    constexpr auto nine = prefix("interface");
+    return four.data[3] == 'a' && eight.data[7] == 'r' && nine.data[8] == 'e' ? 42 : 1;
+}
+"""
+
 WORKERS = """import pal.thread;
 import pal.io;
 
@@ -167,6 +190,8 @@ def check(folder, driver, all_modules):
         run(*level, '--check', 'Vector.cpp')
     (folder / 'Memory.cpp').write_text(MEMORY)
     program('Memory.cpp')
+    (folder / 'Letters.cpp').write_text(LETTERS)
+    program('Letters.cpp', 42)
     (folder / 'Workers.cpp').write_text(WORKERS)
     program('Workers.cpp')
     if not all_modules:
