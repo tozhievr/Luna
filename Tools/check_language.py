@@ -1573,6 +1573,11 @@ def check(folder, driver):
     rejects("namespace N{enum class E{v};using E::v;} constexpr auto r=^^N::v;")
     accepts("namespace N{enum class E{v};using E::v;} constexpr auto r=^^N::E::v;")
 
+    accepts("""template<class T> struct A{static constexpr int k=0;};
+        template<class T>struct A<T*>{static constexpr int k=1;};
+        template<class T>struct A<const T*>{static constexpr int k=2;};
+        static_assert(A<const int*>::k==2 && A<int*>::k==1 && A<int>::k==0);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

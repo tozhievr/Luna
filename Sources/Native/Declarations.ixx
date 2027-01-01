@@ -6903,9 +6903,12 @@ export namespace luna::native
                 valid = MatchNestedPack(w, pattern, keys, type, packed);
                 continue;
             }
+            Id start = w.Position;
+            Id leading = Qualifiers(w);
             Id slot = TemplateSlot(pattern, w.Stream[w.Position].Link);
             if (slot == pattern.Count)
             {
+                w.Position = start;
                 ++specificity;
                 const auto& parameters = w.Patterns[primary];
                 Id actual = parameters.Pack && i >= parameters.Pack ? parameters.Pack - 1 : i;
@@ -7086,7 +7089,7 @@ export namespace luna::native
                 valid = BindPack(w, pattern, keys, slot, args + i, count - i);
                 break;
             }
-            Id cv = Qualifiers(w);
+            Id cv = leading | Qualifiers(w);
             if (Take(w, '['))
             {
                 ++specificity;
@@ -7106,6 +7109,7 @@ export namespace luna::native
             }
             else if (Take(w, '*'))
             {
+                ++specificity;
                 Id pointerCv = Qualifiers(w);
                 if (w.Shapes[type].Kind != PointerType || pointerCv != w.Shapes[type].Cv) valid = false;
                 type = w.Shapes[type].Base;
