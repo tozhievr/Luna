@@ -82,6 +82,7 @@ export namespace luna::native
             }
             Generate(w, Variable(w, w.Self));
             Initialize(w, record.Base, init, false, true);
+            w.ConstructedBase = true;
             FinishExpression(w);
         }
         for (Id id = record.First; id && !w.Status; id = w.Names[id].Member)
@@ -108,7 +109,8 @@ export namespace luna::native
                 }
                 while (Take(w, ','));
             }
-            if (!position && w.Shapes[field.TypeId].Kind != RecordType) continue;
+            if (!position && w.Shapes[field.TypeId].Kind != RecordType && !NeedsInitialization(w, field.TypeId))
+                continue;
             Id init = 0;
             if (position)
             {
@@ -119,6 +121,7 @@ export namespace luna::native
             Generate(w, Variable(w, w.Self));
             Offset(w, field.Offset);
             Initialize(w, field.TypeId, init, true);
+            w.ConstructedField = id;
             FinishExpression(w);
         }
         w.Position = saved;
@@ -147,6 +150,8 @@ export namespace luna::native
         w.ReturnLabel = 0;
         Here(w, fn.Label);
         w.ExceptionTarget = 0;
+        w.ConstructedField = 0;
+        w.ConstructedBase = false;
         if (ProtectedCall(w, fn))
         {
             Emit(w, 0xd23145, 3); // xor r10d,r10d

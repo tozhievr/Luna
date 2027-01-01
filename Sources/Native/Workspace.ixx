@@ -380,6 +380,8 @@ export namespace luna::native
         Id ReleaseException;
         bool NativeHandlers;
         Id ExceptionTarget;
+        Id ConstructedField;
+        bool ConstructedBase;
         Id ExceptionBytes;
         Id ExceptionSites;
         ExceptionSpill ExceptionSpills[4096];

@@ -303,6 +303,17 @@ def check(folder, driver):
     plain = execute(folder, driver, '--color=never', '--check', '-e', 'int main(){return 1+;}', status=1)
     assert plain.stderr and b'\x1b[' not in plain.stderr
 
+    program("""int n=0;
+    struct A{~A(){++n;}};
+    struct B{A m;B(){throw 1;} ~B(){n+=10;}};
+    int main(){try{B v;}catch(int e){return n==1 && e==1 ? 42:1;}return 2;}""")
+    program("""int n=0;
+    struct Base {~Base(){n=n*10+2;}};
+    struct Good {~Good(){n=n*10+4;}};
+    struct Bad {Bad(){throw 7;} ~Bad(){n=100;}};
+    struct Full : Base {Good a; Bad b; Good c; Full(){} ~Full(){n=200;}};
+    int main(){try {Full v;}catch(int e){return e==7 ? n:3;}return 2;}""")
+
     print('Native language checks passed')
 
 

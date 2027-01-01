@@ -246,7 +246,7 @@ export namespace luna::native
     auto ProtectedCall(Workspace& w, const Function& fn) noexcept -> bool
     {
         return w.NativeHandlers && fn.Body && !fn.VirtualSlot &&
-            !(fn.Flags & (NoThrow | External | MsAbi | Constructor | Destructor)) && !IsCoroutine(w, fn);
+            !(fn.Flags & (NoThrow | External | MsAbi | Destructor)) && !IsCoroutine(w, fn);
     }
 
     auto ProtectedEntry(Workspace& w, Function& fn) noexcept -> Id
@@ -275,6 +275,27 @@ export namespace luna::native
         Emit(w, 0, 4);
     }
 
+    // On constructor failure the complete object never became live.
+    // Unwind its fully initialized subobjects in reverse declaration order.
+    auto CancelConstruction(Workspace& w) noexcept -> void
+    {
+        const auto& fn = w.Routines[w.Current];
+        if (!(fn.Flags & Constructor)) return;
+        for (Id i = w.ConstructedField; i && !w.Status; i = w.Names[i].Previous)
+        {
+            const auto& field = w.Names[i];
+            if (!Nontrivial(w, field.TypeId)) continue;
+            FrameLoad(w, ULong, w.Names[w.Self].Offset);
+            Offset(w, field.Offset);
+            Destroy(w, field.TypeId);
+        }
+        if (w.ConstructedBase)
+        {
+            FrameLoad(w, ULong, w.Names[w.Self].Offset);
+            Destroy(w, w.Shapes[fn.Owner].Base);
+        }
+    }
+
     // Release exactly the objects on the exceptional edge. The normal
     // continuation retains its temporaries and its expression stack.
     auto TransferException(Workspace& w, bool delivered = false) noexcept -> void
@@ -282,7 +303,8 @@ export namespace luna::native
         const auto& handler = w.Handlers[w.ActiveHandler];
         Id depth = w.Depth;
         AdjustStack(w, depth, false);
-        if (w.CleanupCount > handler.Depth || w.TemporaryCount)
+        bool cancel = !w.ActiveHandler && (w.ConstructedField || w.ConstructedBase);
+        if (w.CleanupCount > handler.Depth || w.TemporaryCount || cancel)
         {
             Push(w);
             One(w, 0x52);
@@ -291,6 +313,7 @@ export namespace luna::native
             FinishExpression(w);
             w.TemporaryCount = temporaries;
             Cleanup(w, handler.Depth, false);
+            if (cancel) CancelConstruction(w);
             Pop(w, 2);
             Pop(w, 0);
         }
