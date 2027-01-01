@@ -11,16 +11,16 @@ import std.utility;
 import std.limits;
 import std.exception;
 import std.memory;
-import std.vocab;
+export import std.vocab;
 import std.functional;
 import std.iterator;
 import std.ranges;
 import std.algorithm;
-import std.collections.string;
+export import std.collections.string;
 import std.collections.sequence;
 import std.chrono;
 
-namespace std
+export namespace std
 {
     class format_error : public runtime_error
     {
@@ -3119,8 +3119,9 @@ export namespace std
     {
       public:
 
-        constexpr scan_result(tuple<ts...> v, string_view r)
-            : vals_(move(v))
+        scan_result(tuple<ts...> v, string_view r, shared_ptr<string> owner)
+            : owner_(move(owner))
+            , vals_(move(v))
             , rest_(r)
         {
         }
@@ -3160,6 +3161,8 @@ export namespace std
 
       private:
 
+        // Input and temporary strings own the buffer shared by any views in vals_ and rest_.
+        shared_ptr<string> owner_;
         tuple<ts...> vals_;
         string_view rest_;
     };
@@ -3391,14 +3394,31 @@ export namespace std
             {
                 if (ch == '\n')
                 {
+                    if (!out.empty() && out.back() == '\r')
+                    {
+                        out.pop_back();
+                    }
                     break;
                 }
-                if (ch != '\r')
-                {
-                    out.push_back(ch);
-                }
+                out.push_back(ch);
             }
             return out;
+        }
+
+        template <typename... ts>
+        [[nodiscard]] inline auto parse(
+            string_view src,
+            string_view fmt,
+            shared_ptr<string> owner
+        ) -> expected<scan_result<ts...>, scan_error>
+        {
+            tuple<ts...> vals;
+            scan_error const err = scan_all(src, fmt, vals, make_index_sequence<sizeof...(ts)>());
+            if (err)
+            {
+                return unexpected<scan_error>(err);
+            }
+            return scan_result<ts...>(move(vals), src, move(owner));
         }
     }
 
@@ -3409,67 +3429,72 @@ export namespace std
         string_view fmt
     ) -> expected<scan_result<ts...>, scan_error>
     {
-        tuple<ts...> vals;
-        string_view src = source;
-        string_view f = fmt;
-        scan_error const err = scan_detail::scan_all(src, f, vals, make_index_sequence<sizeof...(ts)>());
-        if (err)
-        {
-            return unexpected<scan_error>(err);
-        }
-        return scan_result<ts...>(move(vals), src);
+        return scan_detail::parse<ts...>(source, fmt, shared_ptr<string>());
     }
 
     template <typename... ts>
         requires (sizeof...(ts) > 0)
-    [[nodiscard]] inline auto input(
-        string_view fmt_or_prompt = "{}"
+    [[nodiscard]] inline auto scan(
+        char const* source,
+        string_view fmt
     ) -> expected<scan_result<ts...>, scan_error>
     {
-        bool has_brace = false;
-        for (size_t i = 0u; i < fmt_or_prompt.size(); ++i)
-        {
-            if (fmt_or_prompt[i] == '{')
-            {
-                has_brace = true;
-                break;
-            }
-        }
-        if (!has_brace)
-        {
-            if (!fmt_or_prompt.empty())
-            {
-                (void)luna::pal::console_write_stdout(fmt_or_prompt.data(), fmt_or_prompt.size());
-            }
-            string line = scan_detail::read_stdin_line();
-            string def_fmt;
-            for (size_t i = 0u; i < sizeof...(ts); ++i)
-            {
-                if (i > 0u)
-                {
-                    def_fmt.push_back(' ');
-                }
-                def_fmt.append("{}");
-            }
-            return scan<ts...>(string_view(line), string_view(def_fmt));
-        }
-        string line = scan_detail::read_stdin_line();
-        return scan<ts...>(string_view(line), fmt_or_prompt);
+        return scan<ts...>(string_view(source), fmt);
+    }
+
+    template <typename... ts>
+        requires (sizeof...(ts) > 0)
+    [[nodiscard]] inline auto scan(
+        string&& source,
+        string_view fmt
+    ) -> expected<scan_result<ts...>, scan_error>
+    {
+        auto owner = make_shared<string>(move(source));
+        string_view text(*owner);
+        return scan_detail::parse<ts...>(text, fmt, move(owner));
     }
 
     template <typename... ts>
         requires (sizeof...(ts) > 0)
     [[nodiscard]] inline auto prompt(
         string_view prompt_str,
-        string_view fmt = "{}"
+        string_view fmt = ""
     ) -> expected<scan_result<ts...>, scan_error>
     {
         if (!prompt_str.empty())
         {
             (void)luna::pal::console_write_stdout(prompt_str.data(), prompt_str.size());
         }
-        string line = scan_detail::read_stdin_line();
-        return scan<ts...>(string_view(line), fmt);
+        if (!fmt.empty())
+        {
+            return scan<ts...>(scan_detail::read_stdin_line(), fmt);
+        }
+        string def_fmt;
+        for (size_t i = 0u; i < sizeof...(ts); ++i)
+        {
+            if (i > 0u)
+            {
+                def_fmt.push_back(' ');
+            }
+            def_fmt.append("{}");
+        }
+        return scan<ts...>(scan_detail::read_stdin_line(), string_view(def_fmt));
+    }
+
+    template <typename... ts>
+        requires (sizeof...(ts) > 0)
+    [[nodiscard]] inline auto input(
+        string_view fmt_or_prompt = ""
+    ) -> expected<scan_result<ts...>, scan_error>
+    {
+        for (size_t i = 0u; i < fmt_or_prompt.size(); ++i)
+        {
+            if (fmt_or_prompt[i] == '{')
+            {
+                return prompt<ts...>("", fmt_or_prompt);
+            }
+        }
+        return prompt<ts...>(fmt_or_prompt);
     }
 
     [[nodiscard]] inline auto input() -> string
