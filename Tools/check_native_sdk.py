@@ -1,0 +1,145 @@
+"""Exercise standalone Native compilation, runtime and cross-target layout."""
+from argparse import ArgumentParser
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .check_linux import ROOT, execute
+
+
+MEMORY = """import pal.heap;
+import pal.memory;
+import pal.stdlib;
+int main()
+{
+    auto* p = static_cast<unsigned char*>(luna::pal::heap_alloc(47, 8192));
+    if (!p || reinterpret_cast<unsigned long long>(p) % 8192) return 1;
+    for (unsigned i=0; i<47; ++i) p[i]=i;
+    auto* next = static_cast<unsigned char*>(luna::pal::heap_realloc(p, 9000, 64));
+    if (!next || reinterpret_cast<unsigned long long>(next) % 64) return 2;
+    for (unsigned i=0; i<47; ++i) if (next[i]!=i) return 3;
+    auto* shrunk = static_cast<unsigned char*>(std::realloc(next, 12));
+    if (!shrunk || shrunk[11]!=11) return 4;
+    if (std::realloc(shrunk, ~0ull) || shrunk[7]!=7) return 5;
+    std::free(shrunk);
+    if (luna::pal::heap_alloc(3,7) || std::calloc(~0ull,3)) return 6;
+    auto* zero = static_cast<unsigned*>(std::calloc(4,sizeof(unsigned)));
+    if (!zero || zero[0] || zero[1] || zero[2] || zero[3]) return 7;
+    std::free(zero);
+    auto pages = luna::pal::alloc_pages(4097);
+    if (!pages.valid() || pages.size!=8192) return 8;
+    if (!luna::pal::pal_ok(luna::pal::protect_pages(pages.base, pages.size, luna::pal::page_prot::read_only))) return 9;
+    if (!luna::pal::pal_ok(luna::pal::free_pages(pages.base,pages.size))) return 10;
+    return 0;
+}"""
+
+TYPES = """
+import std.meta;
+import std.identity;
+struct Info
+{
+    unsigned char code;
+    int sign;
+    constexpr Info() { this->code = __luna_platform_type(); this->sign = -42; }
+    static [[luna_comptime]] Info current() { return Info(); }
+};
+__luna_consteval_context
+{
+    unsigned count(unsigned n)
+    {
+        unsigned total = 0;
+        while (n) { total += n; --n; }
+        return total;
+    }
+}
+template<class T> struct Count;
+template<class R, class... Args> struct Count<R(Args...)>
+{
+    static constexpr int size = sizeof...(Args);
+};
+template<class T> concept Missing = requires(T x) { x.missing(x); };
+static_assert(!Missing<Info>);
+static_assert(std::is_same_v<decltype(^^::), std::meta::info>);
+static_assert(!std::is_same_v<decltype(^^::), unsigned long long>);
+static_assert(Count<int(char, int)>::size == 2);
+static_assert(count(6) == 21);
+static_assert(Info::current().sign == -42);
+static_assert(__luna_architecture_type() == 2);
+static_assert(!std::is_same_v<long, long long>);
+typedef int (*Operation)(int);
+extern "C" long Select(long);
+extern "C" int Apply(Operation, int);
+int (*callbacks[3])(int);
+int Print(const char*, ...);
+struct Access
+{
+    int get() { return 42; }
+    int get() const { return 1; }
+};
+int main()
+{
+    constexpr auto info = Info::current();
+    static_assert(info.sign == -42);
+    Access a;
+    return a.get();
+}
+"""
+
+TERMINATE = """import std;
+extern "C" long luna_exit(long code);
+int n = 1;
+void handler(){ luna_exit(n); }
+int fail(){n=42;return 1;}
+int main(){std::set_terminate(handler);throw fail();}"""
+
+
+def check(folder, driver, all_modules):
+    def run(*args):
+        return execute(folder, driver, '-I', ROOT / 'SDK/Linux', '-I', ROOT / 'SDK/Luna',
+                       '-I', ROOT / 'SDK/NextOS/ABI/Sources',
+                       '-I', ROOT / 'SDK/NextOS/Contracts/Sources', *args)
+
+    def program(path, status=0):
+        run('--check', path)
+        run(path, '-o', 'sample')
+        execute(folder, folder / 'sample', status=status)
+
+    for target, code, width in [('linux', 2, 8), ('windows', 1, 4), ('macos', 3, 8)]:
+        (folder / 'Types.cpp').write_text(
+            TYPES + f'static_assert(Info::current().code == {code});\n'
+            + f'static_assert(sizeof(long) == {width});\n')
+        run('--target=' + target, '--check', 'Types.cpp')
+        if target == 'linux':
+            program('Types.cpp', 42)
+    for level, bits in [([], 128), (['-march=x86-64-v3'], 256), (['-march=x86-64-v4'], 512)]:
+        (folder / 'Vector.cpp').write_text(f'static_assert(__luna_vector_bits() == {bits});')
+        run(*level, '--check', 'Vector.cpp')
+    (folder / 'Memory.cpp').write_text(MEMORY)
+    program('Memory.cpp')
+    if not all_modules:
+        return
+    modules = sorted((ROOT / 'SDK/Luna').rglob('*.ixx'))
+    for source in modules:
+        run('--std=29', '--emit=bmi', source, '-o', 'module.bmi')
+        archive = folder / 'module.bmi'
+        assert archive.read_bytes()[:8] == b'LBMI\x03\x00\x00\x00'
+        archive.unlink()
+    (folder / 'Terminate.cpp').write_text(TERMINATE)
+    program('Terminate.cpp', 42)
+    samples = ROOT / 'Tests/Stdlib'
+    if not samples.exists():
+        samples = ROOT / 'Tests/stdlib'
+    tests = sorted(samples.glob('*.cpp'))
+    assert tests and modules
+    for path in tests:
+        program(path)
+    print(f'{len(modules)} SDK interfaces and {len(tests)} standard library programs passed')
+
+
+if __name__ == '__main__':
+    cli = ArgumentParser(description=__doc__)
+    cli.add_argument('--driver', type=Path, default=ROOT / 'build/luna')
+    cli.add_argument('--all', action='store_true', help='Build the complete SDK and run its examples')
+    args = cli.parse_args()
+    with TemporaryDirectory(prefix='luna-sdk-') as tmp:
+        check(Path(tmp), args.driver.resolve(), args.all)
+    print('Native target layout, type system and memory passed')

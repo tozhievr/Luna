@@ -16,6 +16,8 @@ jobs:
           sh Tools/selfhost.sh
       - name: Native modules and object files
         run: python3 -m Tools.check_lbmi
+      - name: Native types and SDK runtime
+        run: python3 -m Tools.check_native_sdk
       - name: Linux example
         run: |
           build/luna -I SDK/Linux Examples/Linux/Main.cpp -o build/example
