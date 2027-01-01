@@ -179,6 +179,8 @@ export namespace luna::native
             w.Position = ++w.Tokens;
             auto& token = w.Stream[w.Position];
             token.Begin = i;
+            if (c == '#' || (c == '%' && d == ':'))
+                return Fail(w, "preprocessor directives are not part of Luna, use a named module import");
             if (c == 'u' || c == 'U' || c == 'L')
             {
                 bool utf8 = c == 'u' && d == '8';
@@ -254,7 +256,12 @@ export namespace luna::native
                 while (i < file.End && w.Source[i] != c)
                 {
                     if (w.Source[i] == '\n') break;
-                    if (w.Source[i] == '\\') ++i;
+                    if (w.Source[i] == '\\')
+                    {
+                        ++i;
+                        if (i >= file.End || w.Source[i] == '\n' || w.Source[i] == '\r')
+                            return Fail(w, "unterminated literal");
+                    }
                     ++i;
                 }
                 if (i >= file.End || w.Source[i] != c) return Fail(w, "unterminated literal");
@@ -262,7 +269,7 @@ export namespace luna::native
             }
             else
             {
-                if (c == '#' || !c) return Fail(w, "invalid character in file module");
+                if (!c) return Fail(w, "invalid character in file module");
                 Id length = 0;
                 token.Kind = Punctuation(w.Source + i, length);
                 i += length;

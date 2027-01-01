@@ -96,6 +96,20 @@ def check(root):
     (root / 'Other.cpp').write_text('import product.detail; int main(){return n()+2;}')
     compile_source('-fmodule-file=product.detail=Details.bmi', 'Other.cpp', '-o', 'private')
     execute(root, './private', status=42)
+    (root / 'Sizes.cppm').write_text(
+        'export module sizes;\nimport std.scalar;\n'
+        'export std::size_t bytes(){return sizeof(int);}')
+    (root / 'Other.cpp').write_text('import sizes; int main(){return bytes();}')
+    sdk = f'--stdlib-dir={ROOT / "SDK/Luna"}'
+    compile_source(sdk, 'Other.cpp', 'Sizes.cppm', '-o', 'sizes')
+    execute(root, './sizes', status=4)
+    compile_source(sdk, '--emit=bmi', 'Sizes.cppm')
+    compile_source('--stdlib=none', '-fmodule-file=sizes=Sizes.bmi', 'Other.cpp', '-o', 'packed')
+    execute(root, './packed', status=4)
+    compile_source('--stdlib=none', '--check', 'Sizes.cppm', status=1)
+    (root / 'Other.cpp').write_text('import sizes; std::size_t hidden;')
+    compile_source(sdk, '--check', 'Sizes.cppm', 'Other.cpp', status=1)
+
     (root / 'Friend.cppm').write_text(
         'export module model; export struct Item{private: int n=42; '
         'friend int read(Item x){return x.n;}};')

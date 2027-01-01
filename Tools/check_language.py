@@ -1091,6 +1091,29 @@ def check(folder, driver):
     rejects('struct X{static int f(X);}; int main(){return f(X{});}')
     rejects('struct X{friend int f(int){return 1;}}; int main(){return f(0);}')
 
+    program("""import std.traits;
+               static_assert(std::is_same_v<std::size_t,decltype(sizeof(1))>);
+               int main(){std::uint32_t n=42; return n;}""", status=42)
+    program("""import std.collections.sequence;
+               int main(){std::array<int,2> a{20,22}; return a[0]+a[1];}""", status=42)
+
+    # Language policy applies to both profiles, even when the SDK is available.
+    for revision in (26, 29):
+        for directive in ('#include <cstddef>', '# include <array>', '#include "local.hpp"',
+                          '#define X 42', '#if 1\n#endif', '#pragma once', '#line 80',
+                          '%:include <cstddef>', 'module;\n#include <cstddef>\nexport module m;'):
+            error = execute(folder, driver, sdk, f'--std={revision}', '--check', '-e', directive, status=1)
+            assert b'preprocessor directives are not part of Luna' in error.stderr, error.stderr
+        rejects('import <type_traits>;', revision=revision)
+        rejects('import "local.hpp";', revision=revision)
+        rejects('int va\\\nlue=42;', revision=revision)
+        rejects('static_assert("a\\\nb"[1]==98);', revision=revision)
+        accepts('static_assert(R"(a\\\nb)"[1]==92);', revision=revision)
+        accepts("""// #include <cstddef>
+            /* #if X */
+            static_assert("#define"[0]=='#');""", revision=revision)
+    program("int main(){ // comment\\\n return 42; }")
+
     accepts('struct X{}; int f(const X&){return 1;} int f(X&){return 2;}')
     accepts('int f(const int*){return 1;} int f(int*){return 2;}')
     rejects('int f(const int){return 1;} int f(int){return 2;}')
