@@ -2293,6 +2293,45 @@ export namespace luna::native
 
     auto Declarations(Workspace& w, Id owner, Id flags) noexcept -> void;
 
+    auto BaseLayout(Workspace& w, Id type) noexcept -> bool
+    {
+        auto& shape = w.Shapes[type];
+        if (Take(w, ':'))
+        {
+            if (!Eat(w, "public") && !Eat(w, "protected")) Eat(w, "private");
+            Id base = TypeName(w);
+            Complete(w, base);
+            if (w.Shapes[base].Kind != RecordType || !w.Shapes[base].Size || base == type)
+            {
+                Fail(w, "invalid base class");
+                return 0;
+            }
+            shape.Base = base;
+            shape.DispatchCount = w.Shapes[base].DispatchCount;
+            shape.Conversion = w.Shapes[base].Conversion;
+            shape.Size = w.Shapes[base].Size;
+            shape.Align = w.Shapes[base].Align;
+            // A non-virtual secondary base is an unnamed subobject. Use the
+            // same layout and lifetime order as for ordinary data members.
+            while (Take(w, ',') && !w.Status)
+            {
+                if (!Eat(w, "public") && !Eat(w, "protected")) Eat(w, "private");
+                Id next = TypeName(w);
+                Complete(w, next);
+                if (next == type || next == base || !w.Shapes[next].Size ||
+                    w.Shapes[next].Kind != RecordType)
+                    return Fail(w, "invalid secondary base");
+                if (w.Shapes[next].DispatchCount)
+                    return Fail(w, "secondary base requires a second virtual table");
+                for (Id i = shape.First; i; i = w.Names[i].Member)
+                    if (w.Names[i].TypeId == next) return Fail(w, "duplicate base class");
+                Id field = Declare(w, w.ScopeId, 0, Field, next, SecondaryBase);
+                Member(w, type, field, 0);
+            }
+        }
+        return !w.Status;
+    }
+
     // Defer the body of a derived type until its layout or members are
     // needed. References to the type alone do not require its workspace.
     auto Complete(Workspace& w, Id type) noexcept -> void
@@ -2308,6 +2347,8 @@ export namespace luna::native
         Id active = w.ActiveInstance;
         if (shape.Generic) w.ActiveInstance = shape.Generic;
         w.File = declaration.ModuleId;
+        w.ScopeId = declaration.Scope;
+        if (Kind(w) == ':') BaseLayout(w, type);
         w.ScopeId = shape.Scope;
         Need(w, '{');
         Declarations(w, type, declaration.Flags & Exported);
@@ -2369,45 +2410,24 @@ export namespace luna::native
             }
         }
         Eat(w, "final");
-        if (Take(w, ':'))
+        Id definition = w.Position;
+        if (shape.Generic && Kind(w) == ':')
         {
-            if (!Eat(w, "public") && !Eat(w, "protected")) Eat(w, "private");
-            Id base = TypeName(w);
-            Complete(w, base);
-            if (w.Shapes[base].Kind != RecordType || !w.Shapes[base].Size || base == type)
-            {
-                Fail(w, "invalid base class");
-                return 0;
-            }
-            shape.Base = base;
-            shape.DispatchCount = w.Shapes[base].DispatchCount;
-            shape.Conversion = w.Shapes[base].Conversion;
-            shape.Size = w.Shapes[base].Size;
-            shape.Align = w.Shapes[base].Align;
-            // A non-virtual secondary base is an unnamed subobject. Use the
-            // same layout and lifetime order as for ordinary data members.
-            while (Take(w, ',') && !w.Status)
-            {
-                if (!Eat(w, "public") && !Eat(w, "protected")) Eat(w, "private");
-                Id next = TypeName(w);
-                Complete(w, next);
-                if (next == type || next == base || !w.Shapes[next].Size ||
-                    w.Shapes[next].Kind != RecordType)
-                    return Fail(w, "invalid secondary base");
-                if (w.Shapes[next].DispatchCount)
-                    return Fail(w, "secondary base requires a second virtual table");
-                for (Id i = shape.First; i; i = w.Names[i].Member)
-                    if (w.Names[i].TypeId == next) return Fail(w, "duplicate base class");
-                Id field = Declare(w, w.ScopeId, 0, Field, next, SecondaryBase);
-                Member(w, type, field, 0);
-            }
+            // A dependent base can require many other specializations.
+            // Preserve the complete base-clause until the class is needed.
+            while (Kind(w) && Kind(w) != '{' && Kind(w) != ';') Group(w);
+        }
+        else
+        {
+            if (!BaseLayout(w, type)) return 0;
+            definition = w.Position;
         }
         Id parent = w.ScopeId;
         w.ScopeId = NewScope(w, parent);
         w.Regions[w.ScopeId].Record = type;
         w.Regions[w.ScopeId].Owner = name;
         shape.Scope = w.ScopeId;
-        shape.Definition = w.Position;
+        shape.Definition = definition;
         if (Kind(w) != '{') Fail(w, "expected record body");
         Group(w);
         w.ScopeId = parent;
