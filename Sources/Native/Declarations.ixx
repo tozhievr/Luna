@@ -1159,6 +1159,20 @@ export namespace luna::native
                 if (method && Kind(w) == '*' && Is(w, w.Position + 1, "this") &&
                     w.Stream[w.Position + 2].Kind == ';') w.Position += 2;
                 else if (Kind(w) == ';') w.ConstantReturn = VoidType;
+                else if (Kind(w) == '{')
+                {
+                    Id target = w.Names[w.Routines[w.ConstantFunction].SymbolId].TypeId;
+                    if (w.Shapes[target].Kind == RecordType) result = ConstAggregate(w, target);
+                    else
+                    {
+                        Need(w, '{');
+                        Id source = 0;
+                        if (Kind(w) != '}') result = ConstExpr(w, 2, false, &source);
+                        Need(w, '}');
+                        if (source) result = ConstantCast(w, result, source, target);
+                    }
+                    w.ConstantReturn = target;
+                }
                 else result = ConstExpr(w, 2, false, &w.ConstantReturn);
                 Need(w, ';');
                 w.ScopeId = outer;
@@ -4111,9 +4125,10 @@ export namespace luna::native
         }
         if (w.Names[id].Kind == Alias && Take(w, '{'))
         {
-            Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
+            Id source = Int;
+            Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
             Need(w, '}');
-            return Truncate(w, value, w.Names[id].TypeId);
+            return ConstantCast(w, value, source, w.Names[id].TypeId);
         }
         if (w.Names[id].Kind == Alias && Kind(w) == '(')
         {
@@ -4128,7 +4143,9 @@ export namespace luna::native
                 }
                 return 0;
             }
-            return Truncate(w, ConstAtom(w), w.Names[id].TypeId);
+            Id source = Int;
+            Word value = ConstAtom(w, &source);
+            return ConstantCast(w, value, source, w.Names[id].TypeId);
         }
         if (!id && Kind(w) == Identifier)
         {
@@ -4139,12 +4156,17 @@ export namespace luna::native
                 w.Position += 2;
                 return 0;
             }
-            if (type && Kind(w) == '(') return Truncate(w, ConstAtom(w), type);
+            Id source = Int;
+            if (type && Kind(w) == '(')
+            {
+                Word value = ConstAtom(w, &source);
+                return ConstantCast(w, value, source, type);
+            }
             if (type && Take(w, '{'))
             {
-                Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2);
+                Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
                 Need(w, '}');
-                return Truncate(w, value, type);
+                return ConstantCast(w, value, source, type);
             }
         }
         return Fail(w, "expected constant expression");

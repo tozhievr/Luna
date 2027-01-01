@@ -1509,6 +1509,10 @@ def check(folder, driver):
         int main(){return 39+"x\0y"_length;}""")
     rejects('constexpr char t[]="aa"; static_assert(t[3]==0);')
 
+    accepts('using I=int; static_assert(I(7.5)==7 && int(2.5)==2 && double(3)==3.0);')
+    program("""struct R{int a[2];}; constexpr R make(){return {{40,2}};}
+        static_assert(make().a[1]==2);int main(){auto r=make();return r.a[0]+r.a[1];}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
