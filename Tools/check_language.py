@@ -1834,6 +1834,19 @@ def check(folder, driver):
     rejects("struct x{int n;private:constexpr x(int k):n(k){}};static_assert(x{42}.n==42);")
     rejects("struct x{int n;constexpr x(){}};static_assert(x{}.n==0);")
 
+    program("""struct a{int i;constexpr a(int n):i(n){}};
+        struct b:a{using a::a;};static_assert(b{5}.i==5);
+        int main(){return b{42}.i;}""")
+    program("""template<class T> struct a{int n=6;};
+        template<class T> struct b:a<T>{constexpr int f(){return this->n;}};
+        static_assert(b<int>{}.f()==6);int main(){return b<long>{}.f()*7;}""")
+    program("""struct a{int i;constexpr a(int n):i(n){}};
+        struct b:a{int j;constexpr b(int n):a(n+1),j(n-1){}constexpr int sum(){return i+j;}};
+        static_assert(b{21}.sum()==42);int main(){return b{21}.sum();}""")
+    program("""struct a{int x;};struct b:a{int y;};
+        constexpr int f(){b v{{40},2};v.x++;return v.x+v.y-1;}
+        static_assert(f()==42);int main(){return f();}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

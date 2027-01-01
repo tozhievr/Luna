@@ -881,7 +881,7 @@ export namespace luna::native
         Word initial = 0;
         Id source = Int;
         if (w.Shapes[type].Kind == RecordType && (Kind(w) == '{' ||
-            (Kind(w) == '(' && w.Shapes[type].Constructor)))
+            (Kind(w) == '(' && (w.Shapes[type].Constructor || w.Shapes[type].Inherited))))
         {
             initial = Kind(w) == '(' ? ConstObject(w, type, false) : ConstAggregate(w, type);
             source = type;
@@ -1740,6 +1740,32 @@ export namespace luna::native
     }
 
 
+    // Bind inherited members first. A declaration in the derived class can
+    // hide a base name without replacing the storage belonging to that base.
+    auto BindConstantFields(Workspace& w, Id type, Word receiver, Id cv, bool stored) noexcept -> void
+    {
+        if (w.Shapes[type].Base) BindConstantFields(w, w.Shapes[type].Base, receiver, cv, stored);
+        for (Id field = w.Shapes[type].First; field && !w.Status; field = w.Names[field].Member)
+        {
+            const auto& member = w.Names[field];
+            if (!member.Name || (!stored && member.Offset >= 8)) continue;
+            Id flags = (member.Flags & MutableMember) ? 0 : cv;
+            Id local = Declare(w, w.ScopeId, member.Name, stored ? ObjectAlias : Constant, member.TypeId, flags);
+            if (stored)
+            {
+                Id target = StoredField(w, receiver, field);
+                w.Names[local].Offset = target;
+                w.Names[local].Flags = w.Names[target].Flags;
+                w.Names[target].Flags |= flags;
+            }
+            else
+            {
+                Word bits = receiver >> (8 * member.Offset + member.BitShift);
+                w.Names[local].Value = NarrowField(w, member, bits);
+            }
+        }
+    }
+
     auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver,
         Id object, Id* referent) noexcept -> Word
     {
@@ -1768,31 +1794,13 @@ export namespace luna::native
                 Id object = Declare(w, w.ScopeId, fn.ObjectName, Constant, fn.Owner, cv);
                 w.Names[object].Value = receiver;
             }
-            bool stored = StoredRecord(w, fn.Owner);
             members = w.Symbols + 1;
-            for (Id field = w.Shapes[fn.Owner].First; field; field = w.Names[field].Member)
-            {
-                const auto& member = w.Names[field];
-                if (!member.Name || (!stored && member.Offset >= 8)) continue;
-                Id flags = (member.Flags & MutableMember) ? 0 : cv;
-                Id local = Declare(w, w.ScopeId, member.Name, stored ? ObjectAlias : Constant, member.TypeId, flags);
-                if (stored)
-                {
-                    // A pointer returned by a member must refer to the caller's
-                    // subobject, whose lifetime outlasts the method frame.
-                    Id target = StoredField(w, receiver, field);
-                    w.Names[local].Offset = target;
-                    w.Names[local].Flags = w.Names[target].Flags;
-                    w.Names[target].Flags |= flags;
-                }
-                else
-                {
-                    Word bits = receiver >> (8 * member.Offset + member.BitShift);
-                    w.Names[local].Value = NarrowField(w, member, bits);
-                }
-            }
+            Id storage = PointerObject(w, receiver);
+            bool stored = StoredRecord(w, fn.Owner) || (storage && StoredRecord(w, w.Names[storage].TypeId));
+            BindConstantFields(w, fn.Owner, receiver, cv, stored);
             w.ScopeId = NewScope(w, w.ScopeId);
         }
+        Id lastMember = w.Symbols;
         for (Id i = 0; i < fn.Count && !w.Status; ++i)
         {
             const auto& arg = w.Arguments[fn.First + i];
@@ -1844,11 +1852,10 @@ export namespace luna::native
             if (!w.ConstantHandlers || (fn.Flags & NoThrow)) Fail(w, "uncaught constant exception");
         }
         else if (w.ConstantFlow) Fail(w, "invalid control transfer in constant function");
-        if (members && StoredRecord(w, fn.Owner))
+        if (members && members <= lastMember && w.Names[members].Kind == ObjectAlias)
         {
-            for (Id field = w.Shapes[fn.Owner].First; field && !w.Status; field = w.Names[field].Member)
+            while (members <= lastMember && !w.Status)
             {
-                if (!w.Names[field].Name) continue;
                 const auto& local = w.Names[members++];
                 if (constructing && w.Names[local.Offset].Uninitialized)
                     Fail(w, "uninitialized member of a constant object");
@@ -3038,6 +3045,27 @@ export namespace luna::native
         return (object & ~(mask << shift)) | ((value & mask) << shift);
     }
 
+    auto InstallConstantBase(Workspace& w, Id object, Id type, Word value) noexcept -> void
+    {
+        Id base = w.Shapes[type].Base;
+        bool stored = StoredRecord(w, base);
+        for (Id id = w.Names[object].Offset; id && !w.Status; id = w.Names[id].Member)
+        {
+            auto& part = w.Names[id];
+            const auto& field = w.Names[part.Previous];
+            if (field.Scope == w.Shapes[type].Scope) break;
+            if (stored)
+            {
+                const auto& prior = w.Names[StoredField(w, value, part.Previous)];
+                part.Value = prior.Value;
+                part.Uninitialized = prior.Uninitialized;
+                part.Offset = prior.Offset;
+                if (w.Shapes[part.TypeId].Kind == ArrayType) part.Value = ObjectPointer(id);
+            }
+            else part.Value = NarrowField(w, field, value >> (8 * field.Offset + field.BitShift));
+        }
+    }
+
     auto ConstElement(Workspace& w, Id type, Id field, bool empty = false) noexcept -> Word
     {
         Id kind = w.Shapes[type].Kind;
@@ -3073,18 +3101,28 @@ export namespace luna::native
         const auto& shape = w.Shapes[type];
         Complete(w, type);
         if (shape.Kind == RecordType && shape.Constructor && !defaulted) return ConstObject(w, type, omitted);
-        bool record = shape.Kind == RecordType && shape.Size && !shape.Base &&
-            !shape.DispatchCount && !(shape.Flags & UnionType);
+        bool record = shape.Kind == RecordType && shape.Size && !shape.DispatchCount &&
+            !(shape.Flags & UnionType);
         if (!record && shape.Kind != ArrayType)
             return Fail(w, "expected an aggregate in constant evaluation");
-        if (!omitted) Need(w, '{');
+        bool inherited = shape.Base && shape.Inherited && !defaulted;
+        if (!omitted && !inherited) Need(w, '{');
         if (StoredRecord(w, type))
         {
             Id object = ReserveFields(w, type);
+            if (shape.Base)
+            {
+                bool empty = omitted || (!inherited && Kind(w) == '}');
+                Word base = ConstAggregate(w, shape.Base, empty, defaults);
+                InstallConstantBase(w, object, type, base);
+                if (inherited) omitted = true;
+                else if (!empty && Kind(w) != '}') Need(w, ',');
+            }
             for (Id part = w.Names[object].Offset; part && !w.Status; part = w.Names[part].Member)
             {
                 auto& item = w.Names[part];
                 Id field = item.Previous;
+                if (w.Names[field].Scope != shape.Scope) continue;
                 Id member = item.TypeId;
                 const auto& element = w.Shapes[member];
                 if (element.Kind == ArrayType || element.Kind == RecordType)
@@ -3443,6 +3481,24 @@ export namespace luna::native
             Id target = Find(w, shape.Scope, OperatorBase + '{');
             receiver = ConstCall(w, target, receiver);
             if (StoredRecord(w, fn.Owner)) return;
+        }
+        if (shape.Base)
+        {
+            Id init = 0;
+            if (first)
+            {
+                w.Position = first;
+                do
+                {
+                    Id start = w.Position;
+                    Id args = SkipInitializer(w);
+                    if (w.Stream[start].Link == w.Regions[w.Shapes[shape.Base].Scope].Owner) init = args;
+                }
+                while (Take(w, ','));
+            }
+            if (init) w.Position = init;
+            Word base = ConstObject(w, shape.Base, !init);
+            InstallConstantBase(w, PointerObject(w, receiver), fn.Owner, base);
         }
         // The member scope precedes parameters. In x(x) the initializer
         // reads the parameter, while this->x always selects the member.
@@ -4950,7 +5006,7 @@ export namespace luna::native
         if (w.Names[id].Kind == Alias && Kind(w) == '(')
         {
             type = w.Names[id].TypeId;
-            if (w.Shapes[type].Kind == RecordType && w.Shapes[type].Constructor)
+            if (w.Shapes[type].Kind == RecordType && (w.Shapes[type].Constructor || w.Shapes[type].Inherited))
                 return ConstField(w, type, ConstObject(w, type, false), resultType);
             if (w.Stream[w.Position + 1].Kind == ')')
             {

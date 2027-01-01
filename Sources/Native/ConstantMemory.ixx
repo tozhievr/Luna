@@ -159,7 +159,7 @@ export namespace luna::native
     {
         const auto& shape = w.Shapes[type];
         if (shape.Kind != RecordType) return false;
-        if (shape.Size > 8 || w.Shapes[shape.Conversion].Kind == ReferenceType) return true;
+        if (shape.Base || shape.Size > 8 || w.Shapes[shape.Conversion].Kind == ReferenceType) return true;
         for (Id i = shape.First; i; i = w.Names[i].Member)
         {
             Id kind = w.Shapes[w.Names[i].TypeId].Kind;
@@ -168,10 +168,9 @@ export namespace luna::native
         return false;
     }
 
-    auto ReserveFields(Workspace& w, Id type) noexcept -> Id
+    auto ReserveMembers(Workspace& w, Id object, Id type, Id& last) noexcept -> void
     {
-        Id object = Declare(w, w.ScopeId, 0, Constant, type, 0);
-        Id last = 0;
+        if (w.Shapes[type].Base) ReserveMembers(w, object, w.Shapes[type].Base, last);
         for (Id field = w.Shapes[type].First; field && !w.Status; field = w.Names[field].Member)
         {
             Id part = Declare(w, w.ScopeId, 0, Constant, w.Names[field].TypeId, 0);
@@ -180,6 +179,13 @@ export namespace luna::native
             else w.Names[object].Offset = part;
             last = part;
         }
+    }
+
+    auto ReserveFields(Workspace& w, Id type) noexcept -> Id
+    {
+        Id object = Declare(w, w.ScopeId, 0, Constant, type, 0);
+        Id last = 0;
+        ReserveMembers(w, object, type, last);
         return object;
     }
 
