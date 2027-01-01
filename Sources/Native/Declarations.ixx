@@ -522,7 +522,13 @@ export namespace luna::native
         {
             Id id = Qualified(w);
             if (safe && w.Names[id].Kind == GenericFunction && Kind(w) == '<') id = Specialize(w, id);
-            if (id) type = w.Names[id].TypeId;
+            if (id)
+            {
+                type = w.Names[id].TypeId;
+                // The ABI stores the address of the private parameter
+                // copy. decltype still sees the declared value type.
+                if (w.Names[id].IndirectValue) type = Plain(w, type);
+            }
             else type = BaseType(w, true);
             if (safe && Kind(w) == '(' && w.Names[id].Kind == Routine)
                 type = RequiredCall(w, 0, id, safe);

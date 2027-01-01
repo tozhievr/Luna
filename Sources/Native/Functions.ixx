@@ -12,8 +12,10 @@ export namespace luna::native
     // R9. A record parameter refers to its private copy in the caller.
     auto Incoming(Workspace& w, Id name, Id type, Id index) noexcept -> Id
     {
-        if (w.Shapes[type].Kind == RecordType) type = ReferenceTo(w, type);
+        bool indirect = w.Shapes[type].Kind == RecordType;
+        if (indirect) type = ReferenceTo(w, type);
         Id id = Declare(w, w.ScopeId, name, Local, type, 0);
+        w.Names[id].IndirectValue = indirect;
         Id slot = FrameSpace(w, ULong);
         w.Names[id].Offset = slot;
         if (index >= VectorLocation)

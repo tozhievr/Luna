@@ -179,6 +179,7 @@ export namespace luna::native
         Id AnonymousUnion;
         bool VirtualBase;
         bool Uninitialized;
+        bool IndirectValue;
         Id BitShift;
         Id BitWidth;
         Word Annotations;

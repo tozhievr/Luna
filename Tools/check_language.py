@@ -2072,6 +2072,16 @@ def check(folder, driver):
         int main() { return Traits<X>::n; }
     """)
 
+    program("""
+        struct Item { int value; };
+        int echo(Item x) {
+            static_assert(__is_same(decltype(x), Item));
+            static_assert(__is_same(decltype((x)), Item&));
+            return x.value;
+        }
+        int main() { return echo(Item{42}); }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
