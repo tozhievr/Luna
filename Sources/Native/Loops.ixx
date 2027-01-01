@@ -149,6 +149,12 @@ export namespace luna::native
         const auto& source = w.Tree[id];
         if (source.Op == ImmediateNode)
         {
+            if (!Floating(plan.TypeId))
+            {
+                if (!LoopNumber(w, source.TypeId)) return false;
+                input.Bits = ConstantCast(w, source.Value, source.TypeId, plan.TypeId);
+                return true;
+            }
             if (!Floating(source.TypeId))
             {
                 if (!LoopNumber(w, source.TypeId)) return false;
@@ -164,7 +170,8 @@ export namespace luna::native
         if (value.Op == NegateNode && value.TypeId == plan.TypeId
             && w.Tree[value.Left].Op == ImmediateNode && w.Tree[value.Left].TypeId == plan.TypeId)
         {
-            input.Bits = w.Tree[value.Left].Value ^ (1ull << (plan.TypeId == Float ? 31 : 63));
+            Word bits = w.Tree[value.Left].Value;
+            input.Bits = Floating(plan.TypeId) ? bits ^ (1ull << (plan.TypeId == Float ? 31 : 63)) : 0ull - bits;
             return true;
         }
         if (Unqualified(w, value.TypeId) != plan.TypeId) return false;
@@ -173,7 +180,7 @@ export namespace luna::native
         else
         {
             input.Array = true;
-            input.Slot = FoldArray(w, trace, id, false, plan.TypeId);
+            input.Slot = FoldArray(w, trace, id, false, MachineType(w, plan.TypeId));
         }
         return input.Slot != 0;
     }
@@ -183,8 +190,10 @@ export namespace luna::native
         if (trace.Guard || trace.Count < 2 || trace.Locals[trace.Count - 1]) return false;
         const auto& update = w.Tree[trace.Values[trace.Count - 1]];
         plan.TypeId = Unqualified(w, update.TypeId);
-        if (plan.TypeId != Float && plan.TypeId != Double) return false;
-        plan.Output = FoldArray(w, trace, update.Left, true, plan.TypeId);
+        bool real = plan.TypeId == Float || plan.TypeId == Double;
+        if (!real && !LoopNumber(w, plan.TypeId)) return false;
+        plan.Output = FoldArray(w, trace, update.Left, true, MachineType(w, plan.TypeId));
+        if (!real && !plan.Output) return false;
         Id sum = plan.Output ? 0 : ScalarSlot(w, update.Left);
         if (!plan.Output && (!sum || sum == bounds.Bound || w.Tree[update.Left].Left >= trace.Locals[0]
             || (ObjectQualifiers(w, update.Left) & 3))) return false;
@@ -203,7 +212,10 @@ export namespace luna::native
             if (update.Op < Compound || Common(w, plan.TypeId, w.Tree[right].TypeId) != plan.TypeId) return false;
             plan.Op = update.Op - Compound;
         }
-        if (plan.Op != '+' && plan.Op != '-' && plan.Op != '*' && plan.Op != '/') return false;
+        if (plan.Op != '+' && plan.Op != '-' && plan.Op != '*')
+        {
+            if (real ? plan.Op != '/' : (plan.Op != '&' && plan.Op != '|' && plan.Op != '^')) return false;
+        }
         Id a = ArrayOperand(w, trace, plan, left);
         Id b = ArrayOperand(w, trace, plan, right);
         Id c = 0;
@@ -224,6 +236,7 @@ export namespace luna::native
         plan.Count = c ? 3 : 2;
         if (!ArrayInputAt(w, trace, plan, 0, a) || !ArrayInputAt(w, trace, plan, 1, b) ||
             (c && !ArrayInputAt(w, trace, plan, 2, c))) return false;
+        if (!real && !plan.Inputs[0].Array && !plan.Inputs[1].Array && !plan.Inputs[2].Array) return false;
         if (plan.Used != (1u << (trace.Count - 1)) - 2u) return false;
         if (sum)
         {

@@ -3,7 +3,7 @@
     MIT Licensed Component
 */
 
-export import Native.ArrayCode;
+export import Native.IntegerLoops;
 
 export namespace luna::native
 {
@@ -137,6 +137,11 @@ export namespace luna::native
 
     auto MapGroup(Workspace& w, const ArrayLoop& plan, Id width, Id group, bool masked = false) noexcept -> void
     {
+        if (!Floating(plan.TypeId))
+        {
+            IntegerGroup(w, plan, width, group, masked);
+            return;
+        }
         Id last = LastOperand(plan, width);
         for (Id i = 0; i < plan.Count; ++i)
             if (plan.Inputs[i].Array && (i + 1 != plan.Count || last < 8))
@@ -333,13 +338,16 @@ export namespace luna::native
 
     auto EmitArrayMap(Workspace& w, const ArrayLoop& plan, Id done) noexcept -> void
     {
-        Id width = w.NoVectorize ? 0 : w.RealBits;
+        bool real = Floating(plan.TypeId);
+        Id width = real ? w.RealBits : w.VectorBits ? w.VectorBits : 128;
+        if (w.NoVectorize) width = 0;
         FoldSlot(w, 0, plan.Output);
         for (Id i = 0; i < plan.Count; ++i)
         {
             const auto& input = plan.Inputs[i];
             if (input.Array) FoldSlot(w, InputRegister(i), input.Slot);
-            else RealInvariant(w, input, plan.TypeId, width, i + 3);
+            else if (real) RealInvariant(w, input, plan.TypeId, width, i + 3);
+            else IntegerInvariant(w, input, plan.TypeId, width, i);
         }
         Emit(w, 0xc931, 2); // xor ecx,ecx
         if (width)
