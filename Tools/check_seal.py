@@ -85,13 +85,13 @@ def check(directory):
     compiler = ROOT / 'build/luna-seal'
     minimal = directory / 'minimal'
     execute(ROOT, ROOT / 'build/luna', '-I', sdk, '-I', crypto, '-I', 'SDK/Linux',
-            'Tests/seal/Minimal.cpp', '-o', minimal)
+            'Tests/Seal/Minimal.cpp', '-o', minimal)
     reference = execute(ROOT, verify, 'reference', 'minimal').stdout
     assert len(reference) == 11736 and execute(ROOT, minimal).stdout == reference
     print('Minimal X matches the SEAL reference byte for byte')
     output = directory / 'test.seal'
     for level in range(4):
-        for name, kinds in [('Examples/Seal/Main.cpp', [1]), ('Tests/seal/Data.cpp', [1, 2, 4, 5]),
+        for name, kinds in [('Examples/Seal/Main.cpp', [1]), ('Tests/Seal/Data.cpp', [1, 2, 4, 5]),
                             (str(directory / 'Large.cpp'), [1])]:
             args = [compiler, f'-O{level}', '-I', sdk, '-I', crypto, 'dev.luna.test', publisher, '1', name, output]
             execute(ROOT, *args)

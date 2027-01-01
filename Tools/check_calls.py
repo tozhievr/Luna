@@ -10,7 +10,7 @@ from .check_skarn import MASK, require
 from .check_skarn_cross import execute
 from .skarn_cli import invoke
 
-CALLER = (WORKROOT / 'Tests/skarn/calls.skn').read_bytes()
+CALLER = (WORKROOT / 'Tests/Skarn/calls.skn').read_bytes()
 COMBINE = b"""fn @combine(%a:i64,%b:i64,%c:i64,%d:i64,%e:i64,%f:i64,%g:i64,%h:i64)->i64{
 ^entry: ret (add (add (add %a,%b),(add %c,%d)),(add (add %e,%f),(add %g,%h)))
 }"""
@@ -40,7 +40,7 @@ def check_typed(samples):
          [((address, i), data[i]) for i in range(4)]),
         ('boolean', b'fn @predicate(%x:i1)->i1{^b:ret %x}', [((x, y), min(x, y)) for x, y in samples]),
     ]:
-        caller = (WORKROOT / 'Tests/skarn' / (name + '.skn')).read_bytes()
+        caller = (WORKROOT / 'Tests/Skarn' / (name + '.skn')).read_bytes()
         for source in (caller, function):
             text = invoke('p', source)
             require(invoke('p', text) == text, 'typed round trip')

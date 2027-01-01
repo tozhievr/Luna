@@ -44,12 +44,12 @@ def numeric_cases():
 
 
 def external_reference(root, native):
-    mapping = native / 'CMakeFiles/test_skeleton.dir/tests/cppls/test_skeleton.cpp.o.modmap'
+    mapping = native / 'CMakeFiles/test_skeleton.dir/Tests/Cppls/test_skeleton.cpp.o.modmap'
     compiler = os.getenv('CLANGXX', '/opt/llvm-native/bin/clang++')
     subprocess.run([
         compiler, '-O2', '-DNDEBUG', '-std=c++26', '-D__CLANG_META',
         '-fconstexpr-steps=10000000', '-Wno-reserved-module-identifier', f'@{mapping}',
-        WORKROOT / 'Tests/Reference/Lexer.cpp', 'libluna.a', '-ldl', '-fuse-ld=lld', '-o', root / 'reference'
+        WORKROOT / 'Tests/Reference/Lexer.cpp', 'libluna_host.a', '-ldl', '-fuse-ld=lld', '-o', root / 'reference'
     ], check=True, cwd=native)
 
 

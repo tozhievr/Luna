@@ -17,45 +17,28 @@ add_link_options(-fuse-ld=lld)
 add_library(luna_host STATIC)
 target_link_libraries(luna_host PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 
-function(luna_host_component dir)
-  file(GLOB_RECURSE interfaces CONFIGURE_DEPENDS "${dir}/*.cppm")
-  file(GLOB_RECURSE implementation CONFIGURE_DEPENDS "${dir}/*.cpp")
-  if(interfaces)
-    target_sources(luna_host PUBLIC FILE_SET CXX_MODULES FILES ${interfaces})
-  endif()
-  if(implementation)
-    target_sources(luna_host PRIVATE ${implementation})
-  endif()
-endfunction()
+file(GLOB_RECURSE host_interfaces CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Host/*.cppm")
+file(GLOB_RECURSE host_implementation CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Host/*.cpp")
+target_sources(luna_host PUBLIC FILE_SET CXX_MODULES FILES ${host_interfaces})
+target_sources(luna_host PRIVATE ${host_implementation})
 
-foreach(component
-    Host/abi
-    Host/abi_emit
-    Host/frontend
-    Host/backend
-    Host/driver
-    Host/lunalint/modules
-    Host/lunalint/src)
-  luna_host_component(${component})
-endforeach()
-
-file(GLOB cppls_modules CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cppls/*.cppm")
+file(GLOB cppls_modules CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Cppls/*.cppm")
 add_library(cppls_modules STATIC)
 target_sources(cppls_modules PUBLIC FILE_SET CXX_MODULES FILES ${cppls_modules})
 target_link_libraries(cppls_modules PUBLIC luna_host)
 
-add_executable(luna_ls_server cppls/server_main.cpp)
+add_executable(luna_ls_server Cppls/Server.cpp)
 target_link_libraries(luna_ls_server PRIVATE cppls_modules)
 set_target_properties(luna_ls_server PROPERTIES OUTPUT_NAME luna-ls)
 
-add_executable(luna_ls_worker cppls/worker_main.cpp)
+add_executable(luna_ls_worker Cppls/Worker.cpp)
 target_link_libraries(luna_ls_worker PRIVATE cppls_modules)
 set_target_properties(luna_ls_worker PROPERTIES OUTPUT_NAME luna-ls-worker)
 
 include(CTest)
 if(BUILD_TESTING)
   foreach(name test_core test_nav test_skeleton test_server)
-    add_executable(${name} Tests/cppls/${name}.cpp)
+    add_executable(${name} Tests/Cppls/${name}.cpp)
     target_link_libraries(${name} PRIVATE cppls_modules)
     if(name STREQUAL "test_server")
       add_test(NAME ${name} COMMAND ${name}

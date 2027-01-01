@@ -33,7 +33,7 @@ def build() -> None:
 def test() -> None:
     build()
     run(["ctest", "--preset", "language-server"])
-    run(["python3", str(ROOT / "Tests/integration/cppls_stdlib.py"),
+    run(["python3", str(ROOT / "Tests/Integration/cppls_stdlib.py"),
          str(SERVER), str(WORKER), str(ROOT / "SDK/Luna")])
 
 

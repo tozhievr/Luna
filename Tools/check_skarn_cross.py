@@ -48,7 +48,7 @@ def execute(root, target, assembly, name, samples, pointer=False):
 def check():
     modules.build(target='skarn')
     rng = random.Random(20261223)
-    cases = [((WORKROOT / 'Tests/skarn/sum.skn').read_bytes(), 'sum', None)]
+    cases = [((WORKROOT / 'Tests/Skarn/sum.skn').read_bytes(), 'sum', None)]
     cases.extend(branch_cases())
     for i in range(12):
         code, sequence = program(rng, i)

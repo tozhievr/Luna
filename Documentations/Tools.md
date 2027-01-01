@@ -114,6 +114,6 @@ node test/smoke.js
 Проверка из каталога `lunacpp` открывает шесть документов, вносит незакрытый комментарий в копию буфера и проверяет, что сервер остаётся доступен.
 
 ```sh
-python3 Tests/integration/cppls_stdlib.py .build/native/cppls_server \
+python3 Tests/Integration/cppls_stdlib.py .build/native/cppls_server \
   .build/native/cppls_worker ../lunacpp-recode/SDK/Luna
 ```

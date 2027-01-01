@@ -11,7 +11,7 @@ from .check_skarn import MASK, native, require
 from .config import WORKROOT
 from .skarn_cli import invoke
 
-SOURCE = (WORKROOT / 'Tests/skarn/sum.skn').read_bytes()
+SOURCE = (WORKROOT / 'Tests/Skarn/sum.skn').read_bytes()
 
 
 def features():

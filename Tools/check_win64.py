@@ -92,9 +92,9 @@ def check():
     modules.build(target='skarn')
     data = (c.c_uint64 * 128)(*range(128))
     sums = [((c.addressof(data), n), sum(range(n))) for n in range(-1, 129)]
-    fixtures = [(WORKROOT / 'Tests/skarn/sum.skn', sums), (WORKROOT / 'Tests/skarn/swap.skn', [((3, 7), 7)])]
-    fixtures.append((WORKROOT / 'Tests/skarn/calls.skn', [((7, 13), 187), ((1, 2), 28)]))
-    fixtures.append((WORKROOT / 'Tests/skarn/rotate.skn',
+    fixtures = [(WORKROOT / 'Tests/Skarn/sum.skn', sums), (WORKROOT / 'Tests/Skarn/swap.skn', [((3, 7), 7)])]
+    fixtures.append((WORKROOT / 'Tests/Skarn/calls.skn', [((7, 13), 187), ((1, 2), 28)]))
+    fixtures.append((WORKROOT / 'Tests/Skarn/rotate.skn',
                      [((x, y), rotate(x, y)) for x, y in [(1, 3), (MASK, 0), (1 << 63, MASK)]]))
     flags = features()
     results = 0

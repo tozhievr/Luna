@@ -32,7 +32,7 @@ Luna Labs · [English overview](en/index.md) · [русский обзор](ru/i
 (cd ../lunacpp && cmake --preset native && cmake --build --preset native --target lunac)
 export LUNAC="$PWD/../lunacpp/.build/native/lunac"
 python3 -m Tools.build --test
-"$LUNAC" --target=linux --stdlib-dir="$PWD/SDK/Luna" --check Tests/stdlib/core.cpp
+"$LUNAC" --target=linux --stdlib-dir="$PWD/SDK/Luna" --check Tests/Stdlib/core.cpp
 "$LUNAC" --target=linux -O2 --emit=exe -o build/demo -e 'int main(){return 0;}'
 ./build/demo
 ```
@@ -63,7 +63,7 @@ python3 -m Tools.build --test
 | Проект C++29 | Восьмеричные литералы с `0o`, отдельные формы автоматически определяемых операторов и инициализации баз, указатель на константное отражение. [Проверенные случаи](luna29.tsv) имеют префикс `draft29/`. |
 | Модули | Именованные интерфейсы, импорт, реэкспорт, блоки экспорта, поиск по каталогу и явные BMI. Для секций и глобального фрагмента есть ограничения. |
 
-Отдельные положительные и отрицательные случаи приведены в [матрице](luna26.tsv). Например, распознавание типа `T C::*` в специализации шаблона проходит в `Tests/integration/semantics.py`, тогда как пример с применением `s.*p` в [таблице](examples.md) получает LGT-00260006.
+Отдельные положительные и отрицательные случаи приведены в [матрице](luna26.tsv). Например, распознавание типа `T C::*` в специализации шаблона проходит в `Tests/Integration/semantics.py`, тогда как пример с применением `s.*p` в [таблице](examples.md) получает LGT-00260006.
 
 ## Расширения Luna
 

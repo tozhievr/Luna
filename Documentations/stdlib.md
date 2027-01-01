@@ -17,7 +17,7 @@ python3 -m Tools.build --std 29 --test
 
 ```sh
 ("$LUNAC" --target=linux --std=29 --stdlib=none \
-  -fmodule-file=std=build/cpp29/SDK/std.bmi Tests/stdlib/collections.cpp \
+  -fmodule-file=std=build/cpp29/SDK/std.bmi Tests/Stdlib/collections.cpp \
   -o build/cpp29/from_bmi && ./build/cpp29/from_bmi)
 ```
 
@@ -27,7 +27,7 @@ python3 -m Tools.build --std 29 --test
 
 Для переноса тонких BMI копируйте весь каталог SDK с зависимостями. Каждая ссылка на соседний модуль проверяется по хешу.
 
-При расчёте расположения виртуальных баз компилятор обходит общую виртуальную базу один раз. Её собственная невиртуальная база больше не учитывается дважды при наследовании через две ветви. Это устранило ошибку смещения `std::ios` при сборке `std.ixx`. Для косвенных виртуальных баз смещения берутся из таблицы размещения. Формат NPABI сохранён. Проверка в `Tests/integration/semantics.py` записывает поле через левую ветвь и читает его через правую в исполняемой программе.
+При расчёте расположения виртуальных баз компилятор обходит общую виртуальную базу один раз. Её собственная невиртуальная база больше не учитывается дважды при наследовании через две ветви. Это устранило ошибку смещения `std::ios` при сборке `std.ixx`. Для косвенных виртуальных баз смещения берутся из таблицы размещения. Формат NPABI сохранён. Проверка в `Tests/Integration/semantics.py` записывает поле через левую ветвь и читает его через правую в исполняемой программе.
 
 ## Карта исходников
 
@@ -78,5 +78,5 @@ static_assert(std::is_same_v<std::platform::current_arch_t, std::platform::arch_
 
 ```sh
 ("$LUNAC" --target=linux --std=29 --stdlib-dir="$PWD/SDK/Luna" \
-  Tests/stdlib/collections.cpp -o build/collections && ./build/collections)
+  Tests/Stdlib/collections.cpp -o build/collections && ./build/collections)
 ```

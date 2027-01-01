@@ -7,7 +7,7 @@ from .check_linux import ROOT, execute, check_image
 
 def check(temp):
     compiler = ROOT / 'build/luna'
-    fixtures = sorted((ROOT / 'Tests/skarn').glob('*.cpp'))
+    fixtures = sorted((ROOT / 'Tests/Skarn').glob('*.cpp'))
     for driver, name in [('Skarn/Driver', 'skarn'), ('Skarn/Fit', 'fit'), ('Bridge/Lower', 'lower')]:
         target = temp / name
         execute(ROOT, compiler, '-I', 'Sources', '-I', 'SDK/Luna',

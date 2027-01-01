@@ -308,8 +308,6 @@ def check(folder, driver, all_modules):
     (folder / 'Exceptions.cpp').write_text(EXCEPTIONS)
     program('Exceptions.cpp', 42)
     samples = ROOT / 'Tests/Stdlib'
-    if not samples.exists():
-        samples = ROOT / 'Tests/stdlib'
     tests = sorted(samples.glob('*.cpp'))
     assert tests and modules
     for path in tests:

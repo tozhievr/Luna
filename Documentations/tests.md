@@ -23,10 +23,10 @@ python3 LunaStdlib/run.py --driver luna --std 26 --profile sysv64 --jobs 2 \
 ```sh
 set -e
 for test in attributes semantics bmi import_print vela; do
-    python3 Tests/integration/"$test".py .build/native/lunac
+    python3 Tests/Integration/"$test".py .build/native/lunac
 done
 for mode in exe flat wasm; do
-    python3 Tests/integration/outputs.py .build/native/lunac "$mode"
+    python3 Tests/Integration/outputs.py .build/native/lunac "$mode"
 done
 ```
 

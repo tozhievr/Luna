@@ -46,7 +46,7 @@ def check_ordered():
 def check():
     modules.build(target='skarn')
     check_ordered()
-    fixtures = WORKROOT / 'Tests/skarn'
+    fixtures = WORKROOT / 'Tests/Skarn'
     rejected = [(fixtures / name).read_bytes() for name in ('calls.skn', 'swap.skn', 'before.skn', 'sum.skn')]
     rejected.extend([
         b'fn @bad(%x:i64,%y:i64)->i64{^b:ret (udiv %x,%y)}',

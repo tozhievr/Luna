@@ -103,7 +103,7 @@ def branch_cases():
         ('countdown', lambda x, y: (x + 4*y) & MASK),
         ('remat', lambda x, y: (((((x ^ 17) * 31 ^ 49) * 79) ^ 2147483647 ^ y) + 2147483648) & MASK),
     ]:
-        yield (WORKROOT / 'Tests/skarn' / (name + '.skn')).read_bytes(), name, expected
+        yield (WORKROOT / 'Tests/Skarn' / (name + '.skn')).read_bytes(), name, expected
     for name, expression, expected in [
         ('freeze_div', '(freeze (udiv.exact (iconst.i64 17),(iconst.i64 3)))', lambda x, y: 0),
         ('freeze_nuw', '(freeze (sub.nuw (iconst.i64 1),(iconst.i64 2)))', lambda x, y: 0),
@@ -117,7 +117,7 @@ def branch_cases():
         yield f'fn @{name}(%x:i64,%y:i64)->i64{{^b: ret {expression}}}'.encode(), name, expected
     yield b'fn @cancel(%x:i64,%y:i64)->i64{^b:ret (sub (add %x,%y),%y)}', 'cancel', lambda x, y: x
     yield b'fn @cancel2(%x:i64,%y:i64)->i64{^b:ret (sub (mul %x,(iconst.i64 2)),(add %x,%x))}', 'cancel2', lambda x, y: 0
-    yield (WORKROOT / 'Tests/skarn/swap.skn').read_bytes(), 'swap', lambda x, y: y
+    yield (WORKROOT / 'Tests/Skarn/swap.skn').read_bytes(), 'swap', lambda x, y: y
     for literal in (1, 2047, 2048, 4095, 4096, 2147483647, 2147483648):
         name = f'offset_{literal}'
         code = f'fn @{name}(%x:i64,%y:i64)->i64{{^b:%a=add (iconst.i64 {literal}),%x %b=sub %y,(iconst.i64 {literal + 1}) ret (xor %a,%b)}}'
@@ -135,7 +135,7 @@ def branch_cases():
 
 
 def check_classes():
-    source = (WORKROOT / 'Tests/skarn/classes.skn').read_bytes()
+    source = (WORKROOT / 'Tests/Skarn/classes.skn').read_bytes()
     normalized = invoke('p', source)
     require(invoke('p', normalized) == normalized, 'memory class round trip')
     for tier in range(4):
@@ -151,7 +151,7 @@ def check_classes():
 
 def check_memory():
     check_classes()
-    source = (WORKROOT / 'Tests/skarn/before.skn').read_bytes()
+    source = (WORKROOT / 'Tests/Skarn/before.skn').read_bytes()
     for tier in range(4):
         for mode in ('s', 'o'):
             with TemporaryDirectory() as tmp:
@@ -167,7 +167,7 @@ def check():
     from .skarn_profiles import merge
     modules.build(True, target='skarn')
     modules.build(True, target='bridge')
-    expr = expression((WORKROOT / 'Tests/bridge/linear.expr').read_bytes(), ['x'])
+    expr = expression((WORKROOT / 'Tests/Bridge/linear.expr').read_bytes(), ['x'])
     require(int(invoke('r', expr, args=(7,))) == 25, 'expression lowering')
     with TemporaryDirectory() as tmp:
         binary = native(Path(tmp), 'expression', invoke('s', expr, 3), (c.c_int64,))
@@ -175,7 +175,7 @@ def check():
             require(binary(x) == ((4*x - 3) & MASK), ('expression', x))
     print('201 C++ expression evaluations matched via AST and native code')
     check_memory()
-    source = (WORKROOT / 'Tests/skarn/even.skn').read_bytes()
+    source = (WORKROOT / 'Tests/Skarn/even.skn').read_bytes()
     for scale, rhs in [(6, 14), (2, 9), (0, 0), (0, 5), (MASK, 1), (1 << 63, 1 << 63)]:
         example = source.replace(b'i64 6)', f'i64 {scale})'.encode()).replace(b'i64 14)', f'i64 {rhs})'.encode())
         for expected, line in zip((1, 0), invoke('q', example).splitlines(), strict=True):
@@ -186,8 +186,8 @@ def check():
             else:
                 require(fields[1] == b'unsat', line)
     rng = random.Random(20261223)
-    source = (WORKROOT / 'Tests/skarn/sum.skn').read_bytes()
-    pressure = (WORKROOT / 'Tests/skarn/pressure.skn').read_bytes()
+    source = (WORKROOT / 'Tests/Skarn/sum.skn').read_bytes()
+    pressure = (WORKROOT / 'Tests/Skarn/pressure.skn').read_bytes()
     require(b'spills 0' in invoke('e', pressure, 3), 'scheduled register pressure')
     cases = [(pressure, 'pressure', (c.c_uint64, c.c_uint64), 'pressure'), (source, 'sum', (c.POINTER(c.c_uint64), c.c_int64), None)]
     for code, name, expected in branch_cases():

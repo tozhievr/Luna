@@ -277,7 +277,7 @@ def check(compare=False):
         ("int f(){return " + "(" * 600 + "1" + ")" * 600 + ";}", 3, "analysis limit exceeded"),
         ("int f(){" + "x;" * 400 + "}", 3, "analysis limit exceeded"),
     ]
-    for matrix in sorted((WORKROOT / "Tests/sema").glob("*.tsv")):
+    for matrix in sorted((WORKROOT / "Tests/Sema").glob("*.tsv")):
         for line in matrix.read_text().splitlines():
             if not line or line.startswith("#"):
                 continue
@@ -288,7 +288,7 @@ def check(compare=False):
                 cases.append((source, 0, expected))
             else:
                 cases.append((source, 1, expected))
-    for path in sorted((WORKROOT / "Tests/sema/cases").glob("*.cpp")):
+    for path in sorted((WORKROOT / "Tests/Sema/Cases").glob("*.cpp")):
         cases.append((path.read_text(), 0, ""))
     compared = 0
     for source, status, expected in cases:

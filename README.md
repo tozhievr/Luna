@@ -108,7 +108,7 @@ Deep notes on Native, SEAL, Skarn and the historical recode tree remain in [`Doc
 | `SDK/Linux`, `SDK/Windows`, `SDK/MacOS` | Native I/O modules |
 | `Examples` | Small programs for each Native target |
 | `Tools` | Seed build, self-host, checks, release tag |
-| `cppls`, `Host` | Luna LS language server and host analysis frontend |
+| `Cppls`, `Host` | Luna LS language server and host analysis frontend |
 | `vscode` | VS Code extension for Luna LS |
 | `.github/workflows` | CI, self-host and GitHub Releases |
 

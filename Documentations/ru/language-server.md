@@ -61,7 +61,7 @@ CI собирает тот же VSIX. Linux-архив выпуска содер
 ## Проверка без VS Code
 
 ```sh
-python3 Tests/integration/cppls_stdlib.py \
+python3 Tests/Integration/cppls_stdlib.py \
   build/language-server/luna-ls \
   build/language-server/luna-ls-worker \
   SDK/Luna

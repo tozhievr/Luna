@@ -55,7 +55,7 @@ def build():
         COMPILER, '--target=linux', '--stdlib=none', revision, mapping, '--check',
         '-e', 'import std; static_assert(sizeof(std::uint32_t) == 4);',
     ], check=True)
-    for source in sorted((WORKROOT / 'Tests/stdlib').glob('*.cpp')):
+    for source in sorted((WORKROOT / 'Tests/Stdlib').glob('*.cpp')):
         print(f'Testing {source.name}', flush=True)
         output = root / source.stem
         compile_cached(source.name, source, output, [revision, mapping, '--emit=exe'],

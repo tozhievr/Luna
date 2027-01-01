@@ -14,7 +14,7 @@ FILES = ('LICENSE', 'VERSION', 'Tools/version.sh', 'Sources/Native', 'Sources/Dr
          'Sources/Lexer/Names.ixx', 'Sources/Lexer/UnicodeData.ixx', 'Sources/Lexer/UnicodeCore.ixx',
          'SDK/Luna/std/scalar.ixx', 'SDK/NextOS/LICENSE', 'SDK/NextOS/ABI/Sources/NextOS/ABI/Types.ixx', 'SDK/NextOS/Contracts/Sources/Vela/Wire.ixx',
          'SDK/NextOS/Contracts/Sources/Vela/Crypto.ixx',
-         'Examples/Seal', 'Tests/seal', 'SDK/Luna/pal/config.ixx', 'SDK/Luna/pal/types.ixx',
+         'Examples/Seal', 'Tests/Seal', 'SDK/Luna/pal/config.ixx', 'SDK/Luna/pal/types.ixx',
          'Documentations/Linux.md', 'Documentations/SEAL.md', 'Tools/selfhost.sh',
          'Tools/seal.sh', 'Tools/seal_reference.sh', 'Tools/check_linux.py', 'Tools/check_seal.py',
          'Tools/package_linux.py', 'build/luna', 'build/luna-seal')

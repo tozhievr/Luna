@@ -26,7 +26,7 @@ def read(name):
 
 
 def code(directory, binary, case, level):
-    path = ROOT / 'Benchmarks/cases' / (case + '.cpp')
+    path = ROOT / 'Benchmarks/Cases' / (case + '.cpp')
     data = subprocess.check_output([binary, f'-O{level}'], input=b'extern "C" ' + path.read_bytes())
     obj = directory / 'case.o'
     raw = directory / 'case.bin'

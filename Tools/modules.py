@@ -161,7 +161,7 @@ def build(test=False, interop=False, target="diag"):
             if target in (group, 'all'):
                 tests.extend(sorted(suites[group].glob('*.cpp')))
         if interop:
-            tests.extend(sorted((WORKROOT / 'Tests/interop').glob('*.cpp')))
+            tests.extend(sorted((WORKROOT / 'Tests/Interop').glob('*.cpp')))
         for path in tests:
             exe = compile_unit(path, f'test_{path.parent.name}_{path.stem}', True)
             print(f'Testing {path.name}', flush=True)

@@ -13,7 +13,7 @@ def main():
     with (OUT / 'control.csv').open('w') as stream:
         writer = csv.writer(stream)
         writer.writerow(['case', 'level', 'trial', 'first_ns', 'second_ns', 'units'])
-        for path in sorted((ROOT / 'Benchmarks/cases').glob('*.cpp')):
+        for path in sorted((ROOT / 'Benchmarks/Cases').glob('*.cpp')):
             case = path.stem
             for level in range(4):
                 binary = OUT / f'{case}.O{level}'

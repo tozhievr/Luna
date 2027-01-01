@@ -1,6 +1,6 @@
 import std;
-import light.parser.earley;
-import light.lexer.rules;
+import Parser.Earley;
+import Lexer.Rules;
 
 auto main() -> int
 {

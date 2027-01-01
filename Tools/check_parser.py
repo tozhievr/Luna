@@ -6,12 +6,12 @@ from .streams import build_driver
 
 
 def external_reference(root, native):
-    mapping = native / 'CMakeFiles/luna.dir/driver/light.driver.pipeline.cpp.o.modmap'
+    mapping = native / 'CMakeFiles/luna_host.dir/Host/Driver/Pipeline.cpp.o.modmap'
     compiler = os.getenv('CLANGXX', '/opt/llvm-native/bin/clang++')
     subprocess.run([
         compiler, '-O2', '-DNDEBUG', '-std=c++26', '-D__CLANG_META',
         '-fconstexpr-steps=10000000', '-Wno-reserved-module-identifier', f'@{mapping}',
-        WORKROOT / 'Tests/Reference/Parser.cpp', 'libluna.a', '-ldl', '-fuse-ld=lld', '-o', root / 'reference'
+        WORKROOT / 'Tests/Reference/Parser.cpp', 'libluna_host.a', '-ldl', '-fuse-ld=lld', '-o', root / 'reference'
     ], check=True, cwd=native)
 
 

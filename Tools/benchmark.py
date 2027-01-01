@@ -75,7 +75,7 @@ def main():
     for array in (0, 1):
         run('clang++', '-O2', *(['-DARRAY'] if array else []), '-c', ROOT / 'Benchmarks/runner.cpp',
             '-o', OUT / f'runner{array}.o')
-    jobs = [(path, level) for path in sorted((ROOT / 'Benchmarks/cases').glob('*.cpp')) for level in range(4)]
+    jobs = [(path, level) for path in sorted((ROOT / 'Benchmarks/Cases').glob('*.cpp')) for level in range(4)]
     if arch:
         jobs = [(path, level) for path, level in jobs if path.stem in ('sum', 'branch') and level >= 2]
     random.Random(42).shuffle(jobs)

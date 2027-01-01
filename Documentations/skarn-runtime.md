@@ -8,26 +8,26 @@
 python3 -m Tools.build --target skarn --test
 python3 -m Tools.build --target link --test
 (umask 077 && python3 -c 'import os; open("build/profile.key","xb").write(os.urandom(32))')
-python3 -m Tools.skarn_cli profile Tests/skarn/paths.skn --args 10 7 \
+python3 -m Tools.skarn_cli profile Tests/Skarn/paths.skn --args 10 7 \
     --profile-out build/one.pgo --profile-key build/profile.key
 ```
 
 Ключ создаётся один раз. Храните его вне общего доступа, задав права на каталог или `umask 077` перед созданием. Для сбора из машинного кода можно собрать следующий автономный пример.
 
 ```sh
-python3 -m Tools.skarn_cli opt -c --instrument -O2 Tests/skarn/paths.skn -o build/paths.o
-as --64 -o build/start.o Tests/link/counters.s
+python3 -m Tools.skarn_cli opt -c --instrument -O2 Tests/Skarn/paths.skn -o build/paths.o
+as --64 -o build/start.o Tests/Link/counters.s
 python3 -m Tools.link_cli build/start.o build/paths.o -o build/collect
 build/collect >build/paths.counts
-python3 -m Tools.skarn_cli profile Tests/skarn/paths.skn --counters build/paths.counts \
+python3 -m Tools.skarn_cli profile Tests/Skarn/paths.skn --counters build/paths.counts \
     --profile-out build/native.pgo --profile-key build/profile.key
-python3 -m Tools.skarn_cli explain Tests/skarn/paths.skn -O3 --profile-key build/profile.key \
+python3 -m Tools.skarn_cli explain Tests/Skarn/paths.skn -O3 --profile-key build/profile.key \
     --profile-use build/native.pgo --profile-use build/one.pgo
 ```
 
 [Кодировщик](../Sources/Codegen/Encoding.ixx) добавляет атомарное увеличение счётчиков в начале блока и на истинном переходе. Инверсия ветвей при планировании сохраняет смысл счётчика. В [ELF](../Sources/Codegen/Elf.ixx) появляется защищённый символ `__skarn_counts_<имя функции>` в секции `.data.skarn`. Компоновщик размещает её в записываемом сегменте без права исполнения. В сборке без `--instrument` этих данных и дополнительных инструкций нет.
 
-[Стартовый код примера](../Tests/link/counters.s) дважды вызывает функцию и выводит её таблицу. Формат таблицы состоит из 64-битных слов little-endian. Первыми идут структурный ключ и число блоков, далее пары «посещения, переходы по ребру yes» в порядке блоков. Для безусловного перехода оба числа равны, для возврата второе равно нулю. Размер в байтах равен `16 + 16 * blocks`. Снимайте таблицу после завершения всех вызовов. Отдельные прибавления атомарны, чтение всей таблицы за одну операцию не гарантируется.
+[Стартовый код примера](../Tests/Link/counters.s) дважды вызывает функцию и выводит её таблицу. Формат таблицы состоит из 64-битных слов little-endian. Первыми идут структурный ключ и число блоков, далее пары «посещения, переходы по ребру yes» в порядке блоков. Для безусловного перехода оба числа равны, для возврата второе равно нулю. Размер в байтах равен `16 + 16 * blocks`. Снимайте таблицу после завершения всех вызовов. Отдельные прибавления атомарны, чтение всей таблицы за одну операцию не гарантируется.
 
 Сырой дамп принимается только явной командой `profile --counters`. У него нет подтверждения происхождения. Используйте доверенные дампы. [Проверка потока](../Sources/Skarn/Profile.ixx) сопоставляет ключ и число блоков с проверенной функцией, проверяет баланс входящих рёбер, возвратов и посещений. Счётчики и их суммы ограничены 32 битами. Принимаются до 64 блоков. Значения аргументов и адреса в профиль не записываются.
 
@@ -37,7 +37,7 @@ python3 -m Tools.skarn_cli explain Tests/skarn/paths.skn -O3 --profile-key build
 
 Для блоков с восемью и более наблюдаемыми посещениями T3 запускает [поиск порядка](../Sources/Skarn/Search.ixx) внутри окон между закреплёнными операциями. Слитая загрузка сохраняет порядок. Цель поиска учитывает сумму квадратов числа живых локальных значений и позиции операций с учётом длины оставшейся цепочки зависимостей. До 10 операций применяется динамическое программирование по множеству уже выполненных операций. Для 11–24 операций остаются восемь лучших префиксов на глубину. Бюджет составляет 32 768 расширений на функцию. Вне этих границ, при исчерпании бюджета или при отсутствии улучшения сохраняется жадный порядок.
 
-Точность относится к указанной целевой функции и допустимым перестановкам окна. Снижение её значения само по себе не доказывает ускорение на процессоре. В `explain` выводятся `exact windows`, `beam windows` и `improved`. [Тест](../Tests/skarn/search.cpp) сравнивает точный поиск с перебором на малых графах.
+Точность относится к указанной целевой функции и допустимым перестановкам окна. Снижение её значения само по себе не доказывает ускорение на процессоре. В `explain` выводятся `exact windows`, `beam windows` и `improved`. [Тест](../Tests/Skarn/search.cpp) сравнивает точный поиск с перебором на малых графах.
 
 ## Обучение и воспроизводимость
 
@@ -54,9 +54,9 @@ python3 -m Tools.skarn_cli explain Tests/skarn/paths.skn -O3 --profile-key build
 ```sh
 printf '0 10 0 0 45 15 1\n' >build/sample.txt
 python3 -m Tools.skarn_models build/sample.txt -o build/cost.json --profile-key build/profile.key
-python3 -m Tools.skarn_cli opt -O3 -c Tests/skarn/paths.skn --profile-key build/profile.key \
+python3 -m Tools.skarn_cli opt -O3 -c Tests/Skarn/paths.skn --profile-key build/profile.key \
     --snapshot build/cost.json --profile-use build/native.pgo --record build/choice.json -o build/first.o
-python3 -m Tools.skarn_cli opt -O3 -c Tests/skarn/paths.skn --profile-key build/profile.key \
+python3 -m Tools.skarn_cli opt -O3 -c Tests/Skarn/paths.skn --profile-key build/profile.key \
     --replay build/choice.json -o build/replay.o
 cmp build/first.o build/replay.o
 ```
@@ -68,9 +68,9 @@ cmp build/first.o build/replay.o
 Для этих режимов нужны Linux x86-64, системный `ld`, libseccomp.so.2 и доступ к `/proc/self/maps`. [Допуск региона](../Sources/Skarn/Lab.ixx) ограничен функцией `i64(i64,i64)`, до 16 блоков и 256 значений. Разрешены прямые ациклические переходы, целочисленные и побитовые операции, сравнения, сдвиги на допустимую константу и беззнаковое деление на ненулевую константу. Память, вызовы, флаги переполнения и `secret` отклоняются.
 
 ```sh
-python3 -m Tools.skarn_lab Tests/skarn/paths.skn --trials 9 --mode throughput
-python3 -m Tools.skarn_lab Tests/skarn/pressure.skn --mode latency --tiers 2 3
-python3 -m Tools.skarn_jit Tests/skarn/paths.skn --args 17 0 --args 1 5 --repeat 1024 --validate
+python3 -m Tools.skarn_lab Tests/Skarn/paths.skn --trials 9 --mode throughput
+python3 -m Tools.skarn_lab Tests/Skarn/pressure.skn --mode latency --tiers 2 3
+python3 -m Tools.skarn_jit Tests/Skarn/paths.skn --args 17 0 --args 1 5 --repeat 1024 --validate
 ```
 
 [Среда исполнения](../Tools/skarn_runtime.py) загружает только сгенерированные для этой сессии библиотеки в дочернем процессе. Проверяется отсутствие одновременно записываемых и исполняемых сегментов библиотеки. До первого вызова ядра устанавливается фильтр seccomp с разрешением только завершения процесса. Результаты передаются через заранее выделенную общую память. Родитель ограничивает время работы. При невозможности установить фильтр измерение прерывается. Компилятор, линкер и загрузчик входят в доверенную базу. Изоляция относится к выполнению проверенного ядра, запускать произвольные объектные файлы этим интерфейсом нельзя.
@@ -82,7 +82,7 @@ python3 -m Tools.skarn_jit Tests/skarn/paths.skn --args 17 0 --args 1 5 --repeat
 ### Проверка T3 на входах сессии
 
 ```sh
-python3 -m Tools.skarn_jit Tests/skarn/paths.skn --args 17 0 --args 1 5 --repeat 4500 --validate --canary
+python3 -m Tools.skarn_jit Tests/Skarn/paths.skn --args 17 0 --args 1 5 --repeat 4500 --validate --canary
 ```
 
 С `--canary` после 256 вызовов сессия готовит T2 и T3 по одному профилю без счётчиков. [Раннер](../Tools/skarn_canary.py) закрепляет дочерний процесс за одним ядром, прогревает обе версии, запускает их в псевдослучайном порядке на одних и тех же группах до 16 входов и сравнивает все результаты. Время включает цикл Python и вызовы через ctypes. При несовпадении или сбое пробного запуска сессия повторяет партию интерпретатором. Результаты Block Lab в решение не входят.

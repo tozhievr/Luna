@@ -26,7 +26,7 @@ def bench():
             cli.error('host lacks requested SIMD features')
     labels = ('v2', f'v{options.vector}') if options.vector else ('O1', 'O2')
     modules.build(target='skarn')
-    source = (WORKROOT / 'Tests/skarn/sum.skn').read_bytes()
+    source = (WORKROOT / 'Tests/Skarn/sum.skn').read_bytes()
     with TemporaryDirectory() as tmp:
         functions = {}
         for level in (1, 2):

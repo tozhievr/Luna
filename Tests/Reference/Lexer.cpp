@@ -1,5 +1,5 @@
 import std;
-import light.lexer.rules;
+import Lexer.Rules;
 
 void emit(unsigned value)
 {

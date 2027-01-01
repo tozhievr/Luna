@@ -23,8 +23,8 @@ def cli(*args, reject=False):
 
 async def standalone(root):
     entry, body, app = (root / name for name in ('start.o', 'paths.o', 'counter-app'))
-    source = (WORKROOT / 'Tests/skarn/paths.skn').read_bytes()
-    start = (WORKROOT / 'Tests/link/counters.s').read_bytes()
+    source = (WORKROOT / 'Tests/Skarn/paths.skn').read_bytes()
+    start = (WORKROOT / 'Tests/Link/counters.s').read_bytes()
     entry.write_bytes(assemble('x86_64', start))
     body.write_bytes(invoke('g', source, 3))
     expected = profiles.merge(tuple(map(int, invoke('k', source, args=args).split())) for args in [(17, 0), (1, 2)])
@@ -42,7 +42,7 @@ async def standalone(root):
 
 
 def check(root):
-    fixture = WORKROOT / 'Tests/skarn/sum.skn'
+    fixture = WORKROOT / 'Tests/Skarn/sum.skn'
     source = fixture.read_bytes()
     key = root / 'key'
     key.write_bytes(os.urandom(32))
@@ -85,7 +85,7 @@ def check(root):
     cli('opt', fixture, '-O3', '-c', '-o', obj, *options)
     require(obj.read_bytes() == invoke('o', source, 3, profile=merged), 'release replay')
     require(b'__skarn_counts_' not in obj.read_bytes(), 'instrumentation leaked')
-    cli('explain', WORKROOT / 'Tests/skarn/swap.skn', '-O3', *options, reject=True)
+    cli('explain', WORKROOT / 'Tests/Skarn/swap.skn', '-O3', *options, reject=True)
     for index in (0, 1, 2, 3, 6, 7):
         altered = list(expected)
         altered[index] += 1

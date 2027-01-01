@@ -11,7 +11,7 @@ from .skarn_profiles import merge
 
 def check():
     modules.build(True, target='skarn')
-    fixture = WORKROOT / 'Tests/skarn'
+    fixture = WORKROOT / 'Tests/Skarn'
     paths = (fixture / 'paths.skn').read_bytes()
     inputs = [(0, 17), (7, 13), (1, 16), (2, 3), (1 << 63, 7)] * 280
     expected = [x if x + y == 17 else x ^ y for x, y in inputs]

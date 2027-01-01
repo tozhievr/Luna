@@ -108,7 +108,7 @@ python3 Tools/package_ide.py
 | `SDK/Linux`, `SDK/Windows`, `SDK/MacOS` | Модули ввода-вывода Native |
 | `Examples` | Короткие программы для каждой цели Native |
 | `Tools` | Посев, самосборка, проверки, тег выпуска |
-| `cppls`, `Host` | Языковой сервер Luna LS и хостовый фронтенд анализа |
+| `Cppls`, `Host` | Языковой сервер Luna LS и хостовый фронтенд анализа |
 | `vscode` | Расширение VS Code для Luna LS |
 | `.github/workflows` | CI, самосборка и GitHub Releases |
 
