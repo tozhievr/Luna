@@ -293,6 +293,7 @@ export namespace luna::native
             if (bitcode.Bound[index]) micro.Parameters[i] = w.Names[local].Offset;
             if (i == 0) w.Leaf.First = local;
             if (i == 1) w.Leaf.Second = local;
+            if (i == 2) w.Leaf.Third = local;
         }
         if (fn.PackName)
         {

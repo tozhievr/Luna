@@ -379,6 +379,7 @@ export namespace luna::native
     {
         Id First;
         Id Second;
+        Id Third;
         Id Local[2];
         Id Initial[2];
         Id Count;

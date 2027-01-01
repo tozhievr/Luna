@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Registers;
+export import Native.RealLeaf;
 
 export namespace luna::native
 {
@@ -435,14 +435,23 @@ export namespace luna::native
     auto OptimizeLeaf(Workspace& w, Function& fn, Id labels, Id fixups) noexcept -> void
     {
         const auto& p = w.Leaf;
-        if (!w.DirectLeaves || w.Status || !p.Result || p.Phase == LeafRejected || !fn.Body ||
-            fn.Count != 2 || fn.Owner || fn.PackName || fn.ObjectName || fn.Contracts || (fn.Flags & MsAbi)
-            || MachineType(w, w.Names[fn.SymbolId].TypeId) != ULong || w.SiteCount || w.Active.Handle
-            || w.CodeSize > ImageLimit - 4096 || w.Nodes > 128 || w.LabelCount < labels) return;
-        // A volatile local or argument must retain every observable access.
-        for (Id i = 0; i < p.Count + 2; ++i)
+        if (!w.DirectLeaves || w.Status || !p.Result || p.Phase == LeafRejected || !fn.Body
+            || fn.Owner || fn.PackName || fn.ObjectName || fn.Contracts || (fn.Flags & MsAbi)
+            || w.SiteCount || w.Active.Handle || w.CodeSize > ImageLimit - 4096 || w.Nodes > 128
+            || w.LabelCount < labels || p.Count > 2) return;
+        Id result = w.Names[fn.SymbolId].TypeId;
+        bool real = result == Float || result == Double;
+        if (real)
         {
-            const auto& item = w.Names[i == 0 ? p.First : i == 1 ? p.Second : p.Local[i - 2]];
+            if (!w.Optimization || p.Count || p.Phase || fn.Count < 2 || fn.Count > 3) return;
+        }
+        else if (fn.Count != 2 || MachineType(w, result) != ULong) return;
+        // A volatile local or argument must retain every observable access.
+        for (Id i = 0; i < p.Count + fn.Count; ++i)
+        {
+            Id symbol = i >= fn.Count ? p.Local[i - fn.Count] : i == 0 ? p.First : i == 1 ? p.Second : p.Third;
+            const auto& item = w.Names[symbol];
+            if (real && item.TypeId != result) return;
             if ((item.ObjectCv | w.Shapes[item.TypeId].Cv) & 2) return;
         }
         // Restrict the control flow to constructs recorded by the statement parser.
@@ -457,6 +466,7 @@ export namespace luna::native
             else if (Is(w, i, "for")) ++loops;
             else if (!Is(w, i, "return") && !Is(w, i, "long") && !Is(w, i, "unsigned")
                 && token.Link != w.Names[p.First].Name && token.Link != w.Names[p.Second].Name
+                && (!p.Third || token.Link != w.Names[p.Third].Name)
                 && token.Link != w.Names[p.Local[0]].Name && token.Link != w.Names[p.Local[1]].Name) return;
         }
         if (guards != (p.Guard ? 1u : 0u) || loops != (p.Test ? 1u : 0u)) return;
@@ -468,7 +478,8 @@ export namespace luna::native
         Id b = w.Names[p.Second].TypeId;
         Id start = w.CodeSize;
         bool valid = false;
-        if (!p.Count && !p.Phase && MachineType(w, a) == ULong && MachineType(w, b) == ULong)
+        if (real) valid = RealLeaf(w, result);
+        else if (!p.Count && !p.Phase && MachineType(w, a) == ULong && MachineType(w, b) == ULong)
         {
             valid = Scalar(w, p.Result, 0, 32);
             Id end = w.CodeSize;

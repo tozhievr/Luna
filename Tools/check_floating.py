@@ -122,12 +122,59 @@ def scalar_tests(folder, driver):
     print(f'Scalar multiply-add expressions passed {count} comparisons, including side effects')
 
 
+def register_tests(folder, driver):
+    source = ''
+    variants = []
+    for a in 'abc':
+        for b in 'abc':
+            for z in 'abc':
+                for form in ('{}*{}+{}', '{}*{}-{}', '{}-{}*{}'):
+                    expr = form.format(a, b, z)
+                    symbol = 'perm' + str(len(variants))
+                    source += (f'extern "C" double {symbol}(double a,double b,double c){{return {expr};}}\n')
+                    variants.append((symbol, a, b, z, form))
+    for op, name in [('+', 'sum'), ('-', 'difference'), ('*', 'product'), ('/', 'quotient')]:
+        source += f'extern "C" double {name}(double a,double b){{return b{op}a;}}\n'
+    fma = reference('d', c.c_double)
+    inputs = [dict(a=1.+2.**-27, b=1.-2.**-27, c=-1.), dict(a=2.5, b=-3.75, c=8.125)]
+    for contract in (False, True):
+        flags = ['-march=x86-64', '-O3', '-mfma' if contract else '-mno-fma']
+        assembly, library = compile_unit(folder, f'leaf{int(contract)}', driver, flags, source,
+                                         not contract or 'fma' in inspect(folder, driver)[2])
+        for symbol, u, v, w, form in variants:
+            code = section(assembly, symbol)
+            assert '%rbp' not in code and '%rsp' not in code, (symbol, code)
+            assert bool(re.search(r'\bvf[nm]', code)) == contract
+            if library:
+                fn = getattr(library, symbol)
+                fn.argtypes = [c.c_double] * 3
+                fn.restype = c.c_double
+                for args in inputs:
+                    a, b, z = args[u], args[v], args[w]
+                    if form == '{}-{}*{}':
+                        a, b, z = -b, z, a
+                    elif form == '{}*{}-{}':
+                        z = -z
+                    expected = fma(a, b, z) if contract else a * b + z
+                    actual = fn(args['a'], args['b'], args['c'])
+                    assert same('d', actual, expected), (symbol, args, actual, expected)
+        for name, expected in [('sum', 10.), ('difference', 6.), ('product', 16.), ('quotient', 4.)]:
+            assert '%rbp' not in section(assembly, name)
+            if library:
+                fn = getattr(library, name)
+                fn.argtypes = [c.c_double] * 2
+                fn.restype = c.c_double
+                assert fn(2., 8.) == expected
+    print('Scalar leaf operations and 81 register permutations passed')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--driver', type=Path, default=ROOT / 'build/luna')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='luna-floating-') as tmp:
         scalar_tests(Path(tmp), args.driver.resolve())
+        register_tests(Path(tmp), args.driver.resolve())
 
 
 if __name__ == '__main__':
