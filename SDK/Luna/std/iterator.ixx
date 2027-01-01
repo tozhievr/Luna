@@ -647,6 +647,17 @@ export namespace std
 
             struct iter_swap_fn
             {
+                // Arithmetic values reached through raw pointers have no ADL
+                // customization, proxy reference or throwing move operation.
+                template <typename t>
+                    requires is_arithmetic_v<t> && (!is_const_v<t>)
+                constexpr void operator()(t* a, t* b) const noexcept
+                {
+                    t saved = *a;
+                    *a = *b;
+                    *b = saved;
+                }
+
                 template <typename x, typename y>
                     requires has_adl_iter_swap<x, y>
                 constexpr void operator()(x&& a, y&& b) const
