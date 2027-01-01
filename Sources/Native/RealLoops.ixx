@@ -214,9 +214,28 @@ export namespace luna::native
         }
     }
 
+    // The unrolled loop can leave up to three whole vectors. Even if
+    // the input is shorter than one unrolled block, process those first.
+    auto RealRemainder(Workspace& w, const RealLoop& plan, Id width) noexcept -> void
+    {
+        Id lanes = width / (plan.TypeId == Float ? 32 : 64);
+        Id done = LabelId(w);
+        Emit(w, 0xd28949, 3); // mov r10,rdx
+        Emit(w, 0xe28349, 3); // and r10,-lanes
+        One(w, static_cast<Byte>(0u - lanes));
+        Emit(w, 0xd1394c, 3); // cmp rcx,r10
+        Emit(w, 0x830f, 2);
+        Relative(w, done);
+        Id loop = LabelId(w);
+        Here(w, loop);
+        if (plan.Output) MapGroup(w, plan, width, 0);
+        else AccumulateGroup(w, plan, width, 0, 0);
+        NextPackedGroup(w, lanes, loop);
+        Here(w, done);
+    }
+
     auto HorizontalReal(Workspace& w, Id type, Id width) noexcept -> void
     {
-        RealBinary(w, type, width, '+', 0, 0, 3);
         if (width == 512)
         {
             Emit(w, 0x01c11b48fdf362ull, 7); // vextractf64x4 ymm1,zmm0,1
@@ -260,6 +279,7 @@ export namespace luna::native
         }
         Emit(w, 0xc931, 2);
         Id tail = LabelId(w);
+        Id remainder = width ? LabelId(w) : tail;
         Id store = LabelId(w);
         Id groups = w.Optimization >= 3 ? 4 : 2;
         // Registers 4 and 5 are free only when both operands come from
@@ -271,7 +291,7 @@ export namespace luna::native
         Emit(w, 0xe28349, 3);
         One(w, static_cast<Byte>(0u - lanes));
         Emit(w, 0x840f, 2);
-        Relative(w, tail);
+        Relative(w, remainder);
         if (width >= 256) Emit(w, 0xdb57e0c5, 4);
         else if (width) Emit(w, 0xdb570f, 3);
         if (four)
@@ -300,7 +320,16 @@ export namespace luna::native
             RealBinary(w, plan.TypeId, width, '+', 0, 0, 4);
             RealBinary(w, plan.TypeId, width, '+', 3, 3, 5);
         }
-        if (width) HorizontalReal(w, plan.TypeId, width);
+        if (width)
+        {
+            RealBinary(w, plan.TypeId, width, '+', 0, 0, 3);
+            Here(w, remainder);
+            RealRemainder(w, plan, width);
+            Emit(w, 0xc98548, 3); // test rcx,rcx
+            Emit(w, 0x840f, 2);
+            Relative(w, tail);
+            HorizontalReal(w, plan.TypeId, width);
+        }
         Emit(w, 0xd13948, 3);
         Emit(w, 0x840f, 2);
         Relative(w, store);
@@ -362,11 +391,14 @@ export namespace luna::native
             Emit(w, 0xe28349, 3);
             One(w, static_cast<Byte>(0u - lanes));
             Emit(w, 0x840f, 2);
-            Relative(w, scalar);
+            Id remainder = LabelId(w);
+            Relative(w, remainder);
             Id loop = LabelId(w);
             Here(w, loop);
             for (Id group = 0; group < groups; ++group) MapGroup(w, plan, width, group);
             NextPackedGroup(w, lanes, loop);
+            Here(w, remainder);
+            RealRemainder(w, plan, width);
             Here(w, scalar);
             if (width > 128) Emit(w, 0x77f8c5, 3); // vzeroupper, including overlap fallback
             Emit(w, 0xd13948, 3);
