@@ -15,7 +15,7 @@ def seal(data):
     return data + sha256(data).hexdigest().encode()
 
 
-def legacy(version, last=2):
+def legacy(version, last=2, *, fence=False):
     """A declaration-only module with one block of executable LMIR v1."""
     def instruction(op, tag, output, a=0, b=0):
         return pack('<BBBBIIIIQ', op, tag, 0, 0, output, a, b, 0, 0)
@@ -26,8 +26,10 @@ def legacy(version, last=2):
             + pack('<IBBBBIIII', 0, 1, 1, 0, 1, 0, 1, 0, 0)
             + pack('<3I', 0, 0, 1) + pack('<IBBI', 0, 4, 0, 1)
             + pack('<I', 2) + pack('<BI', 4, 0) + pack('<BI', 4, 1)
-            + pack('<I', 3) + instruction(2, 4, 0) + instruction(5, 4, 1)
-            + instruction(52, 0, 0xffffffff, 1) + pack('<6I', 1, 3, 0, 1, last, 0))
+            + pack('<I', 3 + fence) + instruction(2, 4, 0) + instruction(5, 4, 1)
+            + (instruction(43, 0, 0xffffffff) if fence else b'')
+            + instruction(52, 0, 0xffffffff, 1)
+            + (pack('<7I', 1, 4, 0, 1, 2, 3, 0) if fence else pack('<6I', 1, 3, 0, 1, last, 0)))
     header = b'LBMI' + pack('<I', version) + field(profile)
     if version == 2:
         directory = pack('<Q', 1) + field(b'Old') + field(signature) + pack('<Q', 1)
@@ -109,6 +111,9 @@ def check(folder):
         archive.write_bytes(legacy(version, 8))
         user.write_text('import Old; int main(){return Twice(21);}')
         assert b'LMIR' in run(old, '--check', 'Use.cpp', status=1).stderr
+        archive.write_bytes(legacy(version, fence=True))
+        assert b'ambiguous LMIR v1 fence' in run(old, 'Use.cpp', '-o', 'untyped', status=1).stderr
+        assert not (folder / 'untyped').exists()
 
     user.write_text('extern "C" int Answer(); int main(){return Answer();}')
     run('--target=macos', '-c', 'Use.cpp', '-o', 'Use.o')

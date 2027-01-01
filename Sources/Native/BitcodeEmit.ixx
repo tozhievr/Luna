@@ -121,7 +121,13 @@ export namespace luna::native
         }
         else if (op == IrRet) MicroReturn(w, fn, a);
         else if (op == IrUnreachable) Emit(w, 0x0b0f, 2);
-        else if (op == IrFence) Emit(w, 0xf0ae0f, 3);
+        else if (op == IrFence)
+        {
+            // LMIR v1 assigned this opcode to several unrelated operations.
+            // There is no order or scope, and an older producer also used it
+            // for unlowered expressions. Never invent executable semantics.
+            Fail(w, "ambiguous LMIR v1 fence, rebuild the module from source with Luna Native");
+        }
         else
         {
             Id type = MicroType(w, tag, op == IrFPToSI);
