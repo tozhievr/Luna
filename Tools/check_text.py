@@ -244,7 +244,37 @@ int main()
 }
 """
 
+BOUNDARY = r"""import std;
+
+int main()
+{
+    auto line = std::input();
+    if (line.size() != 8190 || line[0] != 'x' || line.back() != 'y') return 1;
+    auto blank = std::input();
+    if (!blank.empty()) return 2;
+    auto point = std::input<int>();
+    if (!point || point->value() != 19) return 3;
+    char bytes[7];
+    if (std::fread(bytes, 2, 3, std::stdin) != 3) return 4;
+    if (std::string_view(bytes, 6) != "abcdef") return 5;
+    int ch = std::getchar();
+    if (ch != '2' || std::ungetc(ch, std::stdin) != ch) return 6;
+    auto next = std::input<int>();
+    if (!next || next->value() != 23) return 7;
+    auto large = std::input();
+    if (large.size() != 24577 || large.front() != 'A' || large.back() != 'Z') return 8;
+    auto last = std::input();
+    if (last.size() != 3 || last[0] != 'E' || last[1] != 0 || last[2] != '\r') return 9;
+    if (std::getchar() != std::EOF || !std::feof(std::stdin)) return 10;
+    if (std::ungetc('7', std::stdin) != '7' || std::feof(std::stdin)) return 11;
+    if (std::input() != "7") return 12;
+    return 0;
+}
+"""
+
 CASES = (
+    ('Boundary', BOUNDARY,
+     b'x' * 8189 + b'y\r\n\n19\nabcdef23\nA' + b'm' * 24575 + b'Z\nE\0\r', b''),
     ('Temporaries', TEMPORARIES, b"", b""),
     ('Rethrow', RETHROW, b"", b"bad argument\n"),
     ('Print', PRINT, b"result={}\n", "Luna 29 {Moon} 002a\n19 7\ntrue -17 18446744073709551615\n   42 3.14\n3.142\nПривет, мир\nresult=42\n".encode()),
@@ -269,9 +299,31 @@ REJECTED = (
 )
 
 
+def shared_input(folder, options):
+    parts = []
+    for index in (1, 2):
+        obj = folder / f'input-{index}.o'
+        source = 'import std.text;\nextern "C" int read' + str(index) + '''()
+{
+    auto v = std::input<int>();
+    if (!v) return -1;
+    return v->value();
+}
+'''
+        execute(folder, *options, '-O3', '--runtime=linux', '-c', '-e', source, '-o', obj)
+        parts.append(obj)
+    main = folder / 'main.c'
+    main.write_text('int read1(void), read2(void);\n'
+                    'int main(void) { if (read1() != 19) return 1; return read2(); }\n')
+    exe = folder / 'mixed'
+    subprocess.run(['cc', '-no-pie', main, *parts, '-o', exe], check=True)
+    execute(folder, exe, status=23, data=b'19\n23\n')
+
+
 def check(folder, driver, sdk, wine=False):
     for std in (26, 29):
         options = (driver, f'--std={std}', f'--stdlib-dir={sdk}')
+        shared_input(folder, options)
         for arguments, message in REJECTED:
             source = 'import std.text;\nint main() { std::println(' + arguments + '); }'
             result = execute(folder, *options, '--check', '-e', source, status=1)

@@ -1566,7 +1566,7 @@ export namespace std
             size_t const rem = total - got_total;
             if (stream->k == FILE::kind::stdin_k)
             {
-                luna::pal::u64 got = luna::pal::console_read_stdin(dst + got_total, rem);
+                luna::pal::u64 got = scan_detail::luna_stdin_buffer.read(dst + got_total, rem);
                 got_total += static_cast<size_t>(got);
                 if (got < rem)
                 {
@@ -1787,6 +1787,12 @@ export namespace std
         if (!stream || ch == EOF)
         {
             return EOF;
+        }
+        if (stream->k == FILE::kind::stdin_k)
+        {
+            auto const pushed = scan_detail::luna_stdin_buffer.push(ch);
+            if (pushed >= 0) stream->eof_flag = false;
+            return pushed;
         }
         stream->ungot = static_cast<unsigned char>(ch);
         stream->eof_flag = false;
@@ -5377,7 +5383,7 @@ namespace luna::io_detail
             if (!has_ch_)
             {
                 char c = 0;
-                if (luna::pal::console_read_stdin(&c, 1ull) != 1ull)
+                if (std::scan_detail::luna_stdin_buffer.read(&c, 1u) != 1ull)
                 {
                     return traits_type::eof();
                 }

@@ -19,6 +19,7 @@ import std.algorithm;
 export import std.collections.string;
 import std.collections.sequence;
 import std.chrono;
+import std.concurrency;
 
 export namespace std
 {
@@ -3755,23 +3756,86 @@ export namespace std
             return err;
         }
 
+        // All console readers share the unread suffix. Reserve one byte in
+        // front so ungetc also works immediately after refilling the buffer.
+        struct stdin_buffer
+        {
+            luna::conc_detail::static_mutex gate;
+            char bytes[8193];
+            size_t first;
+            size_t last;
+
+            auto ready() noexcept -> bool
+            {
+                if (first == last)
+                {
+                    first = 1u;
+                    last = 1u + luna::pal::console_read_stdin(bytes + 1u, sizeof(bytes) - 1u);
+                }
+                return first != last;
+            }
+
+            auto push(int ch) noexcept -> int
+            {
+                lock_guard<luna::conc_detail::static_mutex> hold(gate);
+                if (last == 0u) first = last = 1u;
+                if (first == 0u) return -1;
+                bytes[--first] = static_cast<char>(ch);
+                return static_cast<unsigned char>(ch);
+            }
+
+            auto read(void* dest, size_t count) noexcept -> size_t
+            {
+                lock_guard<luna::conc_detail::static_mutex> hold(gate);
+                auto* out = static_cast<char*>(dest);
+                size_t used = 0u;
+                while (used < count)
+                {
+                    if (first == last && count - used >= sizeof(bytes) - 1u)
+                    {
+                        auto const got = luna::pal::console_read_stdin(out + used, count - used);
+                        if (!got) break;
+                        used += got;
+                        continue;
+                    }
+                    if (!ready()) break;
+                    size_t take = last - first;
+                    if (take > count - used) take = count - used;
+                    char_traits<char>::copy(out + used, bytes + first, take);
+                    first += take;
+                    used += take;
+                }
+                return used;
+            }
+
+            auto line() -> string
+            {
+                lock_guard<luna::conc_detail::static_mutex> hold(gate);
+                string out;
+                while (ready())
+                {
+                    char const* const begin = bytes + first;
+                    char const* const end = bytes + last;
+                    char const* p = begin;
+                    while (p != end && *p != '\n') ++p;
+                    if (p != begin) out.append(begin, p - begin);
+                    first += p - begin;
+                    if (p != end)
+                    {
+                        ++first;
+                        if (!out.empty() && out.back() == '\r') out.pop_back();
+                        break;
+                    }
+                }
+                return out;
+            }
+        };
+
+        extern "C" inline stdin_buffer luna_stdin_buffer{};
+
         [[nodiscard]] inline auto read_stdin_line() -> string
         {
-            string out;
-            char ch = 0;
-            while (luna::pal::console_read_stdin(&ch, 1u) == 1u)
-            {
-                if (ch == '\n')
-                {
-                    if (!out.empty() && out.back() == '\r')
-                    {
-                        out.pop_back();
-                    }
-                    break;
-                }
-                out.push_back(ch);
-            }
-            return out;
+            return luna_stdin_buffer.line();
         }
 
         template <typename... ts>

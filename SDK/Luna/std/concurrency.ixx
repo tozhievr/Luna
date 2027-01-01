@@ -120,6 +120,25 @@ namespace luna::conc_detail
     }
 }
 
+export namespace luna::conc_detail
+{
+    // Zero-initialized storage shared by separately compiled SDK modules.
+    struct static_mutex
+    {
+        unsigned int state;
+
+        void lock() noexcept
+        {
+            futex_lock_word(&state);
+        }
+
+        void unlock() noexcept
+        {
+            futex_unlock_word(&state);
+        }
+    };
+}
+
 export namespace std
 {
     // === <atomic> ===
