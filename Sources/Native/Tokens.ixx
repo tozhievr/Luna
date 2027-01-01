@@ -45,6 +45,11 @@ export namespace luna::native
         char b = input[1];
         length = 2;
         if (a == ':' && b == ':') return Qualify;
+        // The <:: exception leaves a following global qualifier intact.
+        if (a == '<' && b == ':' && (input[2] != ':' || input[3] == ':' || input[3] == '>')) return '[';
+        if (a == ':' && b == '>') return ']';
+        if (a == '<' && b == '%') return '{';
+        if (a == '%' && b == '>') return '}';
         if (a == '-' && b == '>') return Arrow;
         if (a == '.' && b == '.' && input[2] == '.')
         {
@@ -76,6 +81,39 @@ export namespace luna::native
         }
         length = 1;
         return static_cast<Byte>(a);
+    }
+
+    auto Is(Workspace& w, Id token, const char* word) noexcept -> bool;
+
+    auto AlternativeToken(Workspace& w, Id token) noexcept -> Id
+    {
+        switch (w.Source[w.Stream[token].Begin])
+        {
+            case 'a':
+                if (Is(w, token, "and")) return Both;
+                if (Is(w, token, "and_eq")) return Compound + '&';
+                break;
+            case 'b':
+                if (Is(w, token, "bitand")) return '&';
+                if (Is(w, token, "bitor")) return '|';
+                break;
+            case 'c':
+                if (Is(w, token, "compl")) return '~';
+                break;
+            case 'n':
+                if (Is(w, token, "not")) return '!';
+                if (Is(w, token, "not_eq")) return Different;
+                break;
+            case 'o':
+                if (Is(w, token, "or")) return Either;
+                if (Is(w, token, "or_eq")) return Compound + '|';
+                break;
+            case 'x':
+                if (Is(w, token, "xor")) return '^';
+                if (Is(w, token, "xor_eq")) return Compound + '^';
+                break;
+        }
+        return Identifier;
     }
 
     auto InternName(Workspace& w, Id token) noexcept -> Id
@@ -173,7 +211,8 @@ export namespace luna::native
                 ++i;
                 while (Letter(w.Source[i]) || Digit(w.Source[i])) ++i;
                 token.Length = i - token.Begin;
-                token.Link = InternName(w, w.Position);
+                token.Kind = AlternativeToken(w, w.Position);
+                if (token.Kind == Identifier) token.Link = InternName(w, w.Position);
                 continue;
             }
             if (Digit(c) || (c == '.' && Digit(d)))
@@ -210,6 +249,7 @@ export namespace luna::native
                 Id length = 0;
                 token.Kind = Punctuation(w.Source + i, length);
                 i += length;
+                if (token.Kind < 128) c = static_cast<char>(token.Kind);
                 if (c == '(' || c == '[' || c == '{')
                 {
                     token.Link = open;

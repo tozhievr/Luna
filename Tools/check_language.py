@@ -505,6 +505,20 @@ def check(folder, driver):
     rejects('struct S{int n;};struct T{int n;};int main(){T t;return t.*&S::n;}')
     rejects('struct S{int n;}; constexpr int S::*p=nullptr; static_assert(S{42}.*p==42);')
 
+    program("""struct X {};
+    template<class T> struct Box {int n;};
+    static_assert(true and not false or false);
+    static_assert((3 bitand 6) == 2 and (4 bitor 2) == 6);
+    int main()<%
+        Box<::X> b<%40%>;
+        int a<:2:> = <%b.n,0%>;
+        a<:1:> or_eq 3;
+        a<:1:> xor_eq 1;
+        a<:1:> and_eq 6;
+        return a<:0:> + a<:1:>;
+    %>""", revision=26)
+    rejects('int and=42;')
+
     print('Native language checks passed')
 
 
