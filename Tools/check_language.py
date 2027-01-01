@@ -2097,6 +2097,21 @@ def check(folder, driver):
         int main() { int n = 19; return read(&n, Context{23}); }
     """)
 
+    program("""
+        using Cursor = char const*;
+        template<typename Char> int advance(Char const*& p, Char const* end) {
+            if (p < end) ++p;
+            return sizeof(Char);
+        }
+        int main() {
+            Cursor p = "a*";
+            if (advance(p, p + 2) != 1) return 1;
+            return *p;
+        }
+    """)
+    rejects("void read(int const*& p) {} int main(){int n; int* p=&n; read(p);}")
+    rejects("using Ptr = int const*; void write(int*& p) {} int main(){Ptr p=nullptr; write(p);}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

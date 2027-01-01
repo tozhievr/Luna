@@ -2522,7 +2522,9 @@ export namespace luna::native
                 args = w.Tree[args].Next;
                 continue;
             }
-            Id token = w.Stream[first + 1].Kind;
+            Id suffix = first + 1;
+            while (suffix < pos && (Is(w, suffix, "const") || Is(w, suffix, "volatile"))) ++suffix;
+            Id token = w.Stream[suffix].Kind;
             bool parameter = false;
             for (Id i = 0; i < pattern.Count; ++i)
             {
@@ -2763,10 +2765,12 @@ export namespace luna::native
                             if (w.Shapes[type].Kind != ArrayType) return Fail(w, "expected an array argument");
                             actual = w.Shapes[type].Count;
                         }
-                        if (w.Stream[pos + 1].Kind == '*')
+                        Id suffix = pos + 1;
+                        while (suffix < end && (Is(w, suffix, "const") || Is(w, suffix, "volatile"))) ++suffix;
+                        if (w.Stream[suffix].Kind == '*')
                         {
                             actual = w.Shapes[Decay(w, type)].Base;
-                            if (!Is(w, pos - 1, "const") && !Is(w, pos - 1, "volatile"))
+                            if (suffix == pos + 1 && !Is(w, pos - 1, "const") && !Is(w, pos - 1, "volatile"))
                                 actual = WithQualifiers(w, static_cast<Id>(actual), PointedQualifiers(w, args));
                         }
                         if (depth == 1 && (w.Stream[pos - 1].Kind == '<' ||

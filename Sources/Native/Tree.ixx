@@ -248,6 +248,15 @@ export namespace luna::native
         return Make(w, AddressNode, result, operand);
     }
 
+    // An alias can carry pointee qualifiers in its type while a spelled
+    // parameter carries them on its declarator. Check qualification at
+    // overload selection and preserve the caller's pointer slot at binding.
+    auto SamePointerBase(Workspace& w, Id a, Id b) noexcept -> bool
+    {
+        return w.Shapes[a].Kind == PointerType && w.Shapes[b].Kind == PointerType &&
+               SameValueType(w, w.Shapes[a].Base, w.Shapes[b].Base);
+    }
+
     auto Convert(Workspace& w, Id type, Id operand) noexcept -> Id
     {
         if (w.Shapes[type].Kind == ReferenceType)
@@ -257,8 +266,8 @@ export namespace luna::native
             // A converting scalar binding materializes the *target* type.
             // Reinterpreting &int(0) as a const size_t& also reads the
             // next four stack bytes, corrupting caller-owned hash buckets.
-            if (source != target && w.Shapes[target].Kind != RecordType &&
-                w.Shapes[target].Kind != ArrayType && target != VoidType)
+            if (!SameValueType(w, source, target) && !SamePointerBase(w, source, target) &&
+                w.Shapes[target].Kind != RecordType && w.Shapes[target].Kind != ArrayType && target != VoidType)
             {
                 Id temp = Make(w, TemporaryNode, target, operand);
                 w.Tree[temp].Slot = FrameSpace(w, target);
@@ -397,6 +406,7 @@ export namespace luna::native
                 }
                 Id a = Unqualified(w, Decay(w, parameter.TypeId));
                 Id b = Unqualified(w, Decay(w, w.Tree[value].TypeId));
+                if (SamePointerBase(w, a, b)) b = a;
                 if (a == b && w.Shapes[parameter.TypeId].Kind == ReferenceType)
                 {
                     bool moving = RValueReference(w, parameter.TypeId);
@@ -413,8 +423,14 @@ export namespace luna::native
                 if (a == b && w.Shapes[a].Kind == PointerType)
                 {
                     Id cv = PointedQualifiers(w, value);
-                    if (cv & ~parameter.PointedCv) break;
-                    if (parameter.PointedCv != cv) rank += 2;
+                    Id expected = parameter.PointedCv | w.Shapes[w.Shapes[a].Base].Cv;
+                    if (cv & ~expected) break;
+                    if (expected != cv)
+                    {
+                        if (w.Shapes[parameter.TypeId].Kind == ReferenceType && !(parameter.ObjectCv & 1) &&
+                            !RValueReference(w, parameter.TypeId)) break;
+                        rank += 2;
+                    }
                 }
                 if (a != b)
                 {
