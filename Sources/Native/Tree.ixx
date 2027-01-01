@@ -220,6 +220,10 @@ export namespace luna::native
             if (!(w.Tree[left].Flags & LValue)) return Fail(w, "assignment requires a destination");
             return Make(w, op, w.Tree[left].TypeId, left, right);
         }
+        if (!ArithmeticOperands(w, level, a, b)) return 0;
+        if ((level == 8 || level == 9) && w.Shapes[w.Tree[left].TypeId].Kind == ArrayType &&
+            w.Shapes[w.Tree[right].TypeId].Kind == ArrayType)
+            return Fail(w, "direct comparison of arrays");
         Id type = Common(w, a, b);
         if (level == 10) type = Common(w, a, Int);
         bool compare = level == 3 || level == 4 || level == 8 || level == 9;

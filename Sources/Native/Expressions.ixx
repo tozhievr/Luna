@@ -1231,6 +1231,8 @@ export namespace luna::native
         {
             if (!Stable(w, value) || (ObjectQualifiers(w, value) & 1) || type == Boolean)
                 return Fail(w, "increment or decrement requires a modifiable lvalue");
+            if (shape.Kind == PointerType && (shape.Base == VoidType || !w.Shapes[shape.Base].Size))
+                return Fail(w, "pointer arithmetic requires a complete object type");
             return Make(w, postfix ? PostfixNode : PrefixNode, type, value, op);
         }
         Id method = Find(w, shape.Scope, OperatorBase + op);

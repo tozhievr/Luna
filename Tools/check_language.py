@@ -1301,6 +1301,17 @@ def check(folder, driver):
         pre(a>b){return a+b;}
         int main(){return f(1,2);}""", status=-SIGILL)
 
+    accepts("enum A{a}; int b=a+2; enum class C{x}; bool eq=C::x==C::x;")
+    rejects("enum A{a}; enum B{b}; int n=a+b;")
+    rejects("enum A{a}; auto x=a+0.5;")
+    rejects("enum class C{x}; int n=C::x;")
+    rejects("enum E:unsigned{x=-1};")
+    rejects("enum E:unsigned char{x=255,y};")
+    rejects("int a[2],b[2]; bool same=a==b;")
+    rejects("void f(void* p){++p;}")
+
+    accepts("enum class Bits:unsigned{r=1,w=2,rw=r|w};")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

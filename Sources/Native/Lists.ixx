@@ -148,7 +148,10 @@ export namespace luna::native
     {
         if (type == Auto || !value) return;
         const auto& node = w.Tree[value];
-        if (node.Op == ListNode && (node.Flags & Braced) && !node.TypeId)
-            CheckList(w, type, node.Left, true);
+        bool list = node.Op == ListNode && (node.Flags & Braced) && !node.TypeId;
+        Id source = list ? w.Tree[node.Left].TypeId : node.TypeId;
+        if (ScopedEnumeration(w, source) && (type <= ULong || Floating(type)))
+            Fail(w, "scoped enumeration requires an explicit conversion");
+        if (list) CheckList(w, type, node.Left, true);
     }
 }

@@ -306,6 +306,27 @@ export namespace luna::native
         return (value << shift) >> shift;
     }
 
+    auto ScopedEnumeration(Workspace& w, Id type) noexcept -> bool
+    {
+        return w.Shapes[type].Kind == EnumType && (w.Shapes[type].Flags & ScopedEnum);
+    }
+
+    auto ArithmeticOperands(Workspace& w, Id level, Id a, Id b) noexcept -> bool
+    {
+        bool first = w.Shapes[a].Kind == EnumType;
+        bool second = w.Shapes[b].Kind == EnumType;
+        if (!first && !second) return true;
+        if (ScopedEnumeration(w, a) || ScopedEnumeration(w, b))
+        {
+            if (a == b && (level == 8 || level == 9)) return true;
+            return Fail(w, "invalid arithmetic on a scoped enumeration");
+        }
+        if (level == 3 || level == 4 || level == 10) return true;
+        if (first && second && a != b) return Fail(w, "arithmetic on distinct enumerations");
+        if (Floating(a) || Floating(b)) return Fail(w, "mixed enum and floating operands");
+        return true;
+    }
+
     auto Common(Workspace& w, Id a, Id b) noexcept -> Id
     {
         a = Underlying(w, Decay(w, a));

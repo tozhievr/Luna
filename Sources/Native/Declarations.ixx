@@ -2488,6 +2488,7 @@ export namespace luna::native
     auto ConstBinary(Workspace& w, Id op, Word value, Id& left, Word right, Id type) noexcept -> Word
     {
         Id prec = Precedence(op);
+        if (!ArithmeticOperands(w, prec, left, type)) return 0;
         Id common = Common(w, left, type);
         if (op == ShiftLeft || op == ShiftRight) common = Common(w, left, Int);
         if (Floating(common))
@@ -3738,15 +3739,15 @@ export namespace luna::native
     {
         bool scoped = Eat(w, "class") || Eat(w, "struct");
         Id name = Kind(w) == Identifier ? Name(w) : 0;
-        Id base = Take(w, ':') ? TypeName(w) : Int;
-        if (!base)
+        bool fixed = Take(w, ':');
+        Id base = fixed ? TypeName(w) : Int;
+        if (base < Boolean || base > ULong)
         {
             Fail(w, "invalid enum base");
             return;
         }
         Id type = NewType(w, EnumType, w.Shapes[base].Size, w.Shapes[base].Align);
         w.Shapes[type].Base = base;
-        if (scoped) w.Shapes[type].Flags |= ScopedEnum;
         if (name) w.Shapes[type].Declaration = Declare(w, w.ScopeId, name, Alias, type, flags);
         Id parent = w.ScopeId;
         w.ScopeId = NewScope(w, parent);
@@ -3757,7 +3758,11 @@ export namespace luna::native
         while (Kind(w) && Kind(w) != '}')
         {
             Id key = Name(w);
-            if (Take(w, '=')) value = ConstExpr(w, 2);
+            Id source = base;
+            if (Take(w, '=')) value = ConstExpr(w, 2, false, &source);
+            if (Floating(source) || ((fixed || scoped) && (Truncate(w, value, base) != value ||
+                (IsSigned(w, source) != IsSigned(w, base) && (value >> 63)))))
+                Fail(w, "enumerator is outside its underlying type");
             Id id = Declare(w, w.ScopeId, key, Constant, type, flags);
             w.Names[id].Value = Truncate(w, value, base);
             if (w.Shapes[type].Last) w.Names[w.Shapes[type].Last].Member = id;
@@ -3771,6 +3776,9 @@ export namespace luna::native
             ++value;
             if (!Take(w, ',')) break;
         }
+        // An enumerator of a fixed type still has its underlying type
+        // while the remaining enumerators are being defined.
+        if (scoped) w.Shapes[type].Flags |= ScopedEnum;
         w.ScopeId = parent;
         Need(w, '}');
         if (Kind(w) == Identifier)
