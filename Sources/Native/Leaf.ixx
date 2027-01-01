@@ -371,13 +371,18 @@ export namespace luna::native
         Emit(w, 0, 4);
         bool odd = add && load && guard.Op == '&' && ArrayRead(w, guard.Left, 0)
             && w.Tree[guard.Right].Op == ImmediateNode && w.Tree[guard.Right].Value == 1;
-        bool packed = add && load && (!p.Guard || odd) && w.Optimization >= 2 && !w.NoVectorize;
+        bool canPack = w.Optimization >= 2 && !w.NoVectorize;
+        bool maximum = update.Op == '=' && load && guard.Op == '>' && ArrayRead(w, guard.Left, 0)
+            && LocalUse(w, guard.Right, sum);
+        bool packed = add && load && (!p.Guard || odd) && canPack;
+        bool packedMax = maximum && canPack && (w.Features & CpuSse42) && (w.Features & CpuSse41);
         bool products = add && !p.Guard && rhs.Op == '*' && ArrayRead(w, rhs.Left, 0)
             && ArrayRead(w, rhs.Right, 1);
         bool integer = add && load && !p.Guard && (w.Optimization == 1 || (w.Optimization && w.NoVectorize));
-        if (packed || integer || (products && w.Optimization >= 1))
+        if (packed || packedMax || integer || (products && w.Optimization >= 1))
         {
-            if (packed && w.VectorBits) WideSum(w, odd);
+            if (packedMax) PackedMaximum(w);
+            else if (packed && w.VectorBits) WideSum(w, odd);
             else if (packed) PackedSum(w, odd);
             else if (integer) IntegerSum(w);
             else UnrollProducts(w);
@@ -401,8 +406,7 @@ export namespace luna::native
             Emit(w, 0xc2450f4c, 4); // cmovne r8,rdx
             Emit(w, 0xc0014c, 3);
         }
-        else if (update.Op == '=' && load && guard.Op == '>' && ArrayRead(w, guard.Left, 0)
-            && LocalUse(w, guard.Right, sum))
+        else if (maximum)
         {
             Emit(w, 0xcf148b48, 4);
             Emit(w, 0xd03948, 3);

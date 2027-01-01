@@ -69,6 +69,10 @@ int main(){
                                 stdout=subprocess.PIPE, check=True, timeout=15)
         obj.write_bytes(result.stdout)
         asm = subprocess.check_output(['llvm-objdump', '-d', obj], text=True)
+        if flags:
+            maximum = asm.split('<A3>:', 1)[1].split('\n\n', 1)[0]
+            assert ('pcmpgtq' in maximum) == (level >= 2 and flags[0] != '-march=x86-64')
+            assert ('vpmaxuq' in maximum) == (level >= 2 and flags[0] == '-march=x86-64-v4')
         for symbol in ('Access', 'AccessSum'):
             code = asm.split(f'<{symbol}>:', 1)[1].split('\n\n', 1)[0]
             assert 'xmm' not in code and 'ymm' not in code and 'zmm' not in code
@@ -82,7 +86,7 @@ int main(){
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--arch', choices=['x86-64-v3', 'x86-64-v4'])
+    parser.add_argument('--arch', choices=['x86-64', 'x86-64-v2', 'x86-64-v3', 'x86-64-v4'])
     arch = parser.parse_args().arch
     with TemporaryDirectory() as directory:
         check(Path(directory), [f'-march={arch}'] if arch else [])
