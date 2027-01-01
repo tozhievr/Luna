@@ -40,6 +40,22 @@ export namespace luna::native
         return !item.Name && !item.Scope && item.Kind == Constant ? id : 0;
     }
 
+    // A deduced non-type argument must distinguish equal bit patterns
+    // of different types, including std::meta::info and ordinary integers.
+    auto TypedKey(Workspace& w, Id type, Word value) noexcept -> Id
+    {
+        return ReflectedConstant + ConstantSymbol(w, Unqualified(w, type), value);
+    }
+
+    auto ArgumentValue(Workspace& w, Id& type, Word key) noexcept -> Word
+    {
+        if (type != Auto) return key;
+        Id symbol = ReflectedValue(w, key);
+        if (!symbol) return Fail(w, "missing type of deduced template argument");
+        type = w.Names[symbol].TypeId;
+        return w.Names[symbol].Value;
+    }
+
     auto ReflectedType(Workspace& w, Word info) noexcept -> Id
     {
         if (info > 1 && info - 1 <= w.Types) return static_cast<Id>(info - 1);
@@ -507,11 +523,21 @@ export namespace luna::native
             if (!shape.Generic) return Fail(w, "expected a template specialization");
             const auto& instance = w.Instances[shape.Generic];
             const auto& pattern = w.Patterns[instance.PatternId];
+            Id next = pattern.Count;
             for (Id i = 0; i < pattern.Count; ++i)
             {
-                if (pattern.Types[i] || pattern.Templates[i] || pattern.Pack == i + 1)
-                    return Fail(w, "expected a type template argument");
-                AppendReflection(w, ReflectType(w, static_cast<Id>(instance.Keys[i])));
+                Id n = pattern.Packs[i] ? static_cast<Id>(instance.Keys[i]) : 1;
+                for (Id j = 0; j < n && !w.Status; ++j)
+                {
+                    Word key = instance.Keys[pattern.Packs[i] ? next++ : i];
+                    Id argument = pattern.Types[i];
+                    if (argument >= TypeLimit) argument = static_cast<Id>(instance.Keys[argument - TypeLimit]);
+                    if (pattern.Templates[i] || w.Shapes[argument].Kind == ReferenceType)
+                        AppendReflection(w, ReflectDeclaration(w, static_cast<Id>(key)));
+                    else if (!argument) AppendReflection(w, ReflectType(w, static_cast<Id>(key)));
+                    else if (argument == Auto) AppendReflection(w, static_cast<Id>(key));
+                    else AppendReflection(w, TypedKey(w, argument, key));
+                }
             }
         }
         else if (shape.Kind != RecordType) return Fail(w, "expected a reflected class");

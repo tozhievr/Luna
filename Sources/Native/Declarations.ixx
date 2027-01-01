@@ -154,6 +154,20 @@ export namespace luna::native
     auto Dimensions(Workspace& w, Id type) noexcept -> Id;
     auto SignatureType(Workspace& w, Id result) noexcept -> Id;
     auto ReflectionOperand(Workspace& w) noexcept -> Id;
+
+    auto ValueKey(Workspace& w, Id expected) noexcept -> Word
+    {
+        Id type = 0;
+        Word value = ConstExpr(w, 2, true, &type);
+        return expected == Auto ? TypedKey(w, type, value) : value;
+    }
+
+    auto BindValueKey(Workspace& w, Id name, Id type, Word key, Id flags = 0) noexcept -> void
+    {
+        Word value = ArgumentValue(w, type, key);
+        Id id = Declare(w, w.ScopeId, name, Constant, type, flags);
+        w.Names[id].Value = value;
+    }
     auto ConstExpr(Workspace& w, Id minimum, bool angle = false, Id* resultType = nullptr) noexcept -> Word;
 
     // Use a one-based position for both implicit expansion and explicit
@@ -1787,13 +1801,12 @@ export namespace luna::native
                         Declare(w, w.ScopeId, pattern.Names[j], Alias, static_cast<Id>(keys[j]), 0);
                     else
                     {
-                        Id arg = Declare(w, w.ScopeId, pattern.Names[j], Constant, pattern.Types[j], 0);
-                        w.Names[arg].Value = keys[j];
+                        BindValueKey(w, pattern.Names[j], pattern.Types[j], keys[j]);
                     }
                 }
                 w.Position = pattern.Defaults[i];
                 keys[i] = pattern.Templates[i] ? Qualified(w)
-                    : pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w);
+                    : pattern.Types[i] ? ValueKey(w, pattern.Types[i]) : TypeName(w);
                 w.Position = saved;
                 w.ScopeId = outer;
                 w.File = file;
@@ -3040,8 +3053,10 @@ export namespace luna::native
             {
                 const auto& instance = w.Instances[binding.Member];
                 if (!binding.TypeId) return Fail(w, "expected a value pack");
-                if (resultType) *resultType = binding.TypeId;
-                return instance.Keys[binding.Offset + position - 1];
+                Id element = binding.TypeId;
+                Word value = ArgumentValue(w, element, instance.Keys[binding.Offset + position - 1]);
+                if (resultType) *resultType = element;
+                return value;
             }
             const auto& element = w.Names[binding.Offset + position - 1];
             if (element.Kind != Constant) return Fail(w, "pack element is not constant");
@@ -4929,8 +4944,7 @@ export namespace luna::native
             }
             else if (type)
             {
-                Id arg = Declare(w, w.ScopeId, pattern.Names[i], Constant, type, Exported);
-                w.Names[arg].Value = keys[i];
+                BindValueKey(w, pattern.Names[i], type, keys[i], Exported);
             }
             else Declare(w, w.ScopeId, pattern.Names[i], Alias, static_cast<Id>(keys[i]), Exported);
         }
@@ -5421,7 +5435,7 @@ export namespace luna::native
             Id target = pattern.Types[slot];
             const auto& value = w.Names[id];
             if (target != Auto && target < TypeLimit && target != value.TypeId) return false;
-            key = value.Value;
+            key = target == Auto ? info : value.Value;
         }
         else
         {
@@ -5494,7 +5508,7 @@ export namespace luna::native
                             w.Expansion = j + 1;
                             w.Position = start;
                             w.HalfAngle = half;
-                            Word value = pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w, true);
+                            Word value = pattern.Types[i] ? ValueKey(w, pattern.Types[i]) : TypeName(w, true);
                             if (w.Position != expansion || (!value && !pattern.Types[i]))
                                 return Fail(w, "invalid expanded template argument");
                             keys[pattern.Count + n++] = value;
@@ -5530,7 +5544,7 @@ export namespace luna::native
                         if (pattern.Count + n >= GenericLimit)
                             return Limit(w, "template argument pack too large");
                         Word value = pattern.Templates[i] ? Qualified(w)
-                            : pattern.Types[i] ? ConstExpr(w, 2, true) : TypeName(w);
+                            : pattern.Types[i] ? ValueKey(w, pattern.Types[i]) : TypeName(w);
                         if (!pattern.Types[i] && !pattern.Templates[i] && !value)
                             return Fail(w, "expected a pack type");
                         keys[pattern.Count + n++] = value;
@@ -5641,8 +5655,7 @@ export namespace luna::native
                         static_cast<Id>(keys[j]), 0);
                     else
                     {
-                        Id argument = Declare(w, w.ScopeId, pattern.Names[j], Constant, type, 0);
-                        w.Names[argument].Value = keys[j];
+                        BindValueKey(w, pattern.Names[j], type, keys[j]);
                     }
                 }
                 w.Position = pattern.Defaults[i];
@@ -5661,7 +5674,7 @@ export namespace luna::native
                 if (!keys[i] || !TemplateName(w.Names[static_cast<Id>(keys[i])].Kind))
                     return Fail(w, "invalid template template argument");
             }
-            else if (pattern.Types[i]) keys[i] = ConstExpr(w, 2, true);
+            else if (pattern.Types[i]) keys[i] = ValueKey(w, pattern.Types[i]);
             else
             {
                 keys[i] = TypeName(w, true);

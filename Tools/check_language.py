@@ -944,6 +944,21 @@ def check(folder, driver):
     rejects("import std.meta; template<class T> struct box {}; "
             "constexpr auto bad=std::meta::substitute(^^box, {});")
 
+    program("""
+        import std.meta;
+        using namespace std::meta;
+        template<auto f> consteval int apply(int x) { return [:f:](x); }
+        template<auto v> struct tag {};
+        template<auto... vs> constexpr int sum() { return (vs + ...); }
+        constexpr int twice(int n){ return n+n; }
+        static_assert(apply<^^twice>(21) == 42);
+        static_assert(^^tag<1> != ^^tag<1u>);
+        static_assert(template_arguments_of(^^tag<7>)[0] == reflect_constant(7));
+        static_assert(substitute(^^tag, {reflect_constant(8u)}) == ^^tag<8u>);
+        static_assert(sum<8,4,9>() == 21);
+        int main(){ return sum<20, 22>(); }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

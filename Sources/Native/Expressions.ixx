@@ -1197,7 +1197,9 @@ export namespace luna::native
             {
                 const auto& instance = w.Instances[item.Member];
                 if (!item.TypeId) return Fail(w, "expected a value pack");
-                return Value(w, item.TypeId, instance.Keys[item.Offset + position - 1]);
+                Id type = item.TypeId;
+                Word value = ArgumentValue(w, type, instance.Keys[item.Offset + position - 1]);
+                return Value(w, type, value);
             }
             return Variable(w, item.Offset + position - 1);
         }
