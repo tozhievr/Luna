@@ -4046,8 +4046,9 @@ export namespace luna::native
         Signature(w, type, OperatorBase + '(', Auto, ClosureBody | Immediate);
         w.ScopeId = outer;
         Id symbol = Find(w, scope, OperatorBase + '(');
-        const auto& fn = w.Routines[w.Names[symbol].Offset];
+        auto& fn = w.Routines[w.Names[symbol].Offset];
         if (!fn.Body) return Fail(w, "missing constant lambda body");
+        if (!all && last < begin && !fn.ObjectName) fn.Owner = 0;
         Id flags = (fn.Flags & ReadOnly) ? Immediate : 0;
         for (Id i = begin; i <= last; ++i)
             if (w.Names[i].Scope == scope && w.Names[i].Kind == Constant) w.Names[i].Flags |= flags;
@@ -5126,8 +5127,9 @@ export namespace luna::native
         if (Eat(w, "this"))
         {
             Id object = TypeName(w);
-            if (!fn.Owner || w.Shapes[object].Kind != ReferenceType ||
-                w.Shapes[object].Base != fn.Owner)
+            bool self = fn.Owner && w.Regions[w.Shapes[fn.Owner].Scope].ClosureScope && Plain(w, object) == Auto;
+            if (!self && (!fn.Owner || w.Shapes[object].Kind != ReferenceType ||
+                w.Shapes[object].Base != fn.Owner))
             {
                 Fail(w, "explicit object parameter must reference the method owner");
                 return;
@@ -5932,6 +5934,19 @@ export namespace luna::native
                 if (type == Auto && (Floating(source) || source == ReflectionInfo || MetaSpan(w, source) ||
                     w.Shapes[source].Kind == MemberPointerType || w.Shapes[source].Kind == RecordType ||
                     w.Shapes[source].Kind == PointerType)) item.TypeId = source;
+                if (w.Shapes[type].Kind == FunctionType && w.Regions[w.Shapes[source].Scope].ClosureScope)
+                {
+                    Id method = Find(w, w.Shapes[source].Scope, OperatorBase + '(');
+                    Id index = w.Names[method].Offset;
+                    const auto& fn = w.Routines[index];
+                    Id result = w.Names[method].TypeId;
+                    if (fn.Owner || (fn.Flags & ImmediateOnly) || !SameParameters(w, index, w.Shapes[type].Count) ||
+                        (result != Auto && result != w.Shapes[type].Base))
+                        Fail(w, "lambda does not match function pointer");
+                    if (result == Auto) w.Names[method].TypeId = w.Shapes[type].Base;
+                    item.Kind = ObjectAlias;
+                    item.Offset = method;
+                }
                 if (!CheckConstantCast(w, type, value)) return;
                 item.Value = ConstantCast(w, value, source, type);
                 if (braces) Need(w, '}');

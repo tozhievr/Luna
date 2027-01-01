@@ -1725,6 +1725,12 @@ def check(folder, driver):
     accepts("""constexpr int f(){int n=0;template for(auto v:{1,2,3,4}){
         if(v==1)continue;if(v==3)break;n+=v;}return n;}static_assert(f()==2);""")
 
+    program("""constexpr int(*add)(int)=[](int n){return n+1;};
+        static_assert(add(2)==3);int main(){return add(41);}""")
+    rejects("constexpr int(*f)(int)=[k=1](int n){return k+n;};")
+    program("""constexpr auto fact=[](this auto self,int n)->int{return n?n*self(n-1):1;};
+        static_assert(fact(5)==120);int main(){return fact(3)*7;}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

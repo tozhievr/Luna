@@ -148,6 +148,13 @@ export namespace luna::native
         if (item.Kind == Constant)
         {
             const auto& shape = w.Shapes[item.TypeId];
+            if (shape.Kind == RecordType && w.Regions[shape.Scope].ClosureScope)
+            {
+                Id node = Make(w, ListNode, item.TypeId, 0);
+                w.Tree[node].Slot = FrameSpace(w, item.TypeId);
+                w.Tree[node].Right = Find(w, shape.Scope, OperatorBase + '(');
+                return node;
+            }
             if (shape.Kind == PointerType && shape.Base == ReflectionInfo && item.Value && !StaticTarget(w, item.Value))
             {
                 if (item.Value > w.Symbols || w.Names[item.Value].TypeId != ReflectionInfo)

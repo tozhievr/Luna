@@ -111,7 +111,7 @@ export namespace luna::native
         Id node = Make(w, ListNode, type, first);
         w.Tree[node].Slot = FrameSpace(w, type);
         w.Tree[node].Right = symbol;
-        if (!first && !all) fn.Owner = 0;
+        if (!first && !all && !fn.ObjectName) fn.Owner = 0;
         return node;
     }
 }
