@@ -27,6 +27,36 @@ export namespace luna::native
         return kind == GenericAlias || kind == GenericRecord || kind == GenericValue || kind == Concept;
     }
 
+    auto GrantAccess(Workspace& w, Id type) noexcept -> void
+    {
+        type = Unqualified(w, type);
+        if (w.Shapes[type].Kind != RecordType) return;
+        auto& scope = w.Regions[w.ScopeId];
+        Id grant = Declare(w, w.ScopeId, 0, Alias, type, 0);
+        w.Names[grant].Member = scope.FirstFriend;
+        scope.FirstFriend = grant;
+    }
+
+    auto CheckAccess(Workspace& w, Id symbol) noexcept -> bool
+    {
+        const auto& member = w.Names[symbol];
+        if (!(member.Flags & (PrivateMember | ProtectedMember))) return true;
+        const auto& owner = w.Regions[member.Scope];
+        if (!owner.Record) return true;
+        for (Id scope = w.ScopeId; scope; scope = w.Regions[scope].Parent)
+        {
+            Id record = w.Regions[scope].Record;
+            if (!record) continue;
+            if (record == owner.Record) return true;
+            for (Id grant = owner.FirstFriend; grant; grant = w.Names[grant].Member)
+                if (w.Names[grant].TypeId == record) return true;
+            if (member.Flags & ProtectedMember)
+                for (Id base = w.Shapes[record].Base; base; base = w.Shapes[base].Base)
+                    if (base == owner.Record) return true;
+        }
+        return Fail(w, "member is inaccessible in this context");
+    }
+
     auto Qualified(Workspace& w, bool baseMember = false) noexcept -> Id
     {
         Id start = w.Position;
@@ -86,6 +116,7 @@ export namespace luna::native
             }
             name = Name(w);
             id = space ? Imported(w, scope, name, 0) : Find(w, scope, name);
+            if (!space && !CheckAccess(w, id)) return 0;
             if (Kind(w) == '<' && TemplateName(w.Names[id].Kind)) id = Specialize(w, id);
         }
         if (!id) w.Position = start;
@@ -2939,12 +2970,15 @@ export namespace luna::native
 
     auto Declarations(Workspace& w, Id owner, Id flags) noexcept -> void
     {
+        Id access = owner && (w.Shapes[owner].Flags & NonPublic) ? PrivateMember : 0;
         while (Kind(w) && Kind(w) != '}')
         {
             if (Take(w, ';')) continue;
             if (owner && (Eat(w, "public") || Eat(w, "private") || Eat(w, "protected")))
             {
-                if (!Is(w, w.Position - 1, "public")) w.Shapes[owner].Flags |= NonPublic;
+                access = Is(w, w.Position - 1, "public") ? 0 :
+                    Is(w, w.Position - 1, "protected") ? ProtectedMember : PrivateMember;
+                if (access) w.Shapes[owner].Flags |= NonPublic;
                 Need(w, ':');
                 continue;
             }
@@ -2964,9 +2998,40 @@ export namespace luna::native
                 Record(w, modifiers, alignment);
             else if (owner && Eat(w, "friend"))
             {
-                if (Eat(w, "struct") || Eat(w, "class"))
+                if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Dots)
                 {
-                    Name(w);
+                    Id id = Lookup(w, w.ScopeId, Name(w));
+                    const auto& binding = w.Names[id];
+                    if (binding.Kind != PackArgument || !binding.Member)
+                    {
+                        Fail(w, "expected a friend type pack");
+                        return;
+                    }
+                    const auto& inst = w.Instances[binding.Member];
+                    const auto& pattern = w.Patterns[inst.PatternId];
+                    if (pattern.Types[pattern.Pack - 1]) Fail(w, "expected a friend type pack");
+                    for (Id i = 0; i < binding.Value && !w.Status; ++i)
+                        GrantAccess(w, static_cast<Id>(inst.Keys[pattern.Count + i]));
+                    Need(w, Dots);
+                    Need(w, ';');
+                }
+                else if (Eat(w, "struct") || Eat(w, "class"))
+                {
+                    Id name = Name(w);
+                    Id id = Lookup(w, w.ScopeId, name);
+                    if (!id)
+                    {
+                        Id parent = w.Regions[w.ScopeId].Parent;
+                        id = Declare(w, parent, name, Alias, NewType(w, RecordType, 0, 1), modifiers);
+                    }
+                    GrantAccess(w, w.Names[id].TypeId);
+                    Need(w, ';');
+                }
+                else if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == ';')
+                {
+                    Id type = TypeName(w);
+                    if (!type) Fail(w, "expected a friend type");
+                    GrantAccess(w, type);
                     Need(w, ';');
                 }
                 else
@@ -2990,7 +3055,7 @@ export namespace luna::native
                 Declarations(w, owner, modifiers);
                 Need(w, '}');
             }
-            else Declarators(w, owner, modifiers, alignment);
+            else Declarators(w, owner, modifiers | access, alignment);
         }
     }
 

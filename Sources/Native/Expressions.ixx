@@ -1147,6 +1147,7 @@ export namespace luna::native
                     continue;
                 }
                 symbol = ObjectMethod(w, type, symbol);
+                if (!CheckAccess(w, symbol)) return 0;
                 const auto& member = w.Names[symbol];
                 if (!symbol)
                 {

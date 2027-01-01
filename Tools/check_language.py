@@ -126,6 +126,18 @@ def check(folder, driver):
     accepts('struct X {X& operator=(const X&) & = default;};')
     accepts('void operator delete(void*) noexcept(true);')
 
+    program("""template<class... T> class Vault { friend T...; static constexpr int key=21; };
+    struct B;
+    struct A { static constexpr int get(){return Vault<A,B>::key;} };
+    struct B { static constexpr int get(){return Vault<A,B>::key;} };
+    static_assert(A::get() + B::get() == 42);
+    int main(){return A::get()+B::get();}""")
+    rejects("""template<class... T> class Vault { friend T...; static constexpr int key=21; };
+    struct A {};
+    struct B { static constexpr int get(){return Vault<A>::key;} };
+    static_assert(B::get() == 21);""")
+    rejects('class Secret {int i;}; int read(Secret s){return s.i;}')
+
     print('Native language checks passed')
 
 

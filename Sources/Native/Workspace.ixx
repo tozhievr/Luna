@@ -125,6 +125,7 @@ export namespace luna::native
         Id Parent;
         Id Record;
         Id FirstUsing;
+        Id FirstFriend;
         Id Owner;
     };
 
