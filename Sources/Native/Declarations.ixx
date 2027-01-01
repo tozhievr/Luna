@@ -4008,6 +4008,56 @@ export namespace luna::native
         return symbol;
     }
 
+    // The pack name lives in the closure. Initializers are expanded in
+    // the enclosing scope, before the new name participates in lookup.
+    auto CaptureExpansion(Workspace& w, Id scope, Id name, bool init) noexcept -> Id
+    {
+        Id begin = init ? w.Position : w.Position - 2;
+        if (init)
+            while (Kind(w) && Kind(w) != ',' && Kind(w) != ']') Group(w);
+        Id source = PackIn(w, begin, w.Position);
+        if (!source) return 0;
+        if (w.Names[source].Value > KeyLimit) return Limit(w, "too many captured values");
+        Id pack = Declare(w, scope, name, PackArgument, 0, 0);
+        w.Names[pack].Value = w.Names[source].Value;
+        return pack;
+    }
+
+    auto ConstCapturePack(Workspace& w, Id scope, Id name, bool reference, bool init) noexcept -> void
+    {
+        Id begin = init ? w.Position : w.Position - 2;
+        Id pack = CaptureExpansion(w, scope, name, init);
+        Id end = w.Position;
+        Id saved = w.Expansion;
+        Id count = static_cast<Id>(w.Names[pack].Value);
+        w.Names[pack].Offset = w.Symbols + 1;
+        for (Id i = 0; i < count; ++i)
+            Declare(w, scope, 0, reference ? ObjectAlias : Constant, 0, 0);
+        if (w.Status) return;
+        for (Id i = 0; i < count && !w.Status; ++i)
+        {
+            w.Position = begin;
+            w.Expansion = i + 1;
+            auto& element = w.Names[w.Names[pack].Offset + i];
+            if (reference)
+            {
+                Id source = Qualified(w);
+                const auto& binding = w.Names[source];
+                if (binding.Kind != PackArgument || binding.Member)
+                {
+                    Fail(w, "expected reference to a function argument pack");
+                    break;
+                }
+                element.Offset = binding.Offset + i;
+                element.TypeId = w.Names[element.Offset].TypeId;
+            }
+            else element.Value = ConstExpr(w, 2, false, &element.TypeId);
+            if (w.Position != end - (init ? 0 : 1)) Fail(w, "invalid pack capture initializer");
+        }
+        w.Expansion = saved;
+        w.Position = end;
+    }
+
     auto ClosureMethod(Workspace& w, Id type, Id flags) noexcept -> Id
     {
         Id outer = w.ScopeId;
@@ -4028,7 +4078,8 @@ export namespace luna::native
         w.Regions[scope].Record = type;
         w.Regions[scope].ClosureScope = true;
         Need(w, '[');
-        bool refs = Kind(w) == '&' && w.Stream[w.Position + 1].Kind != Identifier;
+        Id next = w.Stream[w.Position + 1].Kind;
+        bool refs = Kind(w) == '&' && (next == ']' || next == ',');
         bool all = refs || Kind(w) == '=';
         if (all) ++w.Position;
         Id begin = w.Symbols + 1;
@@ -4038,10 +4089,20 @@ export namespace luna::native
             if (comma && !Need(w, ',')) return 0;
             comma = true;
             bool reference = Take(w, '&');
+            bool expansion = Take(w, Dots);
             Id name = Name(w);
+            bool simplePack = Take(w, Dots);
             bool init = Take(w, '=');
             if (Find(w, scope, name) && !(init && Is(w, name, "_")))
                 return Fail(w, "duplicate lambda capture");
+            if (expansion || simplePack)
+            {
+                if (expansion != init || simplePack == init) return Fail(w, "invalid pack capture syntax");
+                if (!init && all && reference == refs) return Fail(w, "capture repeats capture default");
+                ConstCapturePack(w, scope, name, reference, init);
+                if (w.Status) return 0;
+                continue;
+            }
             if (!init && all && refs == reference) return Fail(w, "capture repeats capture default");
             if (init && !reference)
             {
@@ -4591,10 +4652,11 @@ export namespace luna::native
                 if (resultType) *resultType = element;
                 return value;
             }
-            const auto& element = w.Names[binding.Offset + position - 1];
+            Id target = binding.Offset + position - 1;
+            if (w.Names[target].Kind == ObjectAlias) target = w.Names[target].Offset;
+            const auto& element = w.Names[target];
             if (element.Kind != Constant) return Fail(w, "pack element is not constant");
-            if (resultType) *resultType = element.TypeId;
-            return element.Value;
+            return ConstField(w, element.TypeId, element.Value, resultType, target);
         }
         if (w.Names[id].Kind == Global && (w.Names[id].Flags & Immediate))
             return ConstMember(w, id, resultType);

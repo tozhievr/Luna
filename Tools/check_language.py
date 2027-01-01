@@ -1741,6 +1741,18 @@ def check(folder, driver):
     rejects("int main(){auto g=[]<int n>(){return n;};return g();}")
     rejects("int main(){auto g=[]<class t>(t a){return a;};return g(42,2);}")
 
+    program("""template<class... T> constexpr int twice(T... x){
+            return [...y=x*2]{return (0+...+y);}();}
+        static_assert(twice(1,3)==8 && twice()==0);
+        int main(){return twice(2,7L,12);}""")
+    program("""template<class... T> constexpr int sum(T... x){
+            return [x...]{return (0+...+x);}();}
+        static_assert(sum(1,3)==4);int main(){return sum(20,22L);}""")
+    program("""template<class... T> int sum(T... x){
+            auto f=[&...y=x]{return (0+...+y);};return f();}
+        int main(){return sum(1,41L);}""")
+    rejects("int main(){auto f=[...a=4]{return 0;};return f();}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

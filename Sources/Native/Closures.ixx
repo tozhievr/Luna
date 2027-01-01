@@ -24,6 +24,30 @@ export namespace luna::native
         return field;
     }
 
+    auto CapturePack(Workspace& w, Id type, Id name, bool reference, bool init,
+        Id& first, Id& last, Id (*parse)(Workspace&, Id)) noexcept -> void
+    {
+        Id begin = init ? w.Position : w.Position - 2;
+        Id pack = CaptureExpansion(w, w.Shapes[type].Scope, name, init);
+        Id end = w.Position;
+        Id saved = w.Expansion;
+        Id count = static_cast<Id>(w.Names[pack].Value);
+        Id values[KeyLimit]{};
+        for (Id i = 0; i < count && !w.Status; ++i)
+        {
+            w.Position = begin;
+            w.Expansion = i + 1;
+            values[i] = parse(w, 1);
+            if (reference && !Stable(w, values[i])) Fail(w, "reference capture requires an lvalue");
+            if (w.Position != end - (init ? 0 : 1)) Fail(w, "invalid pack capture initializer");
+        }
+        w.Expansion = saved;
+        w.Position = end;
+        w.Names[pack].Offset = w.Symbols + 1;
+        for (Id i = 0; i < count && !w.Status; ++i)
+            Capture(w, type, 0, values[i], reference, first, last);
+    }
+
     auto Closure(Workspace& w, Id (*parse)(Workspace&, Id)) noexcept -> Id
     {
         Id type = NewType(w, RecordType, 0, 1);
@@ -33,7 +57,8 @@ export namespace luna::native
         w.Regions[shape.Scope].Record = type;
         w.Regions[shape.Scope].ClosureScope = true;
         Need(w, '[');
-        bool refs = Kind(w) == '&' && w.Stream[w.Position + 1].Kind != Identifier;
+        Id next = w.Stream[w.Position + 1].Kind;
+        bool refs = Kind(w) == '&' && (next == ']' || next == ',');
         bool all = refs || Kind(w) == '=';
         if (all) ++w.Position;
         bool self = false;
@@ -51,10 +76,20 @@ export namespace luna::native
                 self = true;
                 continue;
             }
+            bool expansion = Take(w, Dots);
             Id name = Name(w);
+            bool simplePack = Take(w, Dots);
             bool init = Take(w, '=');
             if (Find(w, shape.Scope, name) && !(init && Is(w, name, "_")))
                 return Fail(w, "duplicate lambda capture");
+            if (expansion || simplePack)
+            {
+                if (expansion != init || simplePack == init) return Fail(w, "invalid pack capture syntax");
+                if (!init && all && reference == refs) return Fail(w, "capture repeats capture default");
+                CapturePack(w, type, name, reference, init, first, last, parse);
+                if (w.Status) return 0;
+                continue;
+            }
             Id value = 0;
             if (init)
             {
