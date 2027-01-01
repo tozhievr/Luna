@@ -216,7 +216,36 @@ int main()
 }
 """
 
+TEMPORARIES = r"""import std.text;
+
+auto sample()
+{
+    auto pair = std::scan<int, std::string_view>(std::string("42 word!"), "{} {}!");
+    auto copied = pair;
+    return copied;
+}
+
+int main()
+{
+    auto pair = sample();
+    auto one = std::scan<std::string_view, int>(std::string("abc 4"), "{} {}");
+    auto small = std::scan<int>(std::string("42 remaining"), "{}");
+    auto large = std::scan<int>(std::string("1 this suffix does not fit into the short string"), "{}");
+    auto whole = std::scan<int>(std::string("19"), "{}");
+    auto error = std::scan<int>(std::string("bad"), "{}");
+    auto text = std::scan<std::string>(std::string("hello"), "{}");
+    if (!pair || std::get<1>(pair->values()) != "word" || !pair->range().empty()) return 1;
+    if (!one || std::get<0>(one->values()) != "abc") return 2;
+    if (!small || small->range() != " remaining") return 3;
+    if (!large || large->range() != " this suffix does not fit into the short string") return 4;
+    if (!whole || whole->value() != 19 || !whole->range().empty() || error) return 5;
+    if (!text || text->value() != "hello") return 6;
+    return 0;
+}
+"""
+
 CASES = (
+    ('Temporaries', TEMPORARIES, b"", b""),
     ('Rethrow', RETHROW, b"", b"bad argument\n"),
     ('Print', PRINT, b"result={}\n", "Luna 29 {Moon} 002a\n19 7\ntrue -17 18446744073709551615\n   42 3.14\n3.142\nПривет, мир\nresult=42\n".encode()),
     ('ScanResult', SCANRESULT, b"", b""),

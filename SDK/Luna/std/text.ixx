@@ -3778,7 +3778,8 @@ export namespace std
         [[nodiscard]] inline auto parse(
             string_view src,
             string_view fmt,
-            shared_ptr<string> owner
+            shared_ptr<string> owner,
+            string* temporary
         ) -> expected<scan_result<ts...>, scan_error>
         {
             tuple<ts...> vals;
@@ -3786,6 +3787,18 @@ export namespace std
             if (err)
             {
                 return unexpected<scan_error>(err);
+            }
+            // Only a view needs the source to outlive this call. Rebase the suffix
+            // after moving a short string, whose characters live inside the object.
+            if (temporary)
+            {
+                size_t const remaining = src.size();
+                src = string_view();
+                if (remaining != 0u)
+                {
+                    owner = make_shared<string>(move(*temporary));
+                    src = string_view(owner->data() + owner->size() - remaining, remaining);
+                }
             }
             return scan_result<ts...>(move(vals), src, move(owner));
         }
@@ -3798,7 +3811,7 @@ export namespace std
         string_view fmt
     ) -> expected<scan_result<ts...>, scan_error>
     {
-        return scan_detail::parse<ts...>(source, fmt, shared_ptr<string>());
+        return scan_detail::parse<ts...>(source, fmt, shared_ptr<string>(), static_cast<string*>(nullptr));
     }
 
     template <typename... ts>
@@ -3818,9 +3831,16 @@ export namespace std
         string_view fmt
     ) -> expected<scan_result<ts...>, scan_error>
     {
-        auto owner = make_shared<string>(move(source));
-        string_view text(*owner);
-        return scan_detail::parse<ts...>(text, fmt, move(owner));
+        if constexpr ((is_same_v<ts, string_view> || ...))
+        {
+            auto owner = make_shared<string>(move(source));
+            string_view text(*owner);
+            return scan_detail::parse<ts...>(text, fmt, move(owner), static_cast<string*>(nullptr));
+        }
+        else
+        {
+            return scan_detail::parse<ts...>(string_view(source), fmt, shared_ptr<string>(), &source);
+        }
     }
 
     template <typename... ts>
