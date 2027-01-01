@@ -96,6 +96,22 @@ export namespace luna::native
         }
     }
 
+    // NPABI v1, epoch 1, default platform calling convention. These
+    // identifiers are the two x86-64 records from npabi::MakeInfo.
+    constexpr Id AbiSize = 22;
+
+    auto WriteAbiInfo(Workspace& w, Sections& plan, bool coff) noexcept -> Id
+    {
+        if (!(w.Options & AbiInfo)) return 0;
+        Id at = Reserve(w, plan, AbiSize, 1);
+        if (w.Status) return 0;
+        const char* hex = coff ? "4e5041424901fd5841bf6e30ccfbaf53bc05f130d3ba"
+            : "4e5041424901501e871f9450a6cf184bee8f965fd958";
+        for (Id i = 0; i < AbiSize; ++i)
+            w.Image[at + i] = static_cast<Byte>(Hex(hex[2 * i]) * 16 + Hex(hex[2 * i + 1]));
+        return at;
+    }
+
     auto SymbolName(Workspace& w, Sections& plan, Id name) noexcept -> Id
     {
         const auto& token = w.Stream[name];

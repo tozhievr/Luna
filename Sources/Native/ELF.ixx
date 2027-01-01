@@ -88,6 +88,8 @@ export namespace luna::native
         WriteFrames(w, plan, unwind);
         Id frames = w.InitCount ? 13 : 11;
         Id sections = frames + (w.Personality ? 2 : 0);
+        Id abi = WriteAbiInfo(w, plan, false);
+        if (abi) ++sections;
         Id headers = Reserve(w, plan, sections * 64, 8);
         Id names = Reserve(w, plan, 1, 1);
         if (w.Status) return 0;
@@ -123,6 +125,7 @@ export namespace luna::native
             Little(w.Image + relocation + 8, 0x100000001ull, 8);
             Little(w.Image + relocation + 16, w.Labels[w.InitLabel].Offset - ObjectStart, 8);
         }
+        if (abi) ElfSection(w, plan, headers, names, sections - 1, ".npabi.info", 1, 0, abi, AbiSize, 1);
         Little(w.Image + headers + 10 * 64 + 32, plan.End - names, 8);
         Little(w.Image, 0x00010102464c457full, 8);
         Little(w.Image + 16, 1, 2);

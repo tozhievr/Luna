@@ -28,18 +28,30 @@ export namespace luna::native
     {
         Sections plan{};
         PrepareSections(w, plan, true);
+        Id abi = WriteAbiInfo(w, plan, true);
         Id count = 4 + plan.Globals;
         plan.Symbols = Reserve(w, plan, 18 * count, 4);
-        plan.Strings = Reserve(w, plan, 4, 1);
+        plan.Strings = Reserve(w, plan, abi ? 16 : 4, 1);
         if (w.Status) return 0;
         Little(w.Image, 0x8664, 2);
-        Little(w.Image + 2, 4, 2);
+        Little(w.Image + 2, abi ? 5 : 4, 2);
         Little(w.Image + 8, plan.Symbols, 4);
         Little(w.Image + 12, count, 4);
         CoffSection(w, plan, 1, ".text", 0x60500020u);
         CoffSection(w, plan, 2, ".rdata", 0x40d00040u);
         CoffSection(w, plan, 3, ".data", 0xc0d00040u);
         CoffSection(w, plan, 4, ".bss", 0xc0d00080u);
+        if (abi)
+        {
+            // COFF names longer than 8 bytes use /offset in the string
+            // table. Keep existing section symbols and relocations stable.
+            Byte* header = w.Image + 20 + 4 * 40;
+            CopyName(header, "/4", 2);
+            Little(header + 16, AbiSize, 4);
+            Little(header + 20, abi, 4);
+            Little(header + 36, 0x40100240u, 4);
+            CopyName(w.Image + plan.Strings + 4, ".npabi.info", 12);
+        }
         Id number = 4;
         for (Id i = 1; i <= w.LabelCount && !w.Status; ++i)
         {

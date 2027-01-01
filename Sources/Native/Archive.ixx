@@ -49,7 +49,6 @@ export namespace luna::native
         bool Draft;
         bool Emit;
         bool Thin;
-        bool Stamp;
     };
 
     ArchiveSet archives;
