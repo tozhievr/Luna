@@ -3314,63 +3314,77 @@ export namespace std
             return scan_error();
         }
 
-        template <size_t i, typename tuple_t>
-        inline auto scan_step(string_view& src, string_view& fmt, tuple_t& tup) -> scan_error
+        inline auto consume_literal(string_view& src, string_view& fmt) -> scan_error
         {
             while (!fmt.empty())
             {
-                if (fmt[0] == '{')
-                {
-                    if (fmt.size() >= 2u && fmt[1] == '{')
-                    {
-                        if (src.empty() || src[0] != '{')
-                        {
-                            return scan_error(scan_error::invalid_scanned_value, "expected '{'");
-                        }
-                        src = src.substr(1u);
-                        fmt = fmt.substr(2u);
-                        continue;
-                    }
-                    size_t close = 1u;
-                    while (close < fmt.size() && fmt[close] != '}')
-                    {
-                        ++close;
-                    }
-                    if (close >= fmt.size())
-                    {
-                        return scan_error(scan_error::invalid_format_string, "unclosed '{'");
-                    }
-                    string_view inside = fmt.substr(1u, close - 1u);
-                    string_view spec;
-                    for (size_t k = 0u; k < inside.size(); ++k)
-                    {
-                        if (inside[k] == ':')
-                        {
-                            spec = inside.substr(k + 1u);
-                            break;
-                        }
-                    }
-                    fmt = fmt.substr(close + 1u);
-                    char const next_lit = (!fmt.empty() && fmt[0] != '{'
-                        && !luna::text_detail::is_ascii_space(fmt[0])) ? fmt[0] : 0;
-                    return parse_one(src, spec, next_lit, get<i>(tup));
-                }
-                else if (luna::text_detail::is_ascii_space(fmt[0]))
+                char const ch = fmt[0];
+                if (luna::text_detail::is_ascii_space(ch))
                 {
                     skip_ws(fmt);
                     skip_ws(src);
+                    continue;
                 }
-                else
+                if (ch == '{' || ch == '}')
                 {
-                    if (src.empty() || src[0] != fmt[0])
+                    if (fmt.size() < 2u || fmt[1] != ch)
                     {
-                        return scan_error(scan_error::invalid_scanned_value, "literal mismatch");
+                        if (ch == '{')
+                        {
+                            break;
+                        }
+                        return scan_error(scan_error::invalid_format_string, "unmatched '}'");
                     }
-                    src = src.substr(1u);
                     fmt = fmt.substr(1u);
                 }
+                if (src.empty())
+                {
+                    return scan_error(scan_error::end_of_range, "missing literal");
+                }
+                if (src[0] != ch)
+                {
+                    return scan_error(scan_error::invalid_scanned_value, "literal mismatch");
+                }
+                fmt = fmt.substr(1u);
+                src = src.substr(1u);
             }
-            return scan_error(scan_error::invalid_format_string, "too few '{}' placeholders");
+            return scan_error();
+        }
+
+        inline auto read_number(string_view& text, size_t& value) noexcept -> bool
+        {
+            if (text.empty() || text[0] < '0' || text[0] > '9')
+            {
+                return false;
+            }
+            value = 0u;
+            while (!text.empty() && text[0] >= '0' && text[0] <= '9')
+            {
+                size_t digit = static_cast<size_t>(text[0] - '0');
+                if (value > (numeric_limits<size_t>::max() - digit) / 10u)
+                {
+                    return false;
+                }
+                value = value * 10u + digit;
+                text = text.substr(1u);
+            }
+            return true;
+        }
+
+        template <size_t i, typename tuple_t>
+        inline void scan_step(
+            size_t index,
+            string_view& src,
+            string_view spec,
+            char next,
+            tuple_t& tup,
+            scan_error& error
+        )
+        {
+            if (index == i)
+            {
+                error = parse_one(src, spec, next, get<i>(tup));
+            }
         }
 
         template <typename tuple_t, size_t... is>
@@ -3381,8 +3395,71 @@ export namespace std
             index_sequence<is...>
         ) -> scan_error
         {
-            scan_error err;
-            ((err ? void() : void(err = scan_step<is>(src, fmt, tup))), ...);
+            bool seen[sizeof...(is)]{};
+            bool manual = false;
+            for (size_t field = 0u; field < sizeof...(is); ++field)
+            {
+                auto err = consume_literal(src, fmt);
+                if (err)
+                {
+                    return err;
+                }
+                if (fmt.empty())
+                {
+                    return scan_error(scan_error::invalid_format_string, "too few fields");
+                }
+                fmt = fmt.substr(1u);
+                size_t close = 0u;
+                while (close < fmt.size() && fmt[close] != '}')
+                {
+                    ++close;
+                }
+                if (close == fmt.size())
+                {
+                    return scan_error(scan_error::invalid_format_string, "unclosed '{'");
+                }
+                auto inside = fmt.substr(0u, close);
+                fmt = fmt.substr(close + 1u);
+                bool const indexed = !inside.empty() && inside[0] != ':';
+                if (field != 0u && manual != indexed)
+                {
+                    return scan_error(scan_error::invalid_format_string, "mixed field indexing");
+                }
+                manual = indexed;
+                size_t index = field;
+                if (indexed)
+                {
+                    if ((inside.size() > 1u && inside[0] == '0' && inside[1] != ':') ||
+                        !read_number(inside, index) || index >= sizeof...(is) || seen[index])
+                    {
+                        return scan_error(scan_error::invalid_format_string, "invalid or repeated field index");
+                    }
+                }
+                seen[index] = true;
+                if (!inside.empty())
+                {
+                    if (inside[0] != ':')
+                    {
+                        return scan_error(scan_error::invalid_format_string, "expected ':' after field index");
+                    }
+                    inside = inside.substr(1u);
+                }
+                char next = 0;
+                if (!fmt.empty() && (fmt[0] != '{' || (fmt.size() > 1u && fmt[1] == '{')))
+                {
+                    next = fmt[0];
+                }
+                (scan_step<is>(index, src, inside, next, tup, err), ...);
+                if (err)
+                {
+                    return err;
+                }
+            }
+            auto err = consume_literal(src, fmt);
+            if (!err && !fmt.empty())
+            {
+                return scan_error(scan_error::invalid_format_string, "too many fields");
+            }
             return err;
         }
 

@@ -38,7 +38,38 @@ int main()
 }
 """
 
+MATCH = r"""import std.text;
+
+int main()
+{
+    auto swap = std::scan<int, std::string_view>("  Luna:42! ", "{1}:{0}! ");
+    if (!swap || !swap->range().empty()) return 1;
+    auto [n, name] = swap->values();
+    if (n != 42 || name != "Luna") return 2;
+    auto braces = std::scan<int>("{42}tail", "{{{}}}");
+    if (!braces || braces->range() != "tail") return 3;
+    auto missing = std::scan<int>("42", "{}!");
+    if (missing || missing.error().error_code() != std::scan_error::end_of_range) return 4;
+    auto mismatch = std::scan<int>("42?", "{}!");
+    if (mismatch || mismatch.error().error_code() != std::scan_error::invalid_scanned_value) return 5;
+    const char* bad[] = {"{", "{}{}", "{2}", "{0x}", "{a}", "{} }", "{18446744073709551616}"};
+    for (auto fmt : bad)
+    {
+        auto r = std::scan<int>("42", fmt);
+        if (r || r.error().error_code() != std::scan_error::invalid_format_string) return 6;
+    }
+    const char* two[] = {"{}", "{0}{0}", "{0}{}", "{}{1}", "{1}{2}", "{}{}{}"};
+    for (auto fmt : two)
+    {
+        auto r = std::scan<int, int>("42 13", fmt);
+        if (r || r.error().error_code() != std::scan_error::invalid_format_string) return 7;
+    }
+    return 0;
+}
+"""
+
 CASES = (
+    ('Match', MATCH, b"", b""),
     ('Read', READ,
      b'Moon-Luna-interop-is-a-long-name:42 test case\n19 23!\r\n37 bytes\n45,3\nx\ry\r\n',
      b'name? coordinates? Moon-Luna-interop-is-a-long-name:42  test case 42 37 42\n'),
