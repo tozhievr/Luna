@@ -3,7 +3,7 @@
     MIT Licensed Component
 */
 
-export import Native.Coroutines;
+export import Native.FoldCode;
 
 export namespace luna::native
 {
@@ -21,19 +21,6 @@ export namespace luna::native
         trace.Locals[trace.Count] = local;
         trace.Values[trace.Count++] = value;
     }
-
-    struct ArrayFold
-    {
-        Id Bound;
-        Id CounterType;
-        Id Sum;
-        Id First;
-        Id Second;
-        Id Output;
-        Id Mask;
-        bool AcceptZero;
-        Id Used;
-    };
 
     auto LoopNumber(Workspace& w, Id type) noexcept -> Id
     {
@@ -216,51 +203,6 @@ export namespace luna::native
         return true;
     }
 
-    auto FoldSlot(Workspace& w, Id reg, Id slot, bool wide = true) noexcept -> void
-    {
-        if (wide) One(w, reg >= 8 ? 0x4c : 0x48);
-        else if (reg >= 8) One(w, 0x44);
-        One(w, 0x8b);
-        One(w, static_cast<Byte>((slot <= 128 ? 0x45 : 0x85) | ((reg & 7u) << 3)));
-        Emit(w, 0u - slot, slot <= 128 ? 1 : 4);
-    }
-
-    // EAX holds the live sum. RCX is the first unread element and RDX the
-    // exclusive bound. The scalar path also handles unaligned vector tails.
-    auto ScalarFold(Workspace& w, const ArrayFold& fold) noexcept -> void
-    {
-        Id start = w.CodeSize;
-        if (!fold.Second && !fold.Mask)
-            Emit(w, 0x88040341, 4); // add eax,[r8+rcx*4]
-        else
-        {
-            Emit(w, 0x88148b45, 4); // mov r10d,[r8+rcx*4]
-            if (fold.Mask)
-            {
-                Emit(w, 0xd38945, 3); // mov r11d,r10d
-                Emit(w, 0xe38141, 3); // and r11d,mask
-                Emit(w, fold.Mask, 4);
-                if (fold.Mask == 1)
-                    Emit(w, fold.AcceptZero ? 0xcbff41 : 0xdbf741, 3);
-                else
-                {
-                    Emit(w, 0x01fb8341, 4); // cmp r11d,1
-                    Emit(w, 0xdb1945, 3); // sbb r11d,r11d
-                    if (!fold.AcceptZero) Emit(w, 0xd3f741, 3);
-                }
-            }
-            if (fold.Second == fold.First) Emit(w, 0xd2af0f45, 4); // imul r10d,r10d
-            else if (fold.Second) Emit(w, 0x8914af0f45ull, 5); // imul r10d,[r9+rcx*4]
-            if (fold.Mask) Emit(w, 0xda2145, 3); // and r10d,r11d
-            Emit(w, 0xd00144, 3); // add eax,r10d
-        }
-        if (fold.Output) Emit(w, 0x89048941, 4); // mov [r9+rcx*4],eax
-        Emit(w, 0xc1ff48, 3); // inc rcx
-        Emit(w, 0xd13948, 3); // cmp rcx,rdx
-        One(w, 0x72);
-        One(w, static_cast<Byte>(start - w.CodeSize - 1));
-    }
-
     auto OptimizeIteration(Workspace& w, const LoopTrace& trace) noexcept -> void
     {
         ArrayFold fold{};
@@ -293,7 +235,7 @@ export namespace luna::native
         if (fold.Output) FoldSlot(w, 9, fold.Output);
         else if (fold.Second && fold.Second != fold.First) FoldSlot(w, 9, fold.Second);
         Emit(w, 0xc931, 2); // xor ecx,ecx
-        ScalarFold(w, fold);
+        EmitFold(w, fold);
         FrameStore(w, UInt, fold.Sum);
         Here(w, done);
     }

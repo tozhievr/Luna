@@ -1,0 +1,184 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+*/
+
+export import Native.Coroutines;
+
+export namespace luna::native
+{
+    struct ArrayFold
+    {
+        Id Bound;
+        Id CounterType;
+        Id Sum;
+        Id First;
+        Id Second;
+        Id Output;
+        Id Mask;
+        bool AcceptZero;
+        Id Used;
+    };
+
+    auto FoldSlot(Workspace& w, Id reg, Id slot, bool wide = true) noexcept -> void
+    {
+        if (wide) One(w, reg >= 8 ? 0x4c : 0x48);
+        else if (reg >= 8) One(w, 0x44);
+        One(w, 0x8b);
+        One(w, static_cast<Byte>((slot <= 128 ? 0x45 : 0x85) | ((reg & 7u) << 3)));
+        Emit(w, 0u - slot, slot <= 128 ? 1 : 4);
+    }
+
+    // EAX holds the live sum. RCX is the first unread element and RDX the
+    // exclusive bound. The scalar path also handles unaligned vector tails.
+    auto ScalarFold(Workspace& w, const ArrayFold& fold) noexcept -> void
+    {
+        Id start = w.CodeSize;
+        if (!fold.Second && !fold.Mask)
+            Emit(w, 0x88040341, 4); // add eax,[r8+rcx*4]
+        else
+        {
+            Emit(w, 0x88148b45, 4); // mov r10d,[r8+rcx*4]
+            if (fold.Mask)
+            {
+                Emit(w, 0xd38945, 3); // mov r11d,r10d
+                Emit(w, 0xe38141, 3); // and r11d,mask
+                Emit(w, fold.Mask, 4);
+                if (fold.Mask == 1)
+                    Emit(w, fold.AcceptZero ? 0xcbff41 : 0xdbf741, 3);
+                else
+                {
+                    Emit(w, 0x01fb8341, 4); // cmp r11d,1
+                    Emit(w, 0xdb1945, 3); // sbb r11d,r11d
+                    if (!fold.AcceptZero) Emit(w, 0xd3f741, 3);
+                }
+            }
+            if (fold.Second == fold.First) Emit(w, 0xd2af0f45, 4); // imul r10d,r10d
+            else if (fold.Second) Emit(w, 0x8914af0f45ull, 5); // imul r10d,[r9+rcx*4]
+            if (fold.Mask) Emit(w, 0xda2145, 3); // and r10d,r11d
+            Emit(w, 0xd00144, 3); // add eax,r10d
+        }
+        if (fold.Output) Emit(w, 0x89048941, 4); // mov [r9+rcx*4],eax
+        Emit(w, 0xc1ff48, 3); // inc rcx
+        Emit(w, 0xd13948, 3); // cmp rcx,rdx
+        One(w, 0x72);
+        One(w, static_cast<Byte>(start - w.CodeSize - 1));
+    }
+
+    // PMULUDQ forms two 64-bit products from the even lanes. Shuffle the
+    // odd lanes into a second pair, then accumulate the low halves with
+    // PADDD. The high halves are ignored, so they cannot carry into a sum.
+    auto PackedFold(Workspace& w, const ArrayFold& fold, Id lanes) noexcept -> void
+    {
+        bool pair = fold.Second && fold.Second != fold.First;
+        Emit(w, 0xc0ef0f66, 4); // pxor xmm0,xmm0
+        Emit(w, 0xc9ef0f66, 4); // pxor xmm1,xmm1
+        if (fold.Mask)
+        {
+            Emit(w, 0xe4ef0f66, 4); // pxor xmm4,xmm4
+            Emit(w, 0xbb41, 2);
+            Emit(w, fold.Mask, 4);
+            Emit(w, 0xeb6e0f4166ull, 5); // movd xmm5,r11d
+            Emit(w, 0x00ed700f66ull, 5); // pshufd xmm5,xmm5,0
+        }
+        Id loop = LabelId(w);
+        Here(w, loop);
+        for (Id i = 0; i < lanes; i += 4)
+        {
+            Emit(w, 0x88546f0f41f3ull, 6); // movdqu xmm2,[r8+rcx*4+disp8]
+            One(w, static_cast<Byte>(4 * i));
+            if (fold.Mask)
+            {
+                Emit(w, 0xda6f0f66, 4); // movdqa xmm3,xmm2
+                Emit(w, 0xdddb0f66, 4); // pand xmm3,xmm5
+                Emit(w, 0xdc760f66, 4); // pcmpeqd xmm3,xmm4
+                if (fold.AcceptZero) Emit(w, 0xd3db0f66, 4); // pand xmm2,xmm3
+                else
+                {
+                    Emit(w, 0xdadf0f66, 4); // pandn xmm3,xmm2
+                    Emit(w, 0xd36f0f66, 4); // movdqa xmm2,xmm3
+                }
+            }
+            if (pair)
+            {
+                Emit(w, 0x895c6f0f41f3ull, 6); // movdqu xmm3,[r9+rcx*4+disp8]
+                One(w, static_cast<Byte>(4 * i));
+                Emit(w, 0xf5e2700f66ull, 5); // pshufd xmm4,xmm2,245
+                Emit(w, 0xf5eb700f66ull, 5); // pshufd xmm5,xmm3,245
+                Emit(w, 0xd3f40f66, 4); // pmuludq xmm2,xmm3
+                Emit(w, 0xe5f40f66, 4); // pmuludq xmm4,xmm5
+                Emit(w, 0xc2fe0f66, 4);
+                Emit(w, 0xccfe0f66, 4);
+            }
+            else if (fold.Second)
+            {
+                Emit(w, 0xf5da700f66ull, 5); // pshufd xmm3,xmm2,245
+                Emit(w, 0xd2f40f66, 4); // pmuludq xmm2,xmm2
+                Emit(w, 0xdbf40f66, 4); // pmuludq xmm3,xmm3
+                Emit(w, 0xc2fe0f66, 4);
+                Emit(w, 0xcbfe0f66, 4);
+            }
+            else Emit(w, (i & 4) ? 0xcafe0f66 : 0xc2fe0f66, 4);
+        }
+        Emit(w, 0xc18348, 3); // add rcx,lanes
+        One(w, static_cast<Byte>(lanes));
+        Emit(w, 0xd1394c, 3); // cmp rcx,r10
+        Emit(w, 0x820f, 2);
+        Relative(w, loop);
+
+        Emit(w, 0xc1fe0f66, 4); // paddd xmm0,xmm1
+        Emit(w, 0xeec8700f66ull, 5); // pshufd xmm1,xmm0,238
+        Emit(w, 0xc1fe0f66, 4);
+        if (!fold.Second)
+        {
+            Emit(w, 0x55c8700f66ull, 5);
+            Emit(w, 0xc1fe0f66, 4);
+        }
+        Emit(w, 0xc37e0f4166ull, 5); // movd r11d,xmm0
+        Emit(w, 0xd80144, 3); // add eax,r11d
+    }
+
+    // Keep each store before the next load. A caller can pass overlapping
+    // ranges in either direction without proving independence.
+    auto OrderedFold(Workspace& w, Id lanes) noexcept -> void
+    {
+        Id start = w.CodeSize;
+        for (Id i = 0; i < lanes; ++i)
+        {
+            Emit(w, 0x88440341, 4); // add eax,[r8+rcx*4+disp8]
+            One(w, static_cast<Byte>(i * 4));
+            Emit(w, 0x89448941, 4); // mov [r9+rcx*4+disp8],eax
+            One(w, static_cast<Byte>(i * 4));
+        }
+        Emit(w, 0xc18348, 3);
+        One(w, static_cast<Byte>(lanes));
+        Emit(w, 0xd1394c, 3);
+        One(w, 0x72);
+        One(w, static_cast<Byte>(start - w.CodeSize - 1));
+    }
+
+    auto EmitFold(Workspace& w, const ArrayFold& fold) noexcept -> void
+    {
+        if (fold.Output && (fold.Mask || fold.Second))
+        {
+            ScalarFold(w, fold);
+            return;
+        }
+        Id scalar = LabelId(w);
+        Id store = LabelId(w);
+        Id lanes = fold.Output ? 8 : w.Optimization >= 3 ? 16 : 8;
+        Emit(w, 0xd28949, 3); // mov r10,rdx
+        Emit(w, 0xe28349, 3); // and r10,-lanes
+        One(w, static_cast<Byte>(0u - lanes));
+        Emit(w, 0x840f, 2);
+        Relative(w, scalar);
+        if (fold.Output) OrderedFold(w, lanes);
+        else PackedFold(w, fold, lanes);
+        Emit(w, 0xd13948, 3); // cmp rcx,rdx
+        Emit(w, 0x840f, 2);
+        Relative(w, store);
+        Here(w, scalar);
+        ScalarFold(w, fold);
+        Here(w, store);
+    }
+}

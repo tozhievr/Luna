@@ -189,6 +189,9 @@ def check(folder, driver, architecture):
             code = disassembly.split(f'<{symbol}>:', 1)[1].split('\n\n', 1)[0]
             eligible = level >= 2 and symbol in ('sum', 'scaled', 'selected', 'guarded', 'partial')
             assert ('(%r8,%rcx,4)' in code) == eligible, (symbol, level)
+            packed = eligible and symbol != 'partial'
+            assert ('paddd' in code) == packed, (symbol, level)
+            assert ('pmuludq' in code) == (packed and symbol != 'sum'), (symbol, level)
             assert not re.search(r'\bmfence\b', code)
         print(f'O{level} ordered folds, masks, empty inputs and aliasing passed')
 
