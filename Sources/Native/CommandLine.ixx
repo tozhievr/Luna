@@ -192,8 +192,8 @@ export namespace luna::native
         return -1;
     }
 
-    // Check local free functions, including foreign adapters. Overload
-    // resolution must run, but imported implementations need not be linked.
+    // Root checking in local free functions and follow all reachable
+    // instantiations. External declarations do not require a linked body.
     auto CheckUnit(Workspace& w) noexcept -> int
     {
         if (!(w.Options & CheckBodies)) return 0;
@@ -208,9 +208,8 @@ export namespace luna::native
             Id file = w.Names[fn.SymbolId].ModuleId;
             if (file && !w.Files[file].Input) continue;
             Schedule(w, i);
-            if (!w.Status) CompileFunction(w, i);
         }
-        if (!w.Status) return 0;
+        if (FinishProgram(w)) return 0;
         Report(w);
         return 1;
     }

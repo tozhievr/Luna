@@ -46,6 +46,9 @@ def check(folder, driver):
     template<Add T> int test(T x){return 42;}
     int main(){X x;return test(x);}""")
 
+    rejects('template<class T> int bad(T v){return unknown;} int main(){return bad(42);}')
+    accepts('template<class T> int bad(T v){return unknown;} int main(){return 42;}')
+
     print('Native language checks passed')
 
 
