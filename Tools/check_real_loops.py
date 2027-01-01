@@ -1,6 +1,7 @@
 """Compare floating array loops with ordered scalar operations and inspect the selected ISA."""
 from argparse import ArgumentParser
 import ctypes as c
+import mmap
 from pathlib import Path
 from random import Random
 import re
@@ -250,11 +251,53 @@ def sum_tests(folder, driver):
     print(f'Ordered and reassociated sums passed {count} comparisons')
 
 
+def page_tests(folder, driver):
+    # Place each slice immediately before a separate inaccessible page.
+    # Reading and then discarding an inactive element would still fault.
+    available = inspect(folder, driver)[2]
+    count = 0
+    for i, options in enumerate((['-mfma'], ['-mno-fma'])):
+        flags = ['-march=x86-64', '-mavx512f', '-fassociative-math', *options]
+        execute = {'avx512f', 'avx2'} <= available and (i == 1 or 'fma' in available)
+        code, library = compile_unit(folder, f'pages{i}', driver, flags, map_source() + sum_source(), execute)
+        for _, suffix, scalar, _ in TYPES:
+            for name in ('three', 'factor', 'dot', 'sum'):
+                body = section(code, name + suffix)
+                assert 'kmovw' in body and '%k1' in body, (flags, name, body)
+            if not library:
+                continue
+            ptr = c.POINTER(scalar)
+            page = mmap.PAGESIZE
+            protect = c.CDLL(None).mprotect
+            protect.argtypes = [c.c_void_p, c.c_size_t, c.c_int]
+            with mmap.mmap(-1, page * 8) as memory:
+                base = c.addressof(c.c_char.from_buffer(memory))
+                ends = [base + offset * page for offset in (1, 3, 5, 7)]
+                for address in ends:
+                    assert protect(address, page, 0) == 0
+                three = getattr(library, 'three' + suffix)
+                three.argtypes = [ptr] * 4 + [scalar, scalar, c.c_int]
+                three.restype = None
+                dot = getattr(library, 'dot' + suffix)
+                dot.argtypes = [ptr, ptr, scalar, scalar, c.c_long]
+                dot.restype = scalar
+                for n in range(130):
+                    out, x, y, z = [c.cast(e - c.sizeof(scalar) * n, ptr) for e in ends]
+                    for j in range(n):
+                        x[j], y[j], z[j] = j, 2, 1
+                    three(out, x, y, z, 0, 0, n)
+                    assert out[:n] == [j * 2 + 1 for j in range(n)]
+                    assert dot(x, y, 5, 0, n) == n * (n - 1) + 5
+                    count += 2
+    print(f'Guard pages passed {count} masked loads and stores')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--driver', type=Path, default=ROOT / 'build/luna')
     args = parser.parse_args()
     with TemporaryDirectory(prefix='luna-maps-') as tmp:
+        page_tests(Path(tmp), args.driver.resolve())
         sum_tests(Path(tmp), args.driver.resolve())
         map_tests(Path(tmp), args.driver.resolve())
 
