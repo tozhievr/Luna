@@ -384,6 +384,23 @@ def check(folder, driver):
     int main(){return f<5>(29)+f<4>(0);}""")
     rejects('template<int N> requires(N>0) constexpr int f(int x){return x;} static_assert(f<0>(1));')
 
+    program("""template<class T> constexpr int score(T& a){
+        auto& [first,...mid,last]=a;
+        return first+(0+...+mid)+last+100*sizeof...(mid);
+    }
+    constexpr int pair[]={1,2}; constexpr int row[]={1,2,3,4};
+    static_assert(score(pair)==3 && score(row)==210);
+    int main(){int a[]={1,2,3,4};return score(a)-168;}""", revision=26)
+    program("""struct Parts{int x; char y; short z;};
+    template<class T> int total(T& p){
+        auto& [...xs,last]=p;
+        last+=1;
+        return (0+...+xs)+last;
+    }
+    int main(){Parts p{20,10,11};int n=total(p);return p.z==12 ? n:0;}""")
+    rejects('struct A{int a,b;};int main(){A x{};auto [...a,...b]=x;}')
+    rejects('constexpr int a[]={1,2};constexpr auto [x,y,...xs,z]=a;')
+
     print('Native language checks passed')
 
 

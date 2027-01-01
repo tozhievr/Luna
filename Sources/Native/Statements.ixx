@@ -25,32 +25,34 @@ export namespace luna::native
         Id resume = w.Position;
         Id type = Plain(w, w.Names[object].TypeId);
         const auto& record = w.Shapes[type];
-        if (record.Kind != RecordType || (record.Flags & UnionType))
+        bool array = record.Kind == ArrayType;
+        if ((!array && record.Kind != RecordType) || (record.Flags & UnionType))
         {
-            Fail(w, "decomposition requires a record");
+            Fail(w, "decomposition requires a record or array");
             return;
         }
         w.Position = begin;
-        Need(w, '[');
+        BindingList bindings{};
+        BindingNames(w, bindings);
+        ExpandBindings(w, bindings, type);
         Id field = record.First;
-        do
+        Id first = w.Symbols + 1;
+        for (Id i = 0; i < bindings.Count && !w.Status; ++i)
         {
-            if (!field)
+            Id element = array ? record.Base : w.Names[field].TypeId;
+            Id value = 0;
+            if (array)
+                value = Dereference(w, Binary(w, '+', Variable(w, object), Value(w, UInt, i)));
+            else
             {
-                Fail(w, "too many names in structured binding");
-                break;
+                Id address = AddressOf(w, Variable(w, object));
+                value = Direct(w, MemberNode, element, address, field);
+                field = w.Names[field].Member;
             }
-            Id part = Name(w);
-            Id address = AddressOf(w, Variable(w, object));
-            Id element = w.Names[field].TypeId;
-            Id value = Direct(w, MemberNode, element, address, field);
-            Id alias = BindLocal(w, part, ReferenceTo(w, Plain(w, element)));
+            Id alias = BindLocal(w, bindings.Names[i], ReferenceTo(w, Plain(w, element)));
             InitializeLocal(w, alias, value);
-            field = w.Names[field].Member;
         }
-        while (Take(w, ',') && !w.Status);
-        if (field) Fail(w, "not enough names in structured binding");
-        Need(w, ']');
+        FinishBindings(w, bindings, first);
         w.Position = resume;
     }
 
@@ -179,7 +181,7 @@ export namespace luna::native
                     bool moving = RValueReference(w, type) && (cv || !Stable(w, init));
                     type = ReferenceTo(w, w.Tree[init].TypeId, moving);
                 }
-                else type = Decay(w, w.Tree[init].TypeId);
+                else type = binding ? w.Tree[init].TypeId : Decay(w, w.Tree[init].TypeId);
             }
             if (w.Shapes[type].Kind == ReferenceType) ReferenceBinding(w, type, init, cv, base == Auto);
             bool folded = initializer && (flags & Immediate) && ScalarRecord(w, type)

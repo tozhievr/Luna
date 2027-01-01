@@ -469,7 +469,7 @@ export namespace luna::native
             ConstUpdate(w);
             return;
         }
-        if (type == Auto && Kind(w) == '[')
+        if (Plain(w, type) == Auto && Kind(w) == '[')
         {
             ConstBindings(w, immediate ? Immediate : 0);
             return;
@@ -1572,26 +1572,89 @@ export namespace luna::native
         return postfix ? before : object.Value;
     }
 
-    // Decompose the initialized object before introducing any of the
-    // names. A binding may hide a name used in its own initializer.
-    auto ConstBindings(Workspace& w, Id flags) noexcept -> void
+    struct BindingList
     {
-        Id names[GenericLimit]{};
-        Id types[GenericLimit]{};
-        Word values[GenericLimit]{};
-        Id count = 0;
+        Id Names[GenericLimit];
+        Id Count;
+        Id Pack;
+        Id First;
+        Id Length;
+    };
+
+    auto BindingNames(Workspace& w, BindingList& bindings) noexcept -> void
+    {
         Need(w, '[');
         do
         {
-            if (count == GenericLimit)
+            if (bindings.Count == GenericLimit)
             {
                 Limit(w, "too many structured bindings");
                 return;
             }
-            names[count++] = Name(w);
+            bool pack = Take(w, Dots);
+            Id name = Name(w);
+            if (Find(w, w.ScopeId, name)) Fail(w, "duplicate structured binding");
+            for (Id i = 0; i < bindings.Count; ++i)
+                if (bindings.Names[i] == name) Fail(w, "duplicate structured binding");
+            if (pack)
+            {
+                if (bindings.Pack) Fail(w, "only one binding pack is permitted");
+                bindings.Pack = name;
+                bindings.First = bindings.Count;
+            }
+            bindings.Names[bindings.Count++] = name;
         }
         while (Take(w, ',') && !w.Status);
         Need(w, ']');
+    }
+
+    // Keep the prefix and suffix fixed around the binding pack. Unnamed
+    // contiguous locals in between are accessed by ordinary pack expansion.
+    auto ExpandBindings(Workspace& w, BindingList& bindings, Id type) noexcept -> void
+    {
+        const auto& shape = w.Shapes[type];
+        Id size = shape.Kind == ArrayType ? shape.Count : 0;
+        for (Id field = shape.First; field; field = w.Names[field].Member) ++size;
+        if (!bindings.Pack)
+        {
+            if (size != bindings.Count) Fail(w, "wrong number of structured bindings");
+            return;
+        }
+        if (size >= GenericLimit || size + 1 < bindings.Count)
+        {
+            Fail(w, "invalid structured binding pack size");
+            return;
+        }
+        bindings.Length = size + 1 - bindings.Count;
+        if (bindings.Length)
+        {
+            for (Id i = bindings.Count; i > bindings.First + 1; --i)
+                bindings.Names[i + bindings.Length - 2] = bindings.Names[i - 1];
+            for (Id i = 0; i < bindings.Length; ++i) bindings.Names[bindings.First + i] = 0;
+        }
+        else
+        {
+            for (Id i = bindings.First; i < size; ++i) bindings.Names[i] = bindings.Names[i + 1];
+        }
+        bindings.Count = size;
+    }
+
+    auto FinishBindings(Workspace& w, const BindingList& bindings, Id first) noexcept -> void
+    {
+        if (!bindings.Pack || w.Status) return;
+        Id pack = Declare(w, w.ScopeId, bindings.Pack, PackArgument, 0, 0);
+        w.Names[pack].Offset = first + bindings.First;
+        w.Names[pack].Value = bindings.Length;
+    }
+
+    // Decompose the initialized object before introducing any of the
+    // names. A binding may hide a name used in its own initializer.
+    auto ConstBindings(Workspace& w, Id flags) noexcept -> void
+    {
+        BindingList bindings{};
+        Id types[GenericLimit]{};
+        Word values[GenericLimit]{};
+        BindingNames(w, bindings);
         Need(w, '=');
         Id scope = w.ScopeId;
         Id file = w.File;
@@ -1615,7 +1678,8 @@ export namespace luna::native
         const auto& shape = w.Shapes[type];
         Id field = shape.First;
         bool array = shape.Kind == ArrayType;
-        if (array && count != shape.Count) Fail(w, "wrong number of array bindings");
+        ExpandBindings(w, bindings, type);
+        Id count = bindings.Count;
         Need(w, '{');
         for (Id i = 0; i < count && !w.Status; ++i)
         {
@@ -1633,12 +1697,13 @@ export namespace luna::native
         w.ScopeId = scope;
         w.File = file;
         if (resume) w.Position = resume;
+        Id first = w.Symbols + 1;
         for (Id i = 0; i < count && !w.Status; ++i)
         {
-            if (Find(w, scope, names[i])) Fail(w, "duplicate structured binding");
-            Id local = Declare(w, scope, names[i], Constant, types[i], flags);
+            Id local = Declare(w, scope, bindings.Names[i], Constant, types[i], flags);
             w.Names[local].Value = values[i];
         }
+        FinishBindings(w, bindings, first);
     }
 
     auto ConstObject(Workspace& w, Id type) noexcept -> Word
@@ -2225,10 +2290,10 @@ export namespace luna::native
             if (pattern.Count == 1 && pattern.Pack && !pattern.Types[0] &&
                 w.Stream[pattern.Arguments + 1].Link == pattern.Names[0])
                 return ConstPackCall(w, id, resultType);
-            if (shape.Kind == ArrayType && pattern.Count == 1 && pattern.Types[0])
+            if (shape.Kind == ArrayType && pattern.Count == 1)
             {
                 Word keys[GenericLimit]{};
-                keys[0] = shape.Count;
+                keys[0] = pattern.Types[0] ? shape.Count : w.Names[arg].TypeId;
                 id = Instantiate(w, w.Names[id].Offset, keys);
             }
         }
