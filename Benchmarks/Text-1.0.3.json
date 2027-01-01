@@ -1,0 +1,2504 @@
+{
+  "host": "Linux-7.3.9-arch1-1-x86_64-with-glibc2.44",
+  "cpu": "11th Gen Intel(R) Core(TM) i5-11260H @ 2.60GHz",
+  "pinned": 8,
+  "rows": 65536,
+  "rounds": 15,
+  "tools": {
+    "Before": {
+      "version": "Luna Native 1.0.2 / Linux x86-64 / ELF64",
+      "sha256": "eaf06b121432d17a9f3f31f255134da01e703df4bb3446c5856af05b04b62abf",
+      "options": [],
+      "revision": "80cf74bf6dcf3a668b7f25897040339cd13396f4"
+    },
+    "Luna": {
+      "version": "Luna Native 1.0.3 / Linux x86-64 / ELF64",
+      "sha256": "f0e9ff39f7739697ee05c97b2e191ce26a4466df9fd7db6237230e1b6bf49764",
+      "options": [
+        "-march=x86-64"
+      ]
+    },
+    "Clang": {
+      "version": "clang version 24.0.0git (https://github.com/llvm/llvm-project.git d4b170a9dd34d1d369a858e4b29dab7b410bd01f)",
+      "sha256": "42e4ba28b0ca875b99e6afc7416fcb90f4359ce506b06f529738514f70d9a361",
+      "options": [
+        "-O3",
+        "-std=c++26",
+        "-march=x86-64",
+        "-fno-lto",
+        "-stdlib=libc++"
+      ]
+    },
+    "GCC": {
+      "version": "g++ (GCC) 16.2.1 20260810",
+      "sha256": "f04191f6a7b2cd7d9a62e1745872b8a6088791e5af6955488c69c9b2c4668bc9",
+      "options": [
+        "-O3",
+        "-std=c++26",
+        "-march=x86-64",
+        "-fno-lto",
+        "-fmodules"
+      ]
+    },
+    "GHC": {
+      "version": "The Glorious Glasgow Haskell Compilation System, version 9.6.6",
+      "sha256": "4e7fa832eb06568e0dc1d719a4bb39351448161511a87a9c1dfd8917d009dd13",
+      "options": [
+        "-O2"
+      ]
+    }
+  },
+  "timer": "perf_counter_ns wall time including process startup and final flush",
+  "sources": {
+    "Chars.cpp": "16d54b2ac458585d48bb04d13ae7bb4b5f917bf81162e9e59bacea1a6adeb13d",
+    "Input.cpp": "d59efaa19f5e93acaaaa9d7d6b405b3f566b968ef866019f6e3226804aae19ea",
+    "Main.cpp": "2f5f04381886fc0e0160433f263990a1b296a01bb3326229385414d1da349f5e",
+    "Main.hs": "acf57e680cfccee8b44e86a173e3f5f8c8a252fb0cdd81d0f388b5590321d734",
+    "Output.cpp": "f6453e69f23d000b5a21b2f52eb84c0b0bee782fc60770f6e38fcd7e54db1c00",
+    "Scan.cpp": "0acf51edd4b7f879b684d709d24bdbd804a6473197228cb4645fd47b744177cd",
+    "Standard.cpp": "4facf28df9cf9a287ef610aab8735eaac79668a26548d8abc165425dc4ea12e4"
+  },
+  "binaries": {
+    "Before from_chars": "da8c00e56351c8774c2395b4a4131facdcfd7998ac878b7a1675fecebe847c3c",
+    "Before scan": "dce81133fae1daf291af87f88985c80aaff3526c0462003651c96dbc1ef2e201",
+    "Luna from_chars": "0d5185023e79212c73e43208c18cb4da6d0602a40761f941a7cad5959b32ec3e",
+    "Luna scan": "2124122b591c5f0c5a0998e10876acd3976f504e33da1e76b5a7b4036be246ef",
+    "Clang libc++": "e6a75931df9eb7c4df54e75f7577936d3b3f552c16db4c7c3799071adc136d50",
+    "GCC libstdc++": "d0c284686ae5b251ba0203d80c81856281ee5ae4b5d0a8b7b26b19ed335b1b28",
+    "GHC ByteString": "8cf53249a2550b42a4a8d899f74e9f945f446101b7a388933b44558ff2105b2f"
+  },
+  "checks": 162,
+  "input_sha256": "1deee6a35ed558e2967b7d507de114f5ef4f42880c0e2f0faba25bbe5ac80d50",
+  "samples": [
+    {
+      "round": 0,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 9951050
+    },
+    {
+      "round": 0,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 59792833
+    },
+    {
+      "round": 0,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8415155
+    },
+    {
+      "round": 0,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 21085577
+    },
+    {
+      "round": 0,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3459020
+    },
+    {
+      "round": 0,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 2923314
+    },
+    {
+      "round": 0,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12659977
+    },
+    {
+      "round": 0,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 39111841
+    },
+    {
+      "round": 0,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4317368
+    },
+    {
+      "round": 0,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 4012325
+    },
+    {
+      "round": 0,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12425090
+    },
+    {
+      "round": 0,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 560935921
+    },
+    {
+      "round": 0,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6613915
+    },
+    {
+      "round": 0,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 7713289
+    },
+    {
+      "round": 0,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12962405
+    },
+    {
+      "round": 0,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 103401326
+    },
+    {
+      "round": 0,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 34385504
+    },
+    {
+      "round": 0,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7595949
+    },
+    {
+      "round": 0,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22746248
+    },
+    {
+      "round": 0,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 151075603
+    },
+    {
+      "round": 0,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 40085216
+    },
+    {
+      "round": 0,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 8390511
+    },
+    {
+      "round": 0,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22631623
+    },
+    {
+      "round": 0,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 244899293
+    },
+    {
+      "round": 0,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 120567038
+    },
+    {
+      "round": 0,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8642294
+    },
+    {
+      "round": 0,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8703243
+    },
+    {
+      "round": 1,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 65875524
+    },
+    {
+      "round": 1,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8212953
+    },
+    {
+      "round": 1,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 22866707
+    },
+    {
+      "round": 1,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3631308
+    },
+    {
+      "round": 1,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 2882633
+    },
+    {
+      "round": 1,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12457115
+    },
+    {
+      "round": 1,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10420961
+    },
+    {
+      "round": 1,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4529146
+    },
+    {
+      "round": 1,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 4028544
+    },
+    {
+      "round": 1,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12472976
+    },
+    {
+      "round": 1,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 553529663
+    },
+    {
+      "round": 1,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 41232693
+    },
+    {
+      "round": 1,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 8474140
+    },
+    {
+      "round": 1,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12617190
+    },
+    {
+      "round": 1,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 109099735
+    },
+    {
+      "round": 1,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 37472046
+    },
+    {
+      "round": 1,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6770972
+    },
+    {
+      "round": 1,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22500657
+    },
+    {
+      "round": 1,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 158901178
+    },
+    {
+      "round": 1,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 44382803
+    },
+    {
+      "round": 1,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7182713
+    },
+    {
+      "round": 1,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7613164
+    },
+    {
+      "round": 1,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 241648702
+    },
+    {
+      "round": 1,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 116787017
+    },
+    {
+      "round": 1,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8074161
+    },
+    {
+      "round": 1,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8507671
+    },
+    {
+      "round": 1,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22559375
+    },
+    {
+      "round": 2,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8292836
+    },
+    {
+      "round": 2,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 21917988
+    },
+    {
+      "round": 2,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3519080
+    },
+    {
+      "round": 2,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 2899530
+    },
+    {
+      "round": 2,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12484277
+    },
+    {
+      "round": 2,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10469318
+    },
+    {
+      "round": 2,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 61676211
+    },
+    {
+      "round": 2,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 4100231
+    },
+    {
+      "round": 2,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12444327
+    },
+    {
+      "round": 2,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 566327300
+    },
+    {
+      "round": 2,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 43108808
+    },
+    {
+      "round": 2,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4352270
+    },
+    {
+      "round": 2,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 13109316
+    },
+    {
+      "round": 2,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 112486613
+    },
+    {
+      "round": 2,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 37143844
+    },
+    {
+      "round": 2,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6636118
+    },
+    {
+      "round": 2,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 8290722
+    },
+    {
+      "round": 2,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 154086438
+    },
+    {
+      "round": 2,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 42498913
+    },
+    {
+      "round": 2,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 8179684
+    },
+    {
+      "round": 2,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7812664
+    },
+    {
+      "round": 2,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22701945
+    },
+    {
+      "round": 2,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 122297692
+    },
+    {
+      "round": 2,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8394266
+    },
+    {
+      "round": 2,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8293029
+    },
+    {
+      "round": 2,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22635471
+    },
+    {
+      "round": 2,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 246166515
+    },
+    {
+      "round": 3,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 22052615
+    },
+    {
+      "round": 3,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3547343
+    },
+    {
+      "round": 3,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 2963203
+    },
+    {
+      "round": 3,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12360708
+    },
+    {
+      "round": 3,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10591892
+    },
+    {
+      "round": 3,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 63230573
+    },
+    {
+      "round": 3,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8447718
+    },
+    {
+      "round": 3,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12475110
+    },
+    {
+      "round": 3,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 551889740
+    },
+    {
+      "round": 3,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 40424340
+    },
+    {
+      "round": 3,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4666519
+    },
+    {
+      "round": 3,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 3945676
+    },
+    {
+      "round": 3,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 107487168
+    },
+    {
+      "round": 3,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 36839660
+    },
+    {
+      "round": 3,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6549320
+    },
+    {
+      "round": 3,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 7903393
+    },
+    {
+      "round": 3,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12403322
+    },
+    {
+      "round": 3,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 42513297
+    },
+    {
+      "round": 3,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7592512
+    },
+    {
+      "round": 3,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7600711
+    },
+    {
+      "round": 3,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22489675
+    },
+    {
+      "round": 3,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 157689264
+    },
+    {
+      "round": 3,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8669025
+    },
+    {
+      "round": 3,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8541372
+    },
+    {
+      "round": 3,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22557896
+    },
+    {
+      "round": 3,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 243530030
+    },
+    {
+      "round": 3,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 122546077
+    },
+    {
+      "round": 4,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3787473
+    },
+    {
+      "round": 4,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3320827
+    },
+    {
+      "round": 4,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12534181
+    },
+    {
+      "round": 4,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10390236
+    },
+    {
+      "round": 4,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 63981353
+    },
+    {
+      "round": 4,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8346559
+    },
+    {
+      "round": 4,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 22574155
+    },
+    {
+      "round": 4,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 550945635
+    },
+    {
+      "round": 4,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 39446931
+    },
+    {
+      "round": 4,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4369411
+    },
+    {
+      "round": 4,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 3700662
+    },
+    {
+      "round": 4,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12418390
+    },
+    {
+      "round": 4,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 35010634
+    },
+    {
+      "round": 4,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6514198
+    },
+    {
+      "round": 4,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 7881614
+    },
+    {
+      "round": 4,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12520698
+    },
+    {
+      "round": 4,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 103515466
+    },
+    {
+      "round": 4,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7957702
+    },
+    {
+      "round": 4,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7937756
+    },
+    {
+      "round": 4,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22557000
+    },
+    {
+      "round": 4,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 153759315
+    },
+    {
+      "round": 4,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 44338965
+    },
+    {
+      "round": 4,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8949995
+    },
+    {
+      "round": 4,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22844052
+    },
+    {
+      "round": 4,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 248486189
+    },
+    {
+      "round": 4,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 119512156
+    },
+    {
+      "round": 4,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8391451
+    },
+    {
+      "round": 5,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3152575
+    },
+    {
+      "round": 5,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12677873
+    },
+    {
+      "round": 5,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10468496
+    },
+    {
+      "round": 5,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 61681754
+    },
+    {
+      "round": 5,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8368545
+    },
+    {
+      "round": 5,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 22046620
+    },
+    {
+      "round": 5,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3526913
+    },
+    {
+      "round": 5,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 4029599
+    },
+    {
+      "round": 5,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4268424
+    },
+    {
+      "round": 5,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 42133408
+    },
+    {
+      "round": 5,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 562583618
+    },
+    {
+      "round": 5,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12669515
+    },
+    {
+      "round": 5,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6796450
+    },
+    {
+      "round": 5,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 35947897
+    },
+    {
+      "round": 5,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 111207539
+    },
+    {
+      "round": 5,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 22861689
+    },
+    {
+      "round": 5,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 8002467
+    },
+    {
+      "round": 5,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 41424959
+    },
+    {
+      "round": 5,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 157276142
+    },
+    {
+      "round": 5,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 23265314
+    },
+    {
+      "round": 5,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7892441
+    },
+    {
+      "round": 5,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7688104
+    },
+    {
+      "round": 5,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 251637509
+    },
+    {
+      "round": 5,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22722846
+    },
+    {
+      "round": 5,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8658533
+    },
+    {
+      "round": 5,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8385995
+    },
+    {
+      "round": 5,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 118956306
+    },
+    {
+      "round": 6,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12805880
+    },
+    {
+      "round": 6,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10521477
+    },
+    {
+      "round": 6,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 63768522
+    },
+    {
+      "round": 6,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8438475
+    },
+    {
+      "round": 6,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 22419451
+    },
+    {
+      "round": 6,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3752181
+    },
+    {
+      "round": 6,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3046626
+    },
+    {
+      "round": 6,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4368897
+    },
+    {
+      "round": 6,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 40443062
+    },
+    {
+      "round": 6,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 546666545
+    },
+    {
+      "round": 6,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12473797
+    },
+    {
+      "round": 6,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 4070369
+    },
+    {
+      "round": 6,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 35692565
+    },
+    {
+      "round": 6,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 106364904
+    },
+    {
+      "round": 6,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12471676
+    },
+    {
+      "round": 6,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 7888123
+    },
+    {
+      "round": 6,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6319454
+    },
+    {
+      "round": 6,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 153951035
+    },
+    {
+      "round": 6,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22676168
+    },
+    {
+      "round": 6,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7737939
+    },
+    {
+      "round": 6,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7261409
+    },
+    {
+      "round": 6,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 40058626
+    },
+    {
+      "round": 6,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22659864
+    },
+    {
+      "round": 6,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 9080383
+    },
+    {
+      "round": 6,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8192978
+    },
+    {
+      "round": 6,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 116184945
+    },
+    {
+      "round": 6,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 242579147
+    },
+    {
+      "round": 7,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12662242
+    },
+    {
+      "round": 7,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3345362
+    },
+    {
+      "round": 7,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3504093
+    },
+    {
+      "round": 7,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 21340504
+    },
+    {
+      "round": 7,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 7960582
+    },
+    {
+      "round": 7,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 60486072
+    },
+    {
+      "round": 7,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10623682
+    },
+    {
+      "round": 7,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 39687676
+    },
+    {
+      "round": 7,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 545646369
+    },
+    {
+      "round": 7,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12699554
+    },
+    {
+      "round": 7,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 3950964
+    },
+    {
+      "round": 7,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4376132
+    },
+    {
+      "round": 7,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 107134814
+    },
+    {
+      "round": 7,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12701284
+    },
+    {
+      "round": 7,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 7591667
+    },
+    {
+      "round": 7,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 5894905
+    },
+    {
+      "round": 7,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 33912999
+    },
+    {
+      "round": 7,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 23062759
+    },
+    {
+      "round": 7,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7788341
+    },
+    {
+      "round": 7,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 8151192
+    },
+    {
+      "round": 7,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 39591150
+    },
+    {
+      "round": 7,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 145442143
+    },
+    {
+      "round": 7,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8242329
+    },
+    {
+      "round": 7,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8593248
+    },
+    {
+      "round": 7,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 116198046
+    },
+    {
+      "round": 7,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 234068743
+    },
+    {
+      "round": 7,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 23082335
+    },
+    {
+      "round": 8,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3214847
+    },
+    {
+      "round": 8,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3465709
+    },
+    {
+      "round": 8,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 21562865
+    },
+    {
+      "round": 8,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8322424
+    },
+    {
+      "round": 8,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 59717201
+    },
+    {
+      "round": 8,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10149893
+    },
+    {
+      "round": 8,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12620072
+    },
+    {
+      "round": 8,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 542370591
+    },
+    {
+      "round": 8,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12899853
+    },
+    {
+      "round": 8,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 4036969
+    },
+    {
+      "round": 8,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4396443
+    },
+    {
+      "round": 8,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 39078568
+    },
+    {
+      "round": 8,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12734616
+    },
+    {
+      "round": 8,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 8288675
+    },
+    {
+      "round": 8,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6358734
+    },
+    {
+      "round": 8,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 35810131
+    },
+    {
+      "round": 8,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 103653382
+    },
+    {
+      "round": 8,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7618524
+    },
+    {
+      "round": 8,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7158573
+    },
+    {
+      "round": 8,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 41429347
+    },
+    {
+      "round": 8,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 157462055
+    },
+    {
+      "round": 8,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22802094
+    },
+    {
+      "round": 8,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8598967
+    },
+    {
+      "round": 8,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 129950664
+    },
+    {
+      "round": 8,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 249734384
+    },
+    {
+      "round": 8,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22883698
+    },
+    {
+      "round": 8,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8910457
+    },
+    {
+      "round": 9,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3659648
+    },
+    {
+      "round": 9,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 22895992
+    },
+    {
+      "round": 9,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 9043334
+    },
+    {
+      "round": 9,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 65448711
+    },
+    {
+      "round": 9,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10481221
+    },
+    {
+      "round": 9,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 13076275
+    },
+    {
+      "round": 9,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3339736
+    },
+    {
+      "round": 9,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12526707
+    },
+    {
+      "round": 9,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 4284129
+    },
+    {
+      "round": 9,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4338067
+    },
+    {
+      "round": 9,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 40881306
+    },
+    {
+      "round": 9,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 547694830
+    },
+    {
+      "round": 9,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 8533757
+    },
+    {
+      "round": 9,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6315876
+    },
+    {
+      "round": 9,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 37183010
+    },
+    {
+      "round": 9,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 105443534
+    },
+    {
+      "round": 9,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12707860
+    },
+    {
+      "round": 9,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7912780
+    },
+    {
+      "round": 9,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 40876876
+    },
+    {
+      "round": 9,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 147306237
+    },
+    {
+      "round": 9,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22694360
+    },
+    {
+      "round": 9,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7654450
+    },
+    {
+      "round": 9,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 118217972
+    },
+    {
+      "round": 9,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 249447693
+    },
+    {
+      "round": 9,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22841534
+    },
+    {
+      "round": 9,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8535092
+    },
+    {
+      "round": 9,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 7664410
+    },
+    {
+      "round": 10,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 22232295
+    },
+    {
+      "round": 10,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8183681
+    },
+    {
+      "round": 10,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 60160631
+    },
+    {
+      "round": 10,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10296410
+    },
+    {
+      "round": 10,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12589965
+    },
+    {
+      "round": 10,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3236152
+    },
+    {
+      "round": 10,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 4011182
+    },
+    {
+      "round": 10,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 39537931
+    },
+    {
+      "round": 10,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4402887
+    },
+    {
+      "round": 10,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 3894108
+    },
+    {
+      "round": 10,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12426417
+    },
+    {
+      "round": 10,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 537413777
+    },
+    {
+      "round": 10,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6289362
+    },
+    {
+      "round": 10,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 7586020
+    },
+    {
+      "round": 10,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12526322
+    },
+    {
+      "round": 10,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 101525994
+    },
+    {
+      "round": 10,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 34909300
+    },
+    {
+      "round": 10,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7888100
+    },
+    {
+      "round": 10,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22426330
+    },
+    {
+      "round": 10,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 148776600
+    },
+    {
+      "round": 10,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 39963333
+    },
+    {
+      "round": 10,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7378653
+    },
+    {
+      "round": 10,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22575907
+    },
+    {
+      "round": 10,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 236706755
+    },
+    {
+      "round": 10,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 114239033
+    },
+    {
+      "round": 10,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8763901
+    },
+    {
+      "round": 10,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8435723
+    },
+    {
+      "round": 11,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8252245
+    },
+    {
+      "round": 11,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 60637082
+    },
+    {
+      "round": 11,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10223721
+    },
+    {
+      "round": 11,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12642068
+    },
+    {
+      "round": 11,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3336532
+    },
+    {
+      "round": 11,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3568150
+    },
+    {
+      "round": 11,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 20674083
+    },
+    {
+      "round": 11,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4228657
+    },
+    {
+      "round": 11,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 4478579
+    },
+    {
+      "round": 11,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12492503
+    },
+    {
+      "round": 11,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 529300070
+    },
+    {
+      "round": 11,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 38419543
+    },
+    {
+      "round": 11,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 7731836
+    },
+    {
+      "round": 11,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12613991
+    },
+    {
+      "round": 11,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 103126674
+    },
+    {
+      "round": 11,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 33866093
+    },
+    {
+      "round": 11,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6736955
+    },
+    {
+      "round": 11,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22586310
+    },
+    {
+      "round": 11,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 147230538
+    },
+    {
+      "round": 11,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 39739940
+    },
+    {
+      "round": 11,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 8069118
+    },
+    {
+      "round": 11,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7675398
+    },
+    {
+      "round": 11,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 243242668
+    },
+    {
+      "round": 11,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 126886870
+    },
+    {
+      "round": 11,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 9094857
+    },
+    {
+      "round": 11,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 9217525
+    },
+    {
+      "round": 11,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22831097
+    },
+    {
+      "round": 12,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 69655277
+    },
+    {
+      "round": 12,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 11191462
+    },
+    {
+      "round": 12,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12697928
+    },
+    {
+      "round": 12,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3651874
+    },
+    {
+      "round": 12,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3619182
+    },
+    {
+      "round": 12,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 22517545
+    },
+    {
+      "round": 12,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8495101
+    },
+    {
+      "round": 12,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 3905437
+    },
+    {
+      "round": 12,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12382709
+    },
+    {
+      "round": 12,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 560683870
+    },
+    {
+      "round": 12,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 41663116
+    },
+    {
+      "round": 12,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4809535
+    },
+    {
+      "round": 12,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12599776
+    },
+    {
+      "round": 12,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 105156257
+    },
+    {
+      "round": 12,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 38048815
+    },
+    {
+      "round": 12,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6995318
+    },
+    {
+      "round": 12,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 8558618
+    },
+    {
+      "round": 12,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 153648635
+    },
+    {
+      "round": 12,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 39870359
+    },
+    {
+      "round": 12,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7761488
+    },
+    {
+      "round": 12,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 8241545
+    },
+    {
+      "round": 12,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22592492
+    },
+    {
+      "round": 12,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 125339573
+    },
+    {
+      "round": 12,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8421889
+    },
+    {
+      "round": 12,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 8768202
+    },
+    {
+      "round": 12,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22771118
+    },
+    {
+      "round": 12,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 232387160
+    },
+    {
+      "round": 13,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10026236
+    },
+    {
+      "round": 13,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12686661
+    },
+    {
+      "round": 13,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3369906
+    },
+    {
+      "round": 13,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 4102779
+    },
+    {
+      "round": 13,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 21914364
+    },
+    {
+      "round": 13,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 7749798
+    },
+    {
+      "round": 13,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 59381628
+    },
+    {
+      "round": 13,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 13133582
+    },
+    {
+      "round": 13,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 546909017
+    },
+    {
+      "round": 13,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 41049973
+    },
+    {
+      "round": 13,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4904044
+    },
+    {
+      "round": 13,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 4102723
+    },
+    {
+      "round": 13,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 106115582
+    },
+    {
+      "round": 13,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 34084684
+    },
+    {
+      "round": 13,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6469383
+    },
+    {
+      "round": 13,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 7504801
+    },
+    {
+      "round": 13,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12474180
+    },
+    {
+      "round": 13,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 40623325
+    },
+    {
+      "round": 13,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7778450
+    },
+    {
+      "round": 13,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7669300
+    },
+    {
+      "round": 13,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22656418
+    },
+    {
+      "round": 13,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 153713861
+    },
+    {
+      "round": 13,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8695470
+    },
+    {
+      "round": 13,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 9584579
+    },
+    {
+      "round": 13,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22861032
+    },
+    {
+      "round": 13,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 237674390
+    },
+    {
+      "round": 13,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 116575020
+    },
+    {
+      "round": 14,
+      "name": "Before from_chars",
+      "task": "fields",
+      "ns": 10944988
+    },
+    {
+      "round": 14,
+      "name": "Before scan",
+      "task": "fields",
+      "ns": 60722223
+    },
+    {
+      "round": 14,
+      "name": "Luna from_chars",
+      "task": "fields",
+      "ns": 8307140
+    },
+    {
+      "round": 14,
+      "name": "Luna scan",
+      "task": "fields",
+      "ns": 21075010
+    },
+    {
+      "round": 14,
+      "name": "Clang libc++",
+      "task": "fields",
+      "ns": 3832178
+    },
+    {
+      "round": 14,
+      "name": "GCC libstdc++",
+      "task": "fields",
+      "ns": 3477129
+    },
+    {
+      "round": 14,
+      "name": "GHC ByteString",
+      "task": "fields",
+      "ns": 12607928
+    },
+    {
+      "round": 14,
+      "name": "Before scan",
+      "task": "input",
+      "ns": 535378228
+    },
+    {
+      "round": 14,
+      "name": "Luna scan",
+      "task": "input",
+      "ns": 38282726
+    },
+    {
+      "round": 14,
+      "name": "Clang libc++",
+      "task": "input",
+      "ns": 4765347
+    },
+    {
+      "round": 14,
+      "name": "GCC libstdc++",
+      "task": "input",
+      "ns": 3695443
+    },
+    {
+      "round": 14,
+      "name": "GHC ByteString",
+      "task": "input",
+      "ns": 12432736
+    },
+    {
+      "round": 14,
+      "name": "Luna scan",
+      "task": "format",
+      "ns": 37138949
+    },
+    {
+      "round": 14,
+      "name": "Clang libc++",
+      "task": "format",
+      "ns": 6708487
+    },
+    {
+      "round": 14,
+      "name": "GCC libstdc++",
+      "task": "format",
+      "ns": 7812039
+    },
+    {
+      "round": 14,
+      "name": "GHC ByteString",
+      "task": "format",
+      "ns": 12536361
+    },
+    {
+      "round": 14,
+      "name": "Before scan",
+      "task": "format",
+      "ns": 108281006
+    },
+    {
+      "round": 14,
+      "name": "Clang libc++",
+      "task": "file",
+      "ns": 7894528
+    },
+    {
+      "round": 14,
+      "name": "GCC libstdc++",
+      "task": "file",
+      "ns": 7774482
+    },
+    {
+      "round": 14,
+      "name": "GHC ByteString",
+      "task": "file",
+      "ns": 22711349
+    },
+    {
+      "round": 14,
+      "name": "Before scan",
+      "task": "file",
+      "ns": 152890451
+    },
+    {
+      "round": 14,
+      "name": "Luna scan",
+      "task": "file",
+      "ns": 39499424
+    },
+    {
+      "round": 14,
+      "name": "GCC libstdc++",
+      "task": "pipe",
+      "ns": 9072281
+    },
+    {
+      "round": 14,
+      "name": "GHC ByteString",
+      "task": "pipe",
+      "ns": 22946798
+    },
+    {
+      "round": 14,
+      "name": "Before scan",
+      "task": "pipe",
+      "ns": 233133703
+    },
+    {
+      "round": 14,
+      "name": "Luna scan",
+      "task": "pipe",
+      "ns": 113909406
+    },
+    {
+      "round": 14,
+      "name": "Clang libc++",
+      "task": "pipe",
+      "ns": 8647738
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Benchmarks
 
+The [text I/O study](../TextBenchmarks.md) compares Luna 1.0.3 with an earlier build, Clang, GCC and GHC. See the [raw samples](../../Benchmarks/Text-1.0.3.json) for all 405 timings.
+
 Native Luna is measured on Linux x86-64 against Clang 24. The tables below summarise the self-hosted Native run. Raw pairs live in `Benchmarks/`.
 
 A time difference of 3% or less, relative to the smaller time, counts as a tie. Bold cells in the source notes are wins in every repeat.
