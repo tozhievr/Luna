@@ -1788,6 +1788,13 @@ def check(folder, driver):
     rejects("""struct id{int n;constexpr operator int&(){int j=2;return j;}};
         constexpr int f(){id a{1};int& i=a;return i;}static_assert(f()==2);""")
 
+    program("""struct s{int i; s(int n):i(n){} s(int n,int k):s{n+k}{++i;} s():s(20,21){}};
+        int main(){s a;return a.i;}""")
+    program("""int result=0;struct s{int n;s(int x):n(x){}s():s(42){throw 1;}~s(){result=n;}};
+        int main(){try{s x;}catch(int){return result;}return 0;}""")
+    rejects("struct s{int x;s(int k):x(k){}s():s(2),x(3){}};")
+    rejects("struct s{s(int n):s(){}s():s(2){}};int main(){s a;}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

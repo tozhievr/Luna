@@ -83,8 +83,6 @@ export namespace luna::native
         return init;
     }
 
-    // Evaluate the member initializers in declaration order. A later
-    // initializer may read members already initialized by this constructor.
     auto SetDispatch(Workspace& w, Id owner) noexcept -> void
     {
         if (!w.Shapes[owner].DispatchCount) return;
@@ -100,6 +98,30 @@ export namespace luna::native
     {
         Id saved = w.Position;
         const auto& record = w.Shapes[fn.Owner];
+        if (fn.Initializers && w.Stream[fn.Initializers].Link == w.Regions[record.Scope].Owner &&
+            (w.Stream[fn.Initializers + 1].Kind == '(' || w.Stream[fn.Initializers + 1].Kind == '{'))
+        {
+            w.Position = fn.Initializers + 1;
+            Id close = Kind(w) == '(' ? ')' : '}';
+            ++w.Position;
+            Id args = Arguments(w, close);
+            Id ctor = Find(w, record.Scope, OperatorBase + '{');
+            Id call = Call(w, ctor, Variable(w, w.Self), args);
+            if (!call || w.Status) return;
+            Id target = w.Tree[call].Left;
+            for (Id i = target; i; i = w.Routines[i].Delegates)
+            {
+                if (i != w.Current) continue;
+                Fail(w, "cyclic constructor delegation");
+                return;
+            }
+            Generate(w, call);
+            w.Routines[w.Current].Delegates = target;
+            w.ConstructedBase = true;
+            FinishExpression(w);
+            w.Position = saved;
+            return;
+        }
         if (record.Base)
         {
             Id init = BaseInitializer(w, fn, record.Base);

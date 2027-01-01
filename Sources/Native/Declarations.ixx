@@ -6053,8 +6053,13 @@ export namespace luna::native
                 Id arguments = SkipInitializer(w);
                 if (!arguments) return;
                 if ((flags & Constructor) && w.Stream[start].Link == w.Regions[w.Shapes[owner].Scope].Owner &&
-                    !fn.Count && arguments + 1 == w.Stream[arguments].Link)
-                    Fail(w, "constructor delegates to itself");
+                    arguments == start + 1)
+                {
+                    if (fn.Initializers != start || Kind(w) == ',')
+                        Fail(w, "a delegating constructor cannot have other initializers");
+                    if (!fn.Count && arguments + 1 == w.Stream[arguments].Link)
+                        Fail(w, "constructor delegates to itself");
+                }
                 if (w.Stream[w.Position - 1].Kind == Dots)
                 {
                     if (!PackIn(w, start, arguments)) return;

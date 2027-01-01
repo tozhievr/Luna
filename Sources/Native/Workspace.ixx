@@ -224,6 +224,7 @@ export namespace luna::native
         Id VirtualThunk;
         Id NextMethod;
         Id Initializers;
+        Id Delegates;
         Id Flags;
         Id Label;
         Id LocalBytes;

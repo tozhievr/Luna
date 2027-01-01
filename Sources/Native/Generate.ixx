@@ -343,6 +343,14 @@ export namespace luna::native
     {
         const auto& fn = w.Routines[w.Current];
         if (!(fn.Flags & Constructor)) return;
+        if (fn.Delegates && w.ConstructedBase)
+        {
+            // The target constructor completed. A throw in the delegating
+            // body destroys the whole object, including its destructor body.
+            FrameLoad(w, ULong, w.Names[w.Self].Offset);
+            Destroy(w, fn.Owner);
+            return;
+        }
         for (Id i = w.ConstructedField; i && !w.Status; i = w.Names[i].Previous)
         {
             const auto& field = w.Names[i];
