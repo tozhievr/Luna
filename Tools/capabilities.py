@@ -1,4 +1,4 @@
-"""Обновить справочник по локальной сборке lunac из корня recode."""
+"""Обновить справочник по локальной сборке luna из корня recode."""
 import re
 import subprocess
 from .config import COMPILER, STDLIB, WORKROOT
@@ -43,7 +43,7 @@ def run(*args):
 
 def check(source, revision):
     result = run('--target=linux', '--stdlib-dir=' + str(STDLIB), '--std=' + revision,
-                 '--check', '--diag-format=json', '-e', source)
+                 '--check', '-e', source)
     if not result.returncode:
         return 'принят'
     code = re.search(r'LGT-[0-9A-F]+', result.stdout + result.stderr)
@@ -54,11 +54,11 @@ def generate():
     help_text = run('--help')
     help_text.check_returncode()
     help_plain = re.sub(r'\x1b\[[0-9;]*m', '', help_text.stdout + help_text.stderr)
-    (DOCS / 'cli.md').write_text('# Справка этой сборки lunac\n\n```text\n' +
+    (DOCS / 'cli.md').write_text('# Справка этой сборки luna\n\n```text\n' +
                                  help_plain.strip() + '\n```\n')
     lines = ['# Проверка конструкций', '',
-             'Каждая строка — самостоятельный вход для `lunac --target=linux --check -e`. '
-             'Флаг `--experimental` выключен. Код означает первую диагностику при отказе. '
+             'Каждая строка — самостоятельный вход для `luna --target=linux --check -e`. '
+             'При отказе указан код диагностики или статус завершения. '
              'Принятый пример не гарантирует генерацию кода, исполнение или поддержку всех вариантов конструкции.',
              '', '| Конструкция | 26 | 29 | Исходный текст |', '|---|---|---|---|']
     for name, source in CASES.items():

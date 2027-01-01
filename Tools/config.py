@@ -3,19 +3,31 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from tempfile import NamedTemporaryFile
 
 WORKROOT = Path(__file__).resolve().parent.parent
-BOOTSTRAP = WORKROOT / 'build/bootstrap/lunac'
-COMPILER = Path(os.environ.get('LUNAC', BOOTSTRAP))
 BUILDROOT = WORKROOT / 'build'
+
+
+def compiler():
+    selected = os.environ.get('LUNA_NATIVE')
+    if selected:
+        return Path(shutil.which(selected) or selected).resolve()
+    local = BUILDROOT / 'luna'
+    return local if local.is_file() else Path(shutil.which('luna') or local)
+
+
+COMPILER = compiler()
 STDLIB = WORKROOT / 'SDK/Luna'
 CURRENTTARGET = 'linux'
 
 
 def compile_source(*args):
-    subprocess.run([COMPILER, f'--target={CURRENTTARGET}', f'--stdlib-dir={STDLIB}',
+    subprocess.run([COMPILER, f'--target={CURRENTTARGET}', '-I', WORKROOT / 'SDK/Linux',
+                    '-I', WORKROOT / 'SDK/NextOS/ABI/Sources',
+                    '-I', WORKROOT / 'SDK/NextOS/Contracts/Sources', f'--stdlib-dir={STDLIB}',
                     *args], check=True)
 
 
@@ -41,7 +53,7 @@ def library_inputs(source):
             if not name.startswith(('pal.', 'std.')) and name not in ('pal', 'std'):
                 continue
             rel = Path(*name.split('.')).with_suffix('.ixx')
-            candidates = [STDLIB / rel]
+            candidates = [STDLIB / rel, WORKROOT / 'SDK/Linux' / rel]
             if name.startswith('pal.'):
                 candidates.append(STDLIB / 'pal' / CURRENTTARGET / rel.relative_to('pal'))
             pending.extend(p for p in candidates if p.exists())
