@@ -882,8 +882,9 @@ export namespace luna::native
         if (Kind(w) == String)
         {
             Id first = w.Position;
-            Id size = StringLength(w);
-            return Direct(w, StringNode, ArrayOf(w, Char, size), first, w.Position);
+            Id element = 0;
+            Id size = StringLength(w, &element);
+            return Direct(w, StringNode, ArrayOf(w, element, size), first, w.Position);
         }
         if (Eat(w, "true")) return Value(w, Boolean, 1);
         if (Eat(w, "false")) return Value(w, Boolean, 0);

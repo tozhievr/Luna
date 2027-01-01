@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Types;
+export import Native.Literals;
 
 export namespace luna::native
 {
@@ -86,38 +86,6 @@ export namespace luna::native
         return w.StaticData[item.First + static_cast<Id>(index)];
     }
 
-    auto Escape(Workspace& w, Id& index, Id end) noexcept -> Byte
-    {
-        Byte c = w.Source[index++];
-        if (c != '\\') return c;
-        if (index >= end) return Fail(w, "incomplete character escape");
-        c = w.Source[index++];
-        if (c == 'n') return 10;
-        if (c == 'r') return 13;
-        if (c == 't') return 9;
-        if (c == 'f') return 12;
-        if (c == 'v') return 11;
-        if (c == 'a') return 7;
-        if (c == 'b') return 8;
-        if (c == 'x')
-        {
-            if (index >= end || Hex(w.Source[index]) >= 16) return Fail(w, "invalid hex escape");
-            Id value = 0;
-            while (index < end && Hex(w.Source[index]) < 16)
-                value = value * 16 + Hex(w.Source[index++]);
-            if (value > 255) return Fail(w, "hex escape too large");
-            return static_cast<Byte>(value);
-        }
-        if (c >= '0' && c <= '7')
-        {
-            Id value = c - '0';
-            for (Id count = 1; count < 3 && index < end && Hex(w.Source[index]) < 8; ++count)
-                value = value * 8 + Hex(w.Source[index++]);
-            return static_cast<Byte>(value);
-        }
-        return c;
-    }
-
     auto Real(Workspace& w, Id first, Id end, Id& type, bool hex = false) noexcept -> Word
     {
         double value = 0.0;
@@ -185,17 +153,13 @@ export namespace luna::native
         Id end = index + token.Length;
         if (token.Kind == Character)
         {
-            type = token.Link == 2 ? UShort : token.Link == 4 ? UInt : Char;
+            type = LiteralType(w, token.Link);
             ++index;
-            Id value = 0;
-            if (token.Link && (static_cast<Byte>(w.Source[index]) >= 128 ||
-                (w.Source[index] == 92 && (w.Source[index + 1] == 'u' ||
-                    w.Source[index + 1] == 'U' || w.Source[index + 1] == 'N'))))
-                value = CodePoint(w, index, end - 1);
-            else value = Escape(w, index, end - 1);
-            if (index + 1 != end || (type == UShort && value > 65535)
-                || (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff)
-                return Fail(w, "expected one character");
+            Id width = w.Shapes[type].Size;
+            bool numeric = false;
+            Id value = LiteralPoint(w, index, end - 1, width, false, numeric);
+            if (index + 1 != end || (width == 1 && !numeric && value > 127) || (width == 2 && value > 65535))
+                return Fail(w, "expected one encodable character");
             return Truncate(w, value, type);
         }
         if (w.Source[index + 1] != 'x' && w.Source[index + 1] != 'X')

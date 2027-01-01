@@ -134,20 +134,11 @@ export namespace luna::native
 
     auto StringData(Workspace& w, Id first, Id last) noexcept -> Id
     {
-        Id start = w.ReadOnlySize;
-        for (Id i = first; i < last && !w.Status; ++i)
-        {
-            const auto& token = w.Stream[i];
-            Id index = token.Begin + 1;
-            Id end = token.Begin + token.Length - 1;
-            while (index < end && !w.Status)
-            {
-                Byte value = token.Link ? static_cast<Byte>(w.Source[index++]) : Escape(w, index, end);
-                Id slot = ConstantBytes(w, 1, 1);
-                w.Data[slot] = value;
-            }
-        }
-        w.Data[ConstantBytes(w, 1, 1)] = 0;
+        Id element = StringType(w, first, last);
+        Id size = StringUnits(w, first, last, element) * w.Shapes[element].Size;
+        Id start = ConstantBytes(w, size, w.Shapes[element].Align);
+        if (w.Status) return 0;
+        StringUnits(w, first, last, element, w.Data + start);
         Id id = LabelId(w);
         Bind(w, id, ConstSection, start);
         return id;
@@ -312,24 +303,17 @@ export namespace luna::native
         if (w.Status) return;
         const auto& value = w.Shapes[type];
         bool braces = Take(w, '{');
-        if (value.Kind == ArrayType && Kind(w) == String && w.Shapes[value.Base].Size == 1)
+        if (value.Kind == ArrayType && Kind(w) == String && CharacterArray(value.Base))
         {
-            Id n = 0;
-            while (Take(w, String))
+            Id first = w.Position;
+            Id element = 0;
+            Id count = StringLength(w, &element);
+            if (count > value.Count || w.Shapes[element].Size != w.Shapes[value.Base].Size)
             {
-                const auto& token = w.Stream[w.Position - 1];
-                Id index = token.Begin + 1;
-                Id end = token.Begin + token.Length - 1;
-                while (index < end && !w.Status)
-                {
-                    if (n + 1 >= value.Size)
-                    {
-                        Fail(w, "string exceeds array bound");
-                        return;
-                    }
-                    data[n++] = token.Link ? static_cast<Byte>(w.Source[index++]) : Escape(w, index, end);
-                }
+                Fail(w, "string exceeds array bound or element width");
+                return;
             }
+            StringUnits(w, first, w.Position, element, data);
         }
         else if (value.Kind == ArrayType || value.Kind == RecordType)
         {

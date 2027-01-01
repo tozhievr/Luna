@@ -752,7 +752,7 @@ export namespace luna::native
         const auto& shape = w.Shapes[type];
         bool list = w.Tree[init].Op == ListNode;
         bool aggregate = shape.Kind == RecordType || shape.Kind == ArrayType;
-        if (shape.Kind == ArrayType && (shape.Base == Char || shape.Base == UChar))
+        if (shape.Kind == ArrayType && CharacterArray(shape.Base))
         {
             // The optional braces surround the initializer for the entire
             // character array. Copy exactly the literal including its null
@@ -762,7 +762,8 @@ export namespace luna::native
             {
                 Id literal = w.Tree[source].TypeId;
                 Id bytes = w.Shapes[literal].Size;
-                if (bytes > shape.Size || (list && w.Tree[source].Next))
+                if (bytes > shape.Size || (list && w.Tree[source].Next) ||
+                    w.Shapes[w.Shapes[literal].Base].Size != w.Shapes[shape.Base].Size)
                 {
                     Fail(w, "string exceeds array bound or has trailing initializers");
                     return;

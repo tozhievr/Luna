@@ -27,6 +27,11 @@ export namespace luna::native
     constexpr Id ShiftLeft = 270;
     constexpr Id ShiftRight = 271;
     constexpr Id Dots = 272;
+    constexpr Id RawText = 1;
+    constexpr Id Utf8Text = 2;
+    constexpr Id Utf16Text = 4;
+    constexpr Id Utf32Text = 6;
+    constexpr Id WideText = 8;
     constexpr Id Compound = 512;
 
     auto Letter(char c) noexcept -> bool
@@ -174,6 +179,20 @@ export namespace luna::native
             w.Position = ++w.Tokens;
             auto& token = w.Stream[w.Position];
             token.Begin = i;
+            if (c == 'u' || c == 'U' || c == 'L')
+            {
+                bool utf8 = c == 'u' && d == '8';
+                Id start = i + (utf8 ? 2 : 1);
+                char next = w.Source[start];
+                if (next == '"' || next == 39 || (next == 'R' && w.Source[start + 1] == '"'))
+                {
+                    token.Link = utf8 ? Utf8Text : c == 'u' ? Utf16Text : c == 'U' ? Utf32Text : WideText;
+                    token.Begin = start;
+                    i = start;
+                    c = next;
+                    d = w.Source[i + 1];
+                }
+            }
             if (c == 'R' && d == '"')
             {
                 // Keep the bytes between the two parentheses as one
@@ -191,7 +210,7 @@ export namespace luna::native
                 Id n = i - delimiter;
                 token.Begin = i++;
                 token.Kind = String;
-                token.Link = 1;
+                token.Link |= RawText;
                 while (i + n + 1 < file.End)
                 {
                     if (w.Source[i] == ')' && w.Source[i + n + 1] == '"'
@@ -202,12 +221,6 @@ export namespace luna::native
                 token.Length = i - token.Begin + 1;
                 i += n + 2;
                 continue;
-            }
-            if ((c == 'u' || c == 'U' || c == 'L') && d == 39)
-            {
-                token.Link = c == 'u' ? 2 : 4;
-                token.Begin = ++i;
-                c = d;
             }
             if (Letter(c) || static_cast<Byte>(c) >= 128 || c == 92)
             {

@@ -1229,7 +1229,7 @@ export namespace luna::native
         {
             Need(w, '(');
             if (!ConstExpr(w, 2)) Fail(w, "static assertion failed");
-            if (Take(w, ',')) Need(w, String);
+            if (Take(w, ',')) UnevaluatedString(w);
             Need(w, ')');
             Need(w, ';');
         }

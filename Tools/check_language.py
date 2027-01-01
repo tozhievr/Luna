@@ -1183,7 +1183,22 @@ def check(folder, driver):
     rejects(r'int \uD800=42;')
     rejects(r"static_assert(U'\N{UNKNOWN CODE POINT}');")
 
+    accepts("constexpr char8_t c=u8'x'; static_assert(c==120);")
+    rejects("constexpr char8_t c=u8'Ω';")
+    accepts(r"static_assert(u'\x{03A9}'==u'Ω' && U'\N{SNOWMAN}'==U'☃');")
+    rejects('auto x=u"x" U"y";')
+    accepts('static_assert(sizeof(u"α" u"β")==6 && sizeof(U"🌙")==8 && sizeof(u8"é")==3);')
+    program(r'''char16_t wide[]=u"A🌙";
+               int main(){char32_t v[3]=U"Ω" U"𝄞";
+                   return wide[0]==65 && wide[1]==0xd83c && wide[2]==0xdf19 &&
+                       wide[3]==0 && v[0]==0x3a9 && v[1]==0x1d11e && v[2]==0 ? 42 : 1;}''')
+    program(r'''int main(){char16_t a[]=uR"(\n)"; auto p=u8"\u00e9";
+               return a[0]==92 && a[1]=='n' && p[0]==195 && p[1]==169 ? 42 : 1;}''')
+
     program('using P = const int*; P get(P p){return p;} int main(){const int n=42; P p=get(&n);return *p;}')
+    rejects('static_assert(true, u8"text");')
+    rejects(r'static_assert(true, "\x41");')
+    accepts('static_assert(true, "a" "b");')
 
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()

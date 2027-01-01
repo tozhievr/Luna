@@ -336,7 +336,7 @@ export namespace luna::native
         }
         else if (Eat(w, "void")) type = VoidType;
         else if (Eat(w, "bool")) type = Boolean;
-        else if (Eat(w, "wchar_t")) type = Int;
+        else if (Eat(w, "wchar_t")) type = w.Options & WindowsHost ? UShort : Int;
         else if (Eat(w, "char8_t")) type = UChar;
         else if (Eat(w, "char16_t")) type = UShort;
         else if (Eat(w, "char32_t")) type = UInt;
@@ -1843,25 +1843,6 @@ export namespace luna::native
         return Instantiate(w, index, keys);
     }
 
-    auto StringLength(Workspace& w) noexcept -> Id
-    {
-        Id length = 1;
-        while (Take(w, String))
-        {
-            const auto& token = w.Stream[w.Position - 1];
-            Id index = token.Begin + 1;
-            Id end = token.Begin + token.Length - 1;
-            while (index < end && !w.Status)
-            {
-                if (token.Link) ++index;
-                else Escape(w, index, end);
-                ++length;
-            }
-        }
-        return length;
-    }
-
-
     auto AggregateElements(Workspace& w, Id type) noexcept -> bool
     {
         const auto& shape = w.Shapes[type];
@@ -2906,25 +2887,15 @@ export namespace luna::native
         Id type = 0;
         if (kind == String)
         {
-            Id first = w.StaticWords;
-            while (Take(w, String))
-            {
-                const auto& token = w.Stream[w.Position - 1];
-                Id i = token.Begin + 1;
-                Id end = token.Begin + token.Length - 1;
-                while (i < end && !w.Status)
-                {
-                    Id offset = StaticWords(w, 1);
-                    if (w.Status) return 0;
-                    w.StaticData[offset] = token.Link ? static_cast<Byte>(w.Source[i++]) : Escape(w, i, end);
-                }
-            }
-            Id last = StaticWords(w, 1);
+            Id start = w.Position;
+            Id element = 0;
+            Id count = StringLength(w, &element);
+            Id first = StaticWords(w, count);
             if (w.Status) return 0;
-            w.StaticData[last] = 0;
-            type = PointerTo(w, Char);
+            StringUnits(w, start, w.Position, element, nullptr, w.StaticData + first);
+            type = PointerTo(w, element);
             if (resultType) *resultType = type;
-            return ConstField(w, type, StaticPointer(w, Char, first, last + 1 - first), resultType);
+            return ConstField(w, type, StaticPointer(w, element, first, count), resultType);
         }
         if (kind == '[' && w.Stream[w.Position + 1].Kind == ']')
         {
@@ -3236,9 +3207,10 @@ export namespace luna::native
             bool parens = Take(w, '(');
             if (Kind(w) == String)
             {
-                Id length = StringLength(w);
+                Id element = 0;
+                Id length = StringLength(w, &element);
                 if (parens) Need(w, ')');
-                return size ? length : 1;
+                return size ? length * w.Shapes[element].Size : w.Shapes[element].Align;
             }
             Id dereferences = 0;
             while (Take(w, '*')) ++dereferences;
@@ -4281,7 +4253,7 @@ export namespace luna::native
         if (array.Kind != ArrayType || array.Count) return;
         Id start = w.Position;
         Id count = 0;
-        bool characters = array.Base == Char || array.Base == UChar;
+        bool characters = CharacterArray(array.Base);
         if (characters && Kind(w) == '{' && w.Stream[w.Position + 1].Kind == String)
             ++w.Position;
         if (characters && Kind(w) == String) count = StringLength(w);
@@ -5026,7 +4998,7 @@ export namespace luna::native
             {
                 Need(w, '(');
                 if (!ConstExpr(w, 2)) Fail(w, "static assertion failed");
-                if (Take(w, ',')) Need(w, String);
+                if (Take(w, ',')) UnevaluatedString(w);
                 Need(w, ')');
                 Need(w, ';');
             }
