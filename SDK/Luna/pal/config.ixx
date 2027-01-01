@@ -203,7 +203,15 @@ export namespace luna::pal::config
         avx512vnni = 1u << 5u,
         bmi1 = 1u << 6u,
         bmi2 = 1u << 7u,
-        popcnt = 1u << 8u
+        popcnt = 1u << 8u,
+        sse3 = 1u << 9u,
+        ssse3 = 1u << 10u,
+        sse41 = 1u << 11u,
+        sse42 = 1u << 12u,
+        avx = 1u << 13u,
+        avx512dq = 1u << 14u,
+        avx512cd = 1u << 15u,
+        avx512vl = 1u << 16u
     };
 
     inline constexpr target_os current_os =
@@ -225,24 +233,28 @@ export namespace luna::pal::config
 
     // Native emits instructions directly and cannot expand GNU asm templates.
     inline constexpr bool has_inline_asm = false;
-    inline constexpr bool has_sse2 = true;
-    inline constexpr bool has_avx2 = __luna_vector_bits() >= 256;
-    inline constexpr bool has_fma = __luna_vector_bits() >= 256;
-    inline constexpr bool has_avx512f = __luna_vector_bits() >= 512;
-    inline constexpr bool has_avx512bw = __luna_vector_bits() >= 512;
-    inline constexpr bool has_avx512vnni = false;
+    inline constexpr u32 isa_mask = __luna_isa_mask();
+    inline constexpr bool has_sse2 = (isa_mask & static_cast<u32>(isa_feature::sse2)) != 0u;
+    inline constexpr bool has_sse3 = (isa_mask & static_cast<u32>(isa_feature::sse3)) != 0u;
+    inline constexpr bool has_ssse3 = (isa_mask & static_cast<u32>(isa_feature::ssse3)) != 0u;
+    inline constexpr bool has_sse41 = (isa_mask & static_cast<u32>(isa_feature::sse41)) != 0u;
+    inline constexpr bool has_sse42 = (isa_mask & static_cast<u32>(isa_feature::sse42)) != 0u;
+    inline constexpr bool has_popcnt = (isa_mask & static_cast<u32>(isa_feature::popcnt)) != 0u;
+    inline constexpr bool has_avx = (isa_mask & static_cast<u32>(isa_feature::avx)) != 0u;
+    inline constexpr bool has_fma = (isa_mask & static_cast<u32>(isa_feature::fma)) != 0u;
+    inline constexpr bool has_avx2 = (isa_mask & static_cast<u32>(isa_feature::avx2)) != 0u;
+    inline constexpr bool has_bmi1 = (isa_mask & static_cast<u32>(isa_feature::bmi1)) != 0u;
+    inline constexpr bool has_bmi2 = (isa_mask & static_cast<u32>(isa_feature::bmi2)) != 0u;
+    inline constexpr bool has_avx512f = (isa_mask & static_cast<u32>(isa_feature::avx512f)) != 0u;
+    inline constexpr bool has_avx512dq = (isa_mask & static_cast<u32>(isa_feature::avx512dq)) != 0u;
+    inline constexpr bool has_avx512cd = (isa_mask & static_cast<u32>(isa_feature::avx512cd)) != 0u;
+    inline constexpr bool has_avx512bw = (isa_mask & static_cast<u32>(isa_feature::avx512bw)) != 0u;
+    inline constexpr bool has_avx512vl = (isa_mask & static_cast<u32>(isa_feature::avx512vl)) != 0u;
+    inline constexpr bool has_avx512vnni = (isa_mask & static_cast<u32>(isa_feature::avx512vnni)) != 0u;
 
     inline constexpr isa_level active_isa =
         (has_avx512f && has_avx512bw) ? isa_level::avx512
         : (has_avx2 ? isa_level::avx2 : (has_sse2 ? isa_level::sse2 : isa_level::scalar));
-
-    inline constexpr u32 isa_mask =
-        (has_sse2 ? static_cast<u32>(isa_feature::sse2) : 0u)
-        | (has_avx2 ? static_cast<u32>(isa_feature::avx2) : 0u)
-        | (has_fma ? static_cast<u32>(isa_feature::fma) : 0u)
-        | (has_avx512f ? static_cast<u32>(isa_feature::avx512f) : 0u)
-        | (has_avx512bw ? static_cast<u32>(isa_feature::avx512bw) : 0u)
-        | (has_avx512vnni ? static_cast<u32>(isa_feature::avx512vnni) : 0u);
 
     [[nodiscard]] constexpr auto is_feature_enabled(isa_feature feat) noexcept -> bool
     {
