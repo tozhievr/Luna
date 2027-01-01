@@ -1006,6 +1006,25 @@ def check(folder, driver):
     """)
     rejects("import std.meta; int n; struct [[=n]] A {};")
 
+    program("""
+        import std.meta;
+        using namespace std::meta;
+        struct point;
+        consteval {
+            auto a = data_member_spec(^^int, {.name="x"});
+            define_aggregate(^^point, {a, data_member_spec(^^int, {.name="y"})});
+        }
+        static_assert(point{6,9}.y == 9);
+        static_assert(nonstatic_data_members_of(^^point).size() == 2);
+        struct row;
+        consteval { define_aggregate(^^row, { data_member_spec(^^int, {.name="n", .alignment=16}) }); }
+        static_assert(alignof(row)==16 && sizeof(row)==16);
+        int main(){ point p{3,7}; p.x *= 2; return p.x * p.y; }
+    """)
+    rejects('import std.meta; using namespace std::meta; struct t; consteval { '
+            'auto d=data_member_spec(^^int,{.name="x"}); define_aggregate(^^t,{d,d}); }')
+    rejects("import std.meta; struct t {}; consteval { std::meta::define_aggregate(^^t,{}); }")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

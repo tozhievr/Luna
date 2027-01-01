@@ -609,7 +609,13 @@ export namespace luna::native
         Id type = TypeName(w);
         if (!type)
         {
-            ConstUpdate(w);
+            Id start = w.Position;
+            Id entity = Qualified(w);
+            bool call = Kind(w) == '(' && (w.Names[entity].Kind == Routine ||
+                w.Names[entity].Kind == GenericFunction);
+            w.Position = start;
+            if (call) ConstExpr(w, 2);
+            else ConstUpdate(w);
             return;
         }
         if (Plain(w, type) == Auto && Kind(w) == '[')
@@ -2593,6 +2599,105 @@ export namespace luna::native
         return ConstField(w, pointer, StaticPointer(w, element, first, count), resultType);
     }
 
+    constexpr Id ReflectedMemberSpec = 0x50000000;
+
+    auto Member(Workspace& w, Id owner, Id symbol, Id alignment) noexcept -> void;
+
+    auto GeneratedName(Workspace& w, Word text) noexcept -> Id
+    {
+        const auto& object = w.StaticObjects[StaticTarget(w, text)];
+        if (object.TypeId != Char || object.Count < 2 || w.StaticData[object.First + object.Count - 1])
+            return Fail(w, "expected a nonempty member identifier");
+        if (w.Tokens >= TokenLimit - 8 || object.Count > SourceLimit - w.SourceBytes)
+            return Limit(w, "generated identifier exceeds storage");
+        Id id = ++w.Tokens;
+        auto& token = w.Stream[id];
+        token.Kind = Identifier;
+        token.Begin = w.SourceBytes;
+        token.Length = object.Count - 1;
+        for (Id i = 0; i < token.Length; ++i)
+        {
+            char c = static_cast<char>(w.StaticData[object.First + i]);
+            if (!Letter(c) && (!i || !Digit(c))) return Fail(w, "invalid generated member identifier");
+            w.Source[w.SourceBytes++] = c;
+        }
+        w.Source[w.SourceBytes++] = 0;
+        token.Link = InternName(w, id);
+        return token.Link;
+    }
+
+    auto DataMemberSpec(Workspace& w, Word info) noexcept -> Word
+    {
+        Id type = ReflectedType(w, info);
+        if (!type || type == VoidType || w.Shapes[type].Kind == FunctionType)
+            return Fail(w, "invalid data member type");
+        Need(w, ',');
+        Need(w, '{');
+        Id name = 0;
+        Id flags = 0;
+        Id alignment = 0;
+        while (Kind(w) && Kind(w) != '}' && !w.Status)
+        {
+            Need(w, '.');
+            Id option = Name(w);
+            Need(w, '=');
+            Word value = ConstExpr(w, 2);
+            if (Is(w, option, "name")) name = GeneratedName(w, value);
+            else if (Is(w, option, "alignment"))
+            {
+                if (value > DataLimit || (value & (value - 1))) return Fail(w, "invalid member alignment");
+                alignment = static_cast<Id>(value);
+            }
+            else if (Is(w, option, "no_unique_address"))
+            {
+                if (value) flags |= NoUniqueAddress;
+            }
+            else return Fail(w, "unsupported data member option");
+            if (!Take(w, ',')) break;
+        }
+        Need(w, '}');
+        Need(w, ')');
+        if (!name) return Fail(w, "missing data member name");
+        Id spec = Declare(w, 0, name, Field, type, flags);
+        w.Names[spec].Alignment = alignment;
+        return ReflectedMemberSpec + spec;
+    }
+
+    auto DefineAggregate(Workspace& w, Word info) noexcept -> Word
+    {
+        Id type = ReflectedType(w, info);
+        auto& shape = w.Shapes[type];
+        if (shape.Kind != RecordType || shape.Size || shape.Scope || shape.Definition ||
+            !shape.Declaration || shape.Unqualified) return Fail(w, "expected a forward-declared class");
+        const auto& declaration = w.Names[shape.Declaration];
+        shape.Scope = NewScope(w, declaration.Scope);
+        auto& region = w.Regions[shape.Scope];
+        region.Record = type;
+        region.Owner = declaration.Name;
+        Need(w, ',');
+        Need(w, '{');
+        while (!w.Status && Kind(w) && Kind(w) != '}')
+        {
+            Id kind = 0;
+            Word key = ConstExpr(w, 2, false, &kind);
+            if (kind != ReflectionInfo || key <= ReflectedMemberSpec || key - ReflectedMemberSpec > w.Symbols)
+                return Fail(w, "expected a data member specification");
+            const auto& spec = w.Names[key - ReflectedMemberSpec];
+            if (spec.Scope || spec.Kind != Field || spec.TypeId == type)
+                return Fail(w, "invalid data member specification");
+            if (Find(w, shape.Scope, spec.Name) || spec.Name == declaration.Name)
+                return Fail(w, "duplicate generated member name");
+            Id id = Declare(w, shape.Scope, spec.Name, Field, spec.TypeId, spec.Flags);
+            w.Names[id].Alignment = spec.Alignment;
+            Member(w, type, id, spec.Alignment);
+            if (!Take(w, ',')) break;
+        }
+        Need(w, '}');
+        Need(w, ')');
+        shape.Size = shape.Size ? Align(shape.Size, shape.Align) : shape.Align;
+        return info;
+    }
+
     auto MetaCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
     {
         const auto& function = w.Names[id];
@@ -2603,6 +2708,12 @@ export namespace luna::native
         Need(w, '(');
         Id argument = 0;
         Word info = ConstExpr(w, 2, false, &argument);
+        if (Is(w, name, "data_member_spec") || Is(w, name, "define_aggregate"))
+        {
+            if (argument != ReflectionInfo) return Fail(w, "expected a reflection");
+            if (Is(w, name, "data_member_spec")) return DataMemberSpec(w, info);
+            return DefineAggregate(w, info);
+        }
         if (Is(w, name, "define_static_string"))
         {
             Need(w, ')');
@@ -4560,6 +4671,14 @@ export namespace luna::native
                     Is(w, w.Position - 1, "protected") ? ProtectedMember : PrivateMember;
                 if (access) w.Shapes[owner].Flags |= NonPublic;
                 Need(w, ':');
+                continue;
+            }
+            if (At(w, "consteval") && w.Stream[w.Position + 1].Kind == '{')
+            {
+                ++w.Position;
+                Word result = 0;
+                Id fuel = 1000000;
+                if (ConstBlock(w, result, fuel)) Fail(w, "return in consteval block");
                 continue;
             }
             Id modifiers = flags;
