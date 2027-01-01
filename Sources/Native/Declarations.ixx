@@ -5003,6 +5003,9 @@ export namespace luna::native
             Need(w, ';');
             return;
         }
+        Id handler = At(w, "try") ? w.Position++ : 0;
+        if (handler && (flags & (Constructor | Destructor)))
+            Fail(w, "constructor and destructor function-try-blocks require member unwinding");
         if (Take(w, ':'))
         {
             fn.Initializers = w.Position;
@@ -5034,8 +5037,19 @@ export namespace luna::native
             Fail(w, "expected function body");
             return;
         }
-        fn.Body = w.Position;
+        fn.Body = handler ? handler : w.Position;
         Group(w);
+        if (handler)
+        {
+            if (!At(w, "catch")) Fail(w, "function try requires a handler");
+            while (Eat(w, "catch"))
+            {
+                if (Kind(w) != '(') Fail(w, "expected exception declaration");
+                Group(w);
+                if (Kind(w) != '{') Fail(w, "expected handler body");
+                Group(w);
+            }
+        }
         fn.End = w.Position;
     }
 

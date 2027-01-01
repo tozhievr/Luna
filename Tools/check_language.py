@@ -1446,6 +1446,11 @@ def check(folder, driver):
     rejects('constexpr int f(int n){if(n<0) throw n;return n;}static_assert(f(-1));')
     rejects('struct X; void f(){try{}catch(X&){} }')
 
+    program("""constexpr int parse(int n) try {if(n<0)throw -n;return n;}
+        catch(int k){return k;} catch(...){return 1;}
+        static_assert(parse(-3)==3);int main(){return parse(-42);}""")
+    rejects("int f() try {return 1;}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
