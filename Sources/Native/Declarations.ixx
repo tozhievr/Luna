@@ -1751,8 +1751,17 @@ export namespace luna::native
         Need(w, '*');
         Qualifiers(w);
         if (Kind(w) == Identifier) name = Name(w);
+        Id dimensions = w.Position;
+        while (Kind(w) == '[') Group(w);
+        bool array = dimensions != w.Position;
         Need(w, ')');
-        return SignatureType(w, result);
+        Id type = SignatureType(w, result);
+        if (!array) return type;
+        Id resume = w.Position;
+        w.Position = dimensions;
+        type = Dimensions(w, type);
+        w.Position = resume;
+        return type;
     }
 
     auto OperatorName(Workspace& w) noexcept -> Id;
