@@ -27,7 +27,7 @@ export namespace luna::native
         return kind == GenericAlias || kind == GenericRecord || kind == GenericValue || kind == Concept;
     }
 
-    auto Qualified(Workspace& w) noexcept -> Id
+    auto Qualified(Workspace& w, bool baseMember = false) noexcept -> Id
     {
         Id start = w.Position;
         bool global = Take(w, Qualify);
@@ -62,8 +62,12 @@ export namespace luna::native
             if (instance && w.Names[original].Name == name) id = original;
         }
         if (Kind(w) == '<' && TemplateName(w.Names[id].Kind)) id = Specialize(w, id);
-        while (id && Take(w, Qualify))
+        while (id && Kind(w) == Qualify)
         {
+            if (baseMember && w.Names[id].Kind == Alias &&
+                (w.Stream[w.Position + 1].Link == w.Names[id].Name || Is(w, w.Position + 1, "operator")))
+                break;
+            ++w.Position;
             bool space = w.Names[id].Kind == Namespace;
             if (w.Names[id].Kind == Alias) Complete(w, w.Names[id].TypeId);
             Id scope = Region(w, id);
@@ -1573,7 +1577,7 @@ export namespace luna::native
                     bool moving = Take(w, Both);
                     bool ref = moving || Take(w, '&');
                     Need(w, Dots);
-                    fn.PackName = Name(w);
+                    if (Kind(w) == Identifier) fn.PackName = Name(w);
                     fn.PackCount = static_cast<Id>(inst.Keys[pat.Pack - 1]);
                     fn.PackStart = fn.Count;
                     if (fn.PackCount + fn.Count + 2 >= ArgumentLimit)
@@ -1630,6 +1634,46 @@ export namespace luna::native
         for (Id i = 0; i < fn.Count; ++i) w.Arguments[++w.Parameters] = parsed[i];
     }
 
+    auto SignatureType(Workspace& w, Id result) noexcept -> Id
+    {
+        if (w.Functions + 1 >= FunctionLimit) return Limit(w, "callback storage exhausted");
+        Id index = ++w.Functions;
+        auto& fn = w.Routines[index];
+        fn.First = w.Parameters + 1;
+        Parameters(w, fn);
+        if (Eat(w, "const")) fn.Flags |= ReadOnly;
+        if (Eat(w, "noexcept"))
+        {
+            bool enabled = true;
+            if (Take(w, '('))
+            {
+                enabled = ConstExpr(w, 2) != 0;
+                Need(w, ')');
+            }
+            if (enabled) fn.Flags |= NoThrow;
+        }
+        if (Take(w, Arrow)) result = TypeName(w);
+        Id alignment = 0;
+        Decorators(w, fn.Flags, alignment);
+        if (w.Options & MsAbiHost) fn.Flags |= MsAbi;
+        for (Id t = 1; t <= w.Types; ++t)
+        {
+            const auto& shape = w.Shapes[t];
+            if (shape.Kind != FunctionType || shape.Base != result || shape.Flags != fn.Flags) continue;
+            const auto& old = w.Routines[shape.Count];
+            if (old.Count != fn.Count || old.SymbolId) continue;
+            Id p = 0;
+            while (p < fn.Count && w.Arguments[old.First + p].TypeId ==
+                w.Arguments[fn.First + p].TypeId) ++p;
+            if (p == fn.Count) return t;
+        }
+        Id type = NewType(w, FunctionType, 8, 8);
+        w.Shapes[type].Base = result;
+        w.Shapes[type].Count = index;
+        w.Shapes[type].Flags = fn.Flags;
+        return type;
+    }
+
     auto Callback(Workspace& w, Id result, Id& name) noexcept -> Id
     {
         Need(w, '(');
@@ -1637,21 +1681,7 @@ export namespace luna::native
         Qualifiers(w);
         if (Kind(w) == Identifier) name = Name(w);
         Need(w, ')');
-        if (w.Functions + 1 >= FunctionLimit) return Limit(w, "callback storage exhausted");
-        Id index = ++w.Functions;
-        auto& fn = w.Routines[index];
-        fn.First = w.Parameters + 1;
-        Parameters(w, fn);
-        Eat(w, "noexcept");
-        if (Take(w, Arrow)) result = TypeName(w);
-        Id alignment = 0;
-        Decorators(w, fn.Flags, alignment);
-        if (w.Options & MsAbiHost) fn.Flags |= MsAbi;
-        Id type = NewType(w, FunctionType, 8, 8);
-        w.Shapes[type].Base = result;
-        w.Shapes[type].Count = index;
-        w.Shapes[type].Flags = fn.Flags;
-        return type;
+        return SignatureType(w, result);
     }
 
     auto OperatorName(Workspace& w) noexcept -> Id;
@@ -1691,22 +1721,6 @@ export namespace luna::native
             if (!scope) Fail(w, "unknown namespace");
             Use(w, w.ScopeId, scope, flags, enumeration);
         }
-        else if (w.Regions[w.ScopeId].Record && w.Stream[w.Position + 1].Kind == Qualify &&
-            (w.Stream[w.Position].Link == w.Stream[w.Position + 2].Link ||
-             Is(w, w.Position + 2, "operator")))
-        {
-            Id id = Lookup(w, w.ScopeId, Name(w));
-            Id derived = w.Regions[w.ScopeId].Record;
-            if (w.Names[id].TypeId != w.Shapes[derived].Base)
-                Fail(w, "using must name a base class");
-            Need(w, Qualify);
-            if (Eat(w, "operator")) OperatorName(w);
-            else
-            {
-                Name(w);
-                w.Shapes[derived].Inherited = w.Shapes[derived].Base;
-            }
-        }
         else if (w.Stream[w.Position + 1].Kind == '=')
         {
             Id name = Name(w);
@@ -1723,7 +1737,21 @@ export namespace luna::native
         }
         else
         {
-            Id id = Qualified(w);
+            Id derived = w.Regions[w.ScopeId].Record;
+            Id id = Qualified(w, derived != 0);
+            if (id && Take(w, Qualify))
+            {
+                Id base = w.Shapes[derived].Base;
+                if (!base || w.Names[id].TypeId != base) Fail(w, "using must name a base class");
+                if (Eat(w, "operator")) OperatorName(w);
+                else
+                {
+                    if (Name(w) != w.Names[id].Name) Fail(w, "expected base constructor name");
+                    w.Shapes[derived].Inherited = base;
+                }
+                Need(w, ';');
+                return;
+            }
             if (!id) Fail(w, "using declaration does not resolve");
             const auto& source = w.Names[id];
             // A using-declaration binds the existing entity. Cloning a global
@@ -3020,6 +3048,34 @@ export namespace luna::native
                 continue;
             }
             ++w.Position;
+            if (Kind(w) == '(')
+            {
+                // Match a function specialization R(Args...) and bind its
+                // argument pack, independently of cv and noexcept qualifiers.
+                if (type > w.Types || w.Shapes[type].Kind != FunctionType || !pattern.Pack ||
+                    w.Stream[w.Position + 1].Link != pattern.Names[pattern.Pack - 1] ||
+                    w.Stream[w.Position + 2].Kind != Dots || w.Stream[w.Position + 3].Kind != ')')
+                {
+                    valid = false;
+                    break;
+                }
+                w.Position += 4;
+                const auto& signature = w.Routines[w.Shapes[type].Count];
+                Id flags = Eat(w, "const") ? ReadOnly : 0;
+                if (Eat(w, "noexcept")) flags |= NoThrow;
+                if ((signature.Flags & (ReadOnly | NoThrow)) != flags ||
+                    signature.Count > GenericLimit - pattern.Count)
+                {
+                    valid = false;
+                    break;
+                }
+                keys[slot] = w.Shapes[type].Base;
+                keys[pattern.Pack - 1] = signature.Count;
+                for (Id j = 0; j < signature.Count; ++j)
+                    keys[pattern.Count + j] = w.Arguments[signature.First + j].TypeId;
+                ++specificity;
+                continue;
+            }
             if (pattern.Pack == slot + 1 && Take(w, Dots))
             {
                 if (pattern.Count + count - i > GenericLimit)
@@ -3238,6 +3294,7 @@ export namespace luna::native
             {
                 keys[i] = TypeName(w);
                 if (!keys[i]) return Fail(w, "invalid type argument");
+                if (Kind(w) == '(') keys[i] = SignatureType(w, static_cast<Id>(keys[i]));
             }
             if (omitted)
             {
