@@ -102,11 +102,11 @@ export namespace luna::native
         return at + 64;
     }
 
-    auto InterfaceSource(const char* path, Id n) noexcept -> bool
+    auto InterfaceSource(const char* path, Id n, bool check) noexcept -> bool
     {
         if (n < 5 || n > 215) return false;
         if (Same(path + n - 4, ".cpp", 4)) return true;
-        return archives.Emit && Same(path + n - 4, ".ixx", 4);
+        return (archives.Emit || check) && Same(path + n - 4, ".ixx", 4);
     }
 
     auto InterfaceRoot(Workspace& w, const char* path, Id length) noexcept -> void

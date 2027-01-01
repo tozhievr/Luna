@@ -30,6 +30,7 @@ export namespace luna::native
     auto Usage(Workspace& w) noexcept -> int
     {
         Say(w, "usage: luna [--target=linux|windows|macos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp ...]] [-o output]\n");
+        Say(w, "       luna [--std=26|29] --check module.ixx\n");
         Say(w, "       luna [--std=26|29] --emit=bmi [--bmi-thin] module.ixx [-o module.bmi]\n");
         Say(w, "       luna [--std=26|29] [-fmodule-file=Name=path.bmi]... [--check|--emit=obj] [--npabi] [--runtime=linux] main.cpp [-o output]\n");
         return 64;
@@ -116,7 +117,7 @@ export namespace luna::native
         if ((w.Options & AbiInfo) && (!job.Object || job.Target == 2 || job.Check)) return Usage(w);
         if (job.Object) w.Options |= ObjectFile;
         for (Id i = 0; i < job.Count; ++i)
-            if (!InterfaceSource(job.Inputs[i], Length(job.Inputs[i]))) return MissingOption(w, job.Inputs[i]);
+            if (!InterfaceSource(job.Inputs[i], Length(job.Inputs[i]), job.Check)) return MissingOption(w, job.Inputs[i]);
         if (!job.Output && job.Count)
         {
             if (job.Object || archives.Emit)
@@ -147,8 +148,7 @@ export namespace luna::native
             const auto& fn = w.Routines[i];
             if (!fn.Body || fn.Owner || fn.Origin || Abbreviated(w, fn.SymbolId)) continue;
             Id file = w.Names[fn.SymbolId].ModuleId;
-            if (file && w.Files[file].Length >= 4 &&
-                Same(w.Files[file].Path + w.Files[file].Length - 4, ".ixx", 4)) continue;
+            if (file && !w.Files[file].Input) continue;
             Schedule(w, i);
             if (!w.Status) CompileFunction(w, i);
         }
@@ -164,6 +164,7 @@ export namespace luna::native
         if (!job.Count)
         {
             Id source = ModuleId(w, nullptr, 0);
+            w.Files[source].Input = true;
             Visit(w, source, false);
         }
         for (Id unit = 0; unit < job.Count && !w.Status; ++unit)
@@ -176,7 +177,8 @@ export namespace luna::native
                 w.Root[i] = path[i];
                 if (path[i] == '/' || path[i] == '\\') w.RootLength = i + 1;
             }
-            if (archives.Emit) InterfaceRoot(w, path, length);
+            bool primary = archives.Emit || (job.Check && Same(path + length - 4, ".ixx", 4));
+            if (primary) InterfaceRoot(w, path, length);
             Id source = ModuleId(w, path, length);
             if (!source) break;
             if (w.Files[source].State)
@@ -184,7 +186,8 @@ export namespace luna::native
                 Fail(w, "duplicate translation unit");
                 break;
             }
-            Visit(w, source, false, archives.Emit);
+            w.Files[source].Input = true;
+            Visit(w, source, false, primary);
         }
         if (w.Status || !Index(w))
         {

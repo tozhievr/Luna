@@ -50,6 +50,7 @@ export namespace luna::native
         Id Last;
         Id Body;
         Id State;
+        bool Input;
         Word Visible[ModuleLimit / 64];
         Word Exports[ModuleLimit / 64];
     };
