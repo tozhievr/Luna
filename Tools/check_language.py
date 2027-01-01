@@ -705,6 +705,11 @@ def check(folder, driver):
     static_assert(std::tuple_size<T>::value == 2);
     static_assert(std::is_same_v<std::tuple_element_t<1,T>,long>);""")
 
+    program("""template<class... T> struct List {};
+    template<int I, class... T> int pick(List<T...>&){return I+sizeof...(T);}
+    template<class H, class... T> int pick(List<T...>&){return sizeof(H)+sizeof...(T);}
+    int main(){List<int,char> v;return pick<34>(v)+pick<int>(v);}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

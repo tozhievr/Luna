@@ -1049,7 +1049,7 @@ export namespace luna::native
         return Truncate(w, value, item.TypeId);
     }
 
-    auto BestTemplate(Workspace& w, Id symbol, Id args) noexcept -> Id;
+    auto BestTemplate(Workspace& w, Id symbol, Id args, Id explicitKind = 0) noexcept -> Id;
     auto Deduce(Workspace& w, Id symbol, Id args) noexcept -> Id;
 
     // Supply the same argument types to deduction as a runtime call. The
@@ -1575,7 +1575,13 @@ export namespace luna::native
         return args ? 0 : score;
     }
 
-    auto BestTemplate(Workspace& w, Id symbol, Id args) noexcept -> Id
+    auto CompatibleArgument(const Pattern& pattern, Id kind) noexcept -> bool
+    {
+        if (!kind) return true;
+        return pattern.Types[0] ? kind == Constant : kind == Alias;
+    }
+
+    auto BestTemplate(Workspace& w, Id symbol, Id args, Id explicitKind) noexcept -> Id
     {
         const auto& entry = w.Names[symbol];
         Id best = 0;
@@ -1587,6 +1593,7 @@ export namespace luna::native
             if (item.Name != entry.Name || item.Scope != entry.Scope ||
                 item.Kind != GenericFunction ||
                 (item.ModuleId != entry.ModuleId && !Visible(w, id))) continue;
+            if (!CompatibleArgument(w.Patterns[item.Offset], explicitKind)) continue;
             w.File = item.ModuleId;
             Id rank = Candidate(w, id, args);
             w.File = file;
@@ -5332,6 +5339,22 @@ export namespace luna::native
                     {
                         if (w.Stream[at].Kind == ',') supplied = w.Tree[supplied].Next;
                         ++at;
+                    }
+                    if (supplied && at < end && w.Stream[at - 1].Kind == '<' &&
+                        w.Stream[at + 1].Kind == Dots)
+                    {
+                        // In f<I>(Tuple<T...>&) the actual tuple supplies
+                        // its elements, not a single argument of tuple type.
+                        Id actual = Decay(w, w.Tree[supplied].TypeId);
+                        Id instance = w.Shapes[actual].Generic;
+                        const auto& applied = w.Instances[instance];
+                        const auto& model = w.Patterns[applied.PatternId];
+                        if (!model.Pack) return Fail(w, "expected a variadic specialization");
+                        Id start = PackOffset(model, applied.Keys, model.Pack - 1);
+                        n = static_cast<Id>(applied.Keys[model.Pack - 1]);
+                        if (n + pattern.Count > GenericLimit) return Limit(w, "too many inferred template arguments");
+                        for (Id j = 0; j < n; ++j) keys[pattern.Count + j] = applied.Keys[start + j];
+                        supplied = 0;
                     }
                     while (at < end && supplied)
                     {

@@ -703,7 +703,23 @@ export namespace luna::native
         ++w.Position;
         Id args = Arguments(w, ')');
         Id resume = w.Position;
-        Id candidate = BestTemplate(w, symbol, args);
+        const auto& first = w.Stream[begin + 1];
+        Id kind = 0;
+        if (first.Kind == Literal || first.Kind == Character || first.Kind == '^' ||
+            first.Kind == '-' || first.Kind == '&' || Is(w, begin + 1, "true") ||
+            Is(w, begin + 1, "false")) kind = Constant;
+        else if (first.Kind == Identifier && w.Stream[begin + 2].Kind != Qualify)
+        {
+            Id key = Lookup(w, w.ScopeId, first.Link);
+            if (w.Names[key].Kind == Constant) kind = Constant;
+            else if (w.Names[key].Kind == Alias) kind = Alias;
+            else if (!key && (w.Stream[begin + 2].Kind == '>' || w.Stream[begin + 2].Kind == ','))
+            {
+                w.Position = begin + 1;
+                if (BaseType(w)) kind = Alias;
+            }
+        }
+        Id candidate = BestTemplate(w, symbol, args, kind);
         w.Position = begin;
         Id instance = Specialize(w, candidate ? candidate : symbol, args);
         if (instance && !Select(w, instance, args, false)) instance = 0;
@@ -716,6 +732,7 @@ export namespace luna::native
                 if (other == candidate || item.Name != entry.Name || item.Scope != entry.Scope
                     || item.Kind != GenericFunction ||
                     (entry.ModuleId != item.ModuleId && !Visible(w, other))) continue;
+                if (!CompatibleArgument(w.Patterns[item.Offset], kind)) continue;
                 Id file = w.File;
                 w.File = item.ModuleId;
                 Id rank = Candidate(w, other, args);
