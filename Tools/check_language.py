@@ -1761,6 +1761,13 @@ def check(folder, driver):
     program("""struct x{int i;constexpr x operator+(int n) const{return {i+n};}};
         static_assert((x{4}+38).i==42);int main(){return (x{20}+22).i;}""")
 
+    program("""struct x{int n;constexpr int f(int k)const{return n*k;}};
+        constexpr auto method=&x::f;
+        static_assert((x{3}.*&x::f)(4)==12 && (x{4}.*method)(5)==20);
+        int main(){return (x{7}.*method)(6);}""")
+    rejects("""struct x{constexpr int g(){return 1;}};struct y{};
+        static_assert((y{}.*&x::g)()==1);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

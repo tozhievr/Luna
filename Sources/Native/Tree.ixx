@@ -148,6 +148,12 @@ export namespace luna::native
         if (item.Kind == Constant)
         {
             const auto& shape = w.Shapes[item.TypeId];
+            if (shape.Kind == MemberPointerType && w.Shapes[shape.Base].Kind == FunctionType && item.Value)
+            {
+                if (item.Value > w.Functions || w.Routines[item.Value].Owner != shape.Enclosing)
+                    return Fail(w, "invalid constant member function pointer");
+                return Make(w, FunctionNode, item.TypeId, static_cast<Id>(item.Value));
+            }
             if (shape.Kind == RecordType && w.Regions[shape.Scope].ClosureScope)
             {
                 Id node = Make(w, ListNode, item.TypeId, 0);

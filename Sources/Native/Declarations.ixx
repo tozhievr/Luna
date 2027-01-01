@@ -2694,6 +2694,18 @@ export namespace luna::native
 
     auto ConstAtom(Workspace& w, Id* resultType = nullptr) noexcept -> Word;
 
+    auto AddressType(Workspace& w, Id symbol) noexcept -> Id
+    {
+        const auto& item = w.Names[symbol];
+        const auto& fn = w.Routines[item.Offset];
+        Id type = NewType(w, FunctionType, 8, 8);
+        w.Shapes[type].Base = item.TypeId;
+        w.Shapes[type].Count = item.Offset;
+        w.Shapes[type].Flags = fn.Flags;
+        if (fn.Owner) type = MemberPointerTo(w, fn.Owner, type);
+        return type;
+    }
+
     // Data member pointers use a one-based byte displacement in Native.
     // Zero remains a null member pointer even for a field at offset zero.
     auto ConstIndirectMember(Workspace& w, Id type) noexcept -> Id
@@ -2702,7 +2714,13 @@ export namespace luna::native
         Word offset = ConstAtom(w, &pointer);
         const auto& target = w.Shapes[pointer];
         if (target.Kind != MemberPointerType || target.Enclosing != type || !offset)
-            return Fail(w, "invalid pointer to data member");
+            return Fail(w, "invalid pointer to member");
+        if (w.Shapes[target.Base].Kind == FunctionType)
+        {
+            if (offset > w.Functions || w.Routines[offset].Owner != type)
+                return Fail(w, "invalid pointer to member function");
+            return w.Routines[offset].SymbolId;
+        }
         for (Id id = w.Shapes[type].First; id; id = w.Names[id].Member)
             if (w.Names[id].Offset + 1 == offset && w.Names[id].TypeId == target.Base) return id;
         return Fail(w, "unknown data member");
@@ -3389,6 +3407,13 @@ export namespace luna::native
 
     auto ConstField(Workspace& w, Id type, Word value, Id* resultType, Id object = 0) noexcept -> Word
     {
+        if (w.Shapes[type].Kind == FunctionType && w.Shapes[type].Enclosing && Kind(w) == '(')
+        {
+            Id method = w.Routines[w.Shapes[type].Count].SymbolId;
+            value = ConstCall(w, method, value, object);
+            type = Plain(w, w.Names[method].TypeId);
+            object = 0;
+        }
         while (w.Shapes[type].Kind == RecordType && !MetaSpan(w, type) && (Kind(w) == '(' || Kind(w) == '['))
         {
             Id method = Find(w, w.Shapes[type].Scope, OperatorBase + Kind(w));
@@ -3428,11 +3453,21 @@ export namespace luna::native
             Complete(w, type);
             const auto& shape = w.Shapes[type];
             if (shape.Kind != RecordType) return Fail(w, "expected constant object");
-            Id member = Take(w, '*') ? ConstIndirectMember(w, type) :
+            bool indirect = Take(w, '*');
+            Id member = indirect ? ConstIndirectMember(w, type) :
                 Splice(w) ? SpliceName(w, type) :
                 Find(w, shape.Scope, Eat(w, "operator") ? OperatorName(w) : Name(w));
             if (!CheckAccess(w, member)) return 0;
             const auto& field = w.Names[member];
+            if (indirect && field.Kind == Routine)
+            {
+                // Hold the receiver through the parentheses of (object.*pointer)(args).
+                Id bound = NewType(w, FunctionType, 8, 8);
+                w.Shapes[bound].Count = field.Offset;
+                w.Shapes[bound].Enclosing = type;
+                type = bound;
+                break;
+            }
             if ((field.Kind == Routine || field.Kind == GenericFunction) && (Kind(w) == '(' || Kind(w) == '<'))
             {
                 value = ConstCall(w, member, value, object);
@@ -4279,6 +4314,14 @@ export namespace luna::native
                     ConstUpdate(w);
                 }
                 Need(w, ')');
+            }
+            if (w.Names[id].Kind == Routine && w.Routines[w.Names[id].Offset].Owner)
+            {
+                if (!CheckAccess(w, id)) return 0;
+                const auto& fn = w.Routines[w.Names[id].Offset];
+                if (fn.Flags & ImmediateOnly) return Fail(w, "cannot take the address of an immediate method");
+                if (resultType) *resultType = AddressType(w, id);
+                return w.Names[id].Offset;
             }
             if (w.Names[id].Kind == Field)
             {
@@ -6064,7 +6107,8 @@ export namespace luna::native
                     Id saved = w.Position;
                     Take(w, '&');
                     Id target = Qualified(w);
-                    if (w.Names[target].Kind == Routine && (Kind(w) == ';' || Kind(w) == ','))
+                    if (w.Names[target].Kind == Routine && !w.Routines[w.Names[target].Offset].Owner &&
+                        (Kind(w) == ';' || Kind(w) == ','))
                     {
                         if (w.Routines[w.Names[target].Offset].Flags & ImmediateOnly)
                             Fail(w, "cannot store the address of an immediate function");

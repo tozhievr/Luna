@@ -78,11 +78,7 @@ export namespace luna::native
         const auto& fn = w.Routines[item.Offset];
         if (fn.Owner && !member) return Fail(w, "expected a static function");
         if (fn.Flags & ImmediateOnly) return Fail(w, "cannot store the address of an immediate function");
-        Id type = NewType(w, FunctionType, 8, 8);
-        w.Shapes[type].Base = item.TypeId;
-        w.Shapes[type].Count = item.Offset;
-        w.Shapes[type].Flags = fn.Flags;
-        if (fn.Owner) type = MemberPointerTo(w, fn.Owner, type);
+        Id type = AddressType(w, symbol);
         return Make(w, FunctionNode, type, item.Offset);
     }
 
