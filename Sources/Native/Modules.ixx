@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Tokens;
+export import Native.ArchiveReader;
 
 export namespace luna::native
 {
@@ -24,7 +24,7 @@ export namespace luna::native
         return id;
     }
 
-    auto ImportName(Workspace& w) noexcept -> Id
+    auto ImportName(Workspace& w, Module* primary = nullptr) noexcept -> Id
     {
         char path[224];
         Id length = w.RootLength;
@@ -43,12 +43,21 @@ export namespace luna::native
         path[length++] = 'i';
         path[length++] = 'x';
         path[length++] = 'x';
+        if (primary)
+        {
+            // A primary interface can be compiled under any source name.
+            // Use its declared identity for the archive and cycle checks.
+            for (Id i = 0; i < length; ++i) primary->Path[i] = path[i];
+            primary->Path[length] = 0;
+            primary->Length = length;
+            return w.File;
+        }
         return ModuleId(w, path, length);
     }
 
     // Only export import contributes to the transitive interface. A module
     // reached twice shares tokens, names and code, even in a diamond graph.
-    auto Visit(Workspace& w, Id id, bool imported) noexcept -> bool
+    auto Visit(Workspace& w, Id id, bool imported, bool primary = false) noexcept -> bool
     {
         auto& file = w.Files[id];
         if (file.State == 2) return true;
@@ -56,17 +65,19 @@ export namespace luna::native
         file.State = 1;
         w.File = id;
         w.Position = 0;
-        if (!Read(w, file, imported) || !Scan(w, file)) return false;
+        if (imported ? !ReadImport(w, file) : !Read(w, file, false)) return false;
+        if (!Scan(w, file)) return false;
         w.Position = file.First;
         file.Exports[id / 64] |= 1ull << (id % 64);
         file.Visible[id / 64] |= 1ull << (id % 64);
         // A named interface may repeat the identity of its import path.
-        if (imported && At(w, "export"))
+        if ((imported || primary) && At(w, "export"))
         {
             Id first = w.Position++;
             if (Eat(w, "module"))
             {
-                if (ImportName(w) != id) return Fail(w, "module name does not match import path");
+                if (ImportName(w, primary ? &file : nullptr) != id)
+                    return Fail(w, "module name does not match import path");
             }
             else w.Position = first;
         }
