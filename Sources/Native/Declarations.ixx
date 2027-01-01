@@ -1412,6 +1412,7 @@ export namespace luna::native
                     if (Is(w, i, "luna_msabi")) flags |= MsAbi;
                     if (Is(w, i, "nextos_ray_export")) flags |= RayExport;
                     if (Is(w, i, "packed")) alignment = 1;
+                    if (Is(w, i, "no_unique_address")) flags |= NoUniqueAddress;
                 }
                 Group(w);
             }
@@ -1440,9 +1441,32 @@ export namespace luna::native
             item.Offset = 0;
             if (type.Size > record.Size) record.Size = type.Size;
         }
+        else if ((item.Flags & NoUniqueAddress) && type.Kind == RecordType &&
+                 !(type.Flags & UnionType) && !type.First && !type.Base && !type.DispatchCount)
+        {
+            // Distinct empty subobjects of the same type still need distinct
+            // addresses. Empty members can overlap unrelated data.
+            Id offset = record.Base == item.TypeId ? alignment : 0;
+            for (Id id = record.First; id; id = w.Names[id].Member)
+            {
+                const auto& prior = w.Names[id];
+                if (prior.TypeId == item.TypeId && prior.Offset == offset)
+                    offset += alignment;
+            }
+            item.Offset = offset;
+            if (offset && offset >= record.Size) record.Size = offset + 1;
+        }
         else
         {
             item.Offset = Align(record.Size, alignment);
+            if (!item.Offset && type.Kind == RecordType)
+            {
+                for (Id id = record.First; id; id = w.Names[id].Member)
+                {
+                    if (w.Names[id].TypeId == item.TypeId && !w.Names[id].Offset)
+                        item.Offset = alignment;
+                }
+            }
             if (item.Offset > 0x7fffffffu - type.Size) Fail(w, "record size overflow");
             record.Size = item.Offset + type.Size;
         }
@@ -2128,7 +2152,7 @@ export namespace luna::native
         Need(w, '{');
         Declarations(w, type, declaration.Flags & Exported);
         Need(w, '}');
-        shape.Size = shape.Size ? Align(shape.Size, shape.Align) : 1;
+        shape.Size = shape.Size ? Align(shape.Size, shape.Align) : shape.Align;
         w.ScopeId = scope;
         w.File = file;
         w.Position = position;
