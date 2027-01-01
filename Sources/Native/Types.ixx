@@ -494,10 +494,14 @@ export namespace luna::native
             for (Id i = w.Regions[scope].FirstUsing; i; i = w.Names[i].Member)
             {
                 const auto& directive = w.Names[i];
-                if (directive.Init <= enclosing || directive.Offset == scope || !Visible(w, i))
+                if (directive.Init < enclosing || directive.Offset == scope || !Visible(w, i))
                     continue;
                 Id match = Imported(w, directive.Offset, name, 1);
                 if (!match) continue;
+                if (candidate && candidate != match && enclosing == directive.Init &&
+                    w.Names[match].Kind != Routine && w.Names[candidate].Kind != Routine &&
+                    w.Names[match].Kind != GenericFunction && w.Names[candidate].Kind != GenericFunction)
+                    return Fail(w, "ambiguous name from using-directives");
                 candidate = match;
                 enclosing = directive.Init;
             }

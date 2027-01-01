@@ -5845,6 +5845,8 @@ export namespace luna::native
         {
             do
             {
+                bool visible = (flags & Inline) || Eat(w, "inline");
+                flags &= ~Inline;
                 Id name = Name(w);
                 Id id = Find(w, w.ScopeId, name);
                 if (!id)
@@ -5854,6 +5856,7 @@ export namespace luna::native
                     w.Regions[w.Names[id].Offset].Owner = name;
                 }
                 if (w.Names[id].Kind != Namespace) Fail(w, "namespace name collision");
+                if (visible) Use(w, w.ScopeId, w.Names[id].Offset, flags, true);
                 w.ScopeId = w.Names[id].Offset;
             }
             while (Take(w, Qualify));

@@ -1516,6 +1516,9 @@ def check(folder, driver):
     accepts("typedef struct {int i;} Pair; constexpr Pair p{42}; static_assert(p.i==42);")
     accepts("enum class Token:int; Token next(); enum class Token:int{end}; Token next(){return Token::end;}")
     rejects("enum class T:int;enum class T:unsigned{ok};")
+    accepts("namespace outer::inline inner {constexpr int k=42;} static_assert(outer::k==42);")
+    rejects("namespace a{int x;} namespace b{int x;} using namespace a; using namespace b; int y=x;")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
