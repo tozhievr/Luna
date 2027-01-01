@@ -1586,6 +1586,11 @@ def check(folder, driver):
     rejects("template<class... T>struct S{using U=T;};")
     accepts("template<class... T>struct S{static constexpr int n=sizeof...(T);};")
 
+    program("const int& x=40+2; const int& y=x;int main(){return &x==&y?y:1;}")
+    rejects("int& r=42;")
+    rejects("const int x=1; int& y=x;")
+    accepts("constexpr const int& x=42;static_assert(x==42);")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

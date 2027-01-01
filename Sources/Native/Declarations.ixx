@@ -5680,9 +5680,27 @@ export namespace luna::native
                 Fail(w, "cannot instantiate abstract class");
             if (!field && w.Shapes[type].Kind == ReferenceType && Take(w, '='))
             {
+                Id first = w.Position;
                 Id target = Qualified(w);
-                if (w.Names[target].Kind != Global && w.Names[target].Kind != Constant)
-                    Fail(w, "global reference requires a static object");
+                Id referred = Plain(w, type);
+                bool object = w.Names[target].Kind == Global || w.Names[target].Kind == Constant;
+                if (!object || (Kind(w) != ';' && Kind(w) != ','))
+                {
+                    if (!(cv & 1) && !RValueReference(w, type))
+                    {
+                        Fail(w, "non-const lvalue reference requires a static object");
+                        return;
+                    }
+                    // Lifetime extension gives the temporary its own storage.
+                    // Bind references to that object, including subsequent aliases.
+                    w.Position = first - 1;
+                    Id kind = (flags & Immediate) && (referred <= ULong || Floating(referred)) ? Constant : Global;
+                    target = Declare(w, w.ScopeId, 0, kind, referred, flags);
+                    w.Names[target].ObjectCv = cv;
+                    DeclaratorValue(w, target);
+                }
+                else if (RValueReference(w, type)) Fail(w, "rvalue reference bound to a named object");
+                else if (w.Names[target].ObjectCv & ~cv) Fail(w, "reference binding discards qualifiers");
                 Id binding = Declare(w, w.ScopeId, name, ObjectAlias, w.Names[target].TypeId, flags);
                 w.Names[binding].Offset = target;
                 continue;
