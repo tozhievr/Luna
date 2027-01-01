@@ -187,6 +187,49 @@ export namespace luna::native
         }
     }
 
+    // Emitting a destructor can discover further functions and globals.
+    // Queue each body before closing the work list, then call the completed
+    // bodies in the reverse of the declaration order used by Startup.
+    auto Finalizers(Workspace& w) noexcept -> void
+    {
+        w.PendingCleanup = false;
+        if (!w.FiniLabel) w.FiniLabel = LabelId(w);
+        for (Id i = 1; i <= w.Symbols && !w.Status; ++i)
+        {
+            const auto& object = w.Names[i];
+            Id label = object.FiniFunction;
+            if (!label || w.Labels[label].Section) continue;
+            Here(w, label);
+            FrameStart(w);
+            StaticAddress(w, object.Label);
+            Id depth = w.Depth;
+            w.Depth = 0;
+            Destroy(w, object.TypeId);
+            if (w.Depth) Fail(w, "unbalanced static destructor");
+            w.Depth = depth;
+            One(w, 0xc9);
+            FrameState(w, 0);
+            One(w, 0xc3);
+        }
+    }
+
+    auto Shutdown(Workspace& w) noexcept -> void
+    {
+        if (!w.FiniLabel) return;
+        Here(w, w.FiniLabel);
+        FrameStart(w);
+        for (Id i = w.Symbols; i && !w.Status; --i)
+        {
+            Id label = w.Names[i].FiniFunction;
+            if (!label) continue;
+            One(w, 0xe8);
+            Relative(w, label);
+        }
+        One(w, 0xc9);
+        FrameState(w, 0);
+        One(w, 0xc3);
+    }
+
     auto Startup(Workspace& w) noexcept -> void
     {
         Here(w, w.InitLabel);

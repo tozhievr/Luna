@@ -87,9 +87,12 @@ export namespace luna::native
         plan.StringSize = plan.End - plan.Strings;
         Id array = Reserve(w, plan, w.InitCount ? 8 : 0, 8);
         Id relocation = Reserve(w, plan, w.InitCount ? 24 : 0, 8);
+        Id fini = Reserve(w, plan, w.FiniLabel ? 8 : 0, 8);
+        Id finiRelocation = Reserve(w, plan, w.FiniLabel ? 24 : 0, 8);
         UnwindSections unwind{};
         WriteFrames(w, plan, unwind);
-        Id frames = w.InitCount ? 13 : 11;
+        Id finiIndex = w.InitCount ? 13 : 11;
+        Id frames = finiIndex + (w.FiniLabel ? 2 : 0);
         Id sections = frames + (w.Personality ? 2 : 0);
         Id abi = WriteAbiInfo(w, plan, false);
         if (abi) ++sections;
@@ -115,6 +118,14 @@ export namespace luna::native
             ElfSection(w, plan, headers, names, 11, ".init_array", 14, 3, array, 8, 8, 0, 0, 8);
             ElfSection(w, plan, headers, names, 12, ".rela.init_array", 4, 0,
                 relocation, 24, 8, 8, 11, 24);
+        }
+        if (w.FiniLabel)
+        {
+            ElfSection(w, plan, headers, names, finiIndex, ".fini_array", 15, 3, fini, 8, 8, 0, 0, 8);
+            ElfSection(w, plan, headers, names, finiIndex + 1, ".rela.fini_array", 4, 0,
+                finiRelocation, 24, 8, 8, finiIndex, 24);
+            Little(w.Image + finiRelocation + 8, 0x100000001ull, 8);
+            Little(w.Image + finiRelocation + 16, w.Labels[w.FiniLabel].Offset - ObjectStart, 8);
         }
         if (w.Personality)
         {

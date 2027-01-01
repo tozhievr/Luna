@@ -185,6 +185,7 @@ export namespace luna::native
         Word Annotations;
         Id Previous;
         Id InitFunction;
+        Id FiniFunction;
         Id ObjectCv;
         Id PointedCv;
         Id Alignment;
@@ -540,6 +541,9 @@ export namespace luna::native
         Id SavedRegisters;
         Id ReturnLabel;
         Id InitLabel;
+        Id FiniLabel;
+        bool StaticCleanup;
+        bool PendingCleanup;
         Id InitCount;
         Id Initialized;
         Id Initializers[SymbolLimit];

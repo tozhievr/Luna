@@ -500,7 +500,8 @@ export namespace luna::native
                     break;
                 }
         }
-        while ((w.Compiled < w.Pending || w.Initialized < w.InitCount || w.DestructionCount) && !w.Status)
+        while ((w.Compiled < w.Pending || w.Initialized < w.InitCount ||
+                w.DestructionCount || w.PendingCleanup) && !w.Status)
         {
             if (w.Compiled < w.Pending)
             {
@@ -511,6 +512,7 @@ export namespace luna::native
                 if (!(w.Compiled & 127u)) Cooperate(w);
             }
             else if (w.Initialized < w.InitCount) InitializeGlobal(w, w.Initializers[w.Initialized++]);
+            else if (w.PendingCleanup) Finalizers(w);
             else
             {
                 // An internal call uses RAX for both the object and result.
@@ -531,6 +533,7 @@ export namespace luna::native
         if (!w.Status) CastMatchers(w);
         if (!w.Status) ExceptionFrames(w);
         if (!w.Status) Startup(w);
+        if (!w.Status) Shutdown(w);
         return !w.Status;
     }
 
@@ -595,7 +598,7 @@ export namespace luna::native
                     !w.Files[symbol.ModuleId].Input &&
                     EmptyInitializer(w, symbol.Init) && !NeedsInitialization(w, symbol.TypeId))
                     continue;
-                if (((symbol.Flags & External) && symbol.Init) || RuntimeScalar(w, symbol))
+                if (((symbol.Flags & External) && symbol.Init) || RootGlobal(w, symbol))
                     defined = GlobalLabel(w, i);
             }
             if (!w.Pending && !defined) return Fail(w, "no exported definitions in object");

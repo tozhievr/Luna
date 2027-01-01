@@ -269,6 +269,16 @@ export namespace luna::native
         return w.Names[target].Kind == Routine && !(w.Routines[w.Names[target].Offset].Flags & Immediate);
     }
 
+    auto RootGlobal(Workspace& w, const Symbol& item) noexcept -> bool
+    {
+        if (RuntimeScalar(w, item)) return true;
+        if (!w.StaticCleanup || item.Kind != Global || item.Linked || !item.Name ||
+            !w.Files[item.ModuleId].Input || ((item.Flags & External) && !item.Init) ||
+            w.Regions[item.Scope].Record || (item.Scope != 1 && !w.Regions[item.Scope].Owner))
+            return false;
+        return Nontrivial(w, item.TypeId);
+    }
+
     auto GlobalLabel(Workspace& w, Id id) noexcept -> Id;
 
     // Static pointers stay symbolic until the final link. This covers data
@@ -408,6 +418,11 @@ export namespace luna::native
         }
         Complete(w, symbol.TypeId);
         if (!type.Size) return Fail(w, "incomplete global object");
+        if (w.StaticCleanup && symbol.Kind == Global && Nontrivial(w, symbol.TypeId))
+        {
+            symbol.FiniFunction = LabelId(w);
+            w.PendingCleanup = true;
+        }
         if (symbol.Kind == Constant && type.Size <= 8 && type.Kind != PointerType)
         {
             Id offset = ConstantBytes(w, type.Size, type.Align);
@@ -468,7 +483,7 @@ export namespace luna::native
         // storage in every translation unit. A common symbol has no section,
         // so all references bind by name, including in its defining object.
         if ((w.Options & ObjectFile) && (symbol.Flags & External) && (symbol.Flags & Inline)
-            && empty && !dynamic && symbol.Init && !(symbol.Flags & Static))
+            && empty && !dynamic && symbol.Init && !(symbol.Flags & Static) && !symbol.FiniFunction)
         {
             if ((w.Options & WindowsHost) && alignment > 16)
                 return Fail(w, "COFF common data alignment exceeds 16 bytes");

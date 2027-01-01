@@ -89,6 +89,7 @@ export namespace luna::native
     auto LinuxObject(Workspace& w, bool runtime) noexcept -> bool
     {
         w.CodeSize = ObjectStart;
+        w.StaticCleanup = true;
         if (runtime) LinuxRuntime(w);
         return !w.Status && Program(w, w.CodeSize);
     }
@@ -109,25 +110,35 @@ export namespace luna::native
                 w.Shapes[w.Shapes[argv].Base].Base != Char) return Fail(w, "invalid main parameters");
         }
         w.CodeSize = 4096;
+        w.StaticCleanup = true;
         w.InitLabel = LabelId(w);
         LinuxRuntime(w);
         // Even an unread global can have observable initialization effects.
         for (Id i = 1; i <= w.Symbols && !w.Status; ++i)
         {
-            if (RuntimeScalar(w, w.Names[i])) GlobalLabel(w, i);
+            if (RootGlobal(w, w.Names[i])) GlobalLabel(w, i);
         }
+        Id mainLabel = Schedule(w, mainId);
+        if (!FinishProgram(w)) return false;
         w.Entry = w.CodeSize;
         One(w, 0xe8);
         Relative(w, w.InitLabel);
         Emit(w, 0x243c8b48, 4); // mov rdi,[rsp]
         Emit(w, 0x0824748d48ull, 5); // lea rsi,[rsp+8]
         One(w, 0xe8);
-        Relative(w, Schedule(w, mainId));
-        Emit(w, 0xc789, 2); // mov edi,eax
+        Relative(w, mainLabel);
+        if (w.FiniLabel)
+        {
+            Emit(w, 0xc389, 2); // mov ebx,eax
+            One(w, 0xe8);
+            Relative(w, w.FiniLabel);
+            Emit(w, 0xdf89, 2); // mov edi,ebx
+        }
+        else Emit(w, 0xc789, 2); // mov edi,eax
         One(w, 0xb8);
         Emit(w, 60, 4);
         Emit(w, 0x0b0f050f, 4); // exit, ud2
-        return FinishProgram(w);
+        return !w.Status;
     }
 
     auto LinuxSegment(Workspace& w, Id index, Id flags, Id start, Id bytes, Id span) noexcept -> void
