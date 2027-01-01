@@ -588,7 +588,14 @@ export namespace luna::native
             for (Id i = 1; i <= w.Symbols && !w.Status; ++i)
             {
                 const auto& symbol = w.Names[i];
-                if (symbol.Kind == Global && (((symbol.Flags & External) && symbol.Init) || RuntimeScalar(w, symbol)))
+                if (symbol.Kind != Global) continue;
+                // Imported, zero-initialized inline data is emitted on use.
+                // Merely importing a module should not allocate its buffers.
+                if ((symbol.Flags & Inline) && (symbol.Flags & External) && symbol.Init &&
+                    !w.Files[symbol.ModuleId].Input &&
+                    EmptyInitializer(w, symbol.Init) && !NeedsInitialization(w, symbol.TypeId))
+                    continue;
+                if (((symbol.Flags & External) && symbol.Init) || RuntimeScalar(w, symbol))
                     defined = GlobalLabel(w, i);
             }
             if (!w.Pending && !defined) return Fail(w, "no exported definitions in object");

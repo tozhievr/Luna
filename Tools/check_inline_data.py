@@ -42,6 +42,14 @@ def check(folder, driver):
             subprocess.run(['ld64.lld', '-arch', 'x86_64', '-platform_version', 'macos',
                             '11.0', '11.0', '-e', '_Part1', '-o', 'test.mac', *parts],
                            cwd=folder, check=True)
+    (folder / 'Store.ixx').write_text(
+        'export module Store; export extern "C" inline int counters[256]{};')
+    for read in ('42', 'counters[0]'):
+        path = folder / 'use.o'
+        execute(folder, driver, '-I', folder, '-c', '-e',
+                'import Store; extern "C" int get() {return ' + read + ';}', '-o', path)
+        symbols = subprocess.check_output(['llvm-nm', path])
+        assert (b' C counters' in symbols) == (read != '42'), symbols
     print('Inline data shared on Linux, common symbols in ELF, COFF and Mach-O')
 
 
