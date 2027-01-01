@@ -1643,6 +1643,13 @@ def check(folder, driver):
         constexpr int f(){X a{},b{42};return &(a=b)==&a?a.i:0;}
         static_assert(f()==42);int main(){return f();}""")
 
+    program("""constexpr int f(bool b){int a=2,c=3;(b?a:c)=40;return a+c;}
+        static_assert(f(false)==42);int main(){return f(false);}""")
+    accepts("""constexpr int factorial(int n){return n ? n*factorial(n-1) : 1;}
+        constexpr int test(){int i=0;int n=false?++i:++i;return i+n;}
+        static_assert(factorial(5)==120 && test()==2);
+        static_assert((true ? 2 : 3.5)==2.0 && (false ? true ? 7 : 1/0 : 42)==42);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

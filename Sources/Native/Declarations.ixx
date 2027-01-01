@@ -659,7 +659,32 @@ export namespace luna::native
         Id op = Kind(w);
         bool prefix = Take(w, PlusPlus) || Take(w, MinusMinus);
         bool indirect = Take(w, '*');
-        Id id = Qualified(w);
+        Id id = 0;
+        if (Take(w, '('))
+        {
+            Id start = w.Position;
+            Id source = 0;
+            Word condition = w.Stream[start + 1].Kind == ')' ? 0 : ConstExpr(w, 3, false, &source);
+            if (Take(w, '?'))
+            {
+                Id yes = Qualified(w);
+                Need(w, ':');
+                Id no = Qualified(w);
+                if (!yes || !no || w.Names[yes].TypeId != w.Names[no].TypeId)
+                {
+                    Fail(w, "conditional assignment requires compatible lvalues");
+                    return;
+                }
+                id = ConstTruth(w, condition, source) ? yes : no;
+            }
+            else
+            {
+                w.Position = start;
+                id = Qualified(w);
+            }
+            Need(w, ')');
+        }
+        else id = Qualified(w);
         while (Take(w, '.'))
         {
             const auto& object = w.Names[id];
@@ -4444,11 +4469,18 @@ export namespace luna::native
     {
         Id start = w.Position;
         Id depth = 0;
+        Id conditional = 0;
         while (Kind(w))
         {
             Id op = Kind(w);
-            if (op == ';' || op == ')' || op == ']' || op == '}' || op == ':') break;
-            if (!depth && (op == ',' || (angle && (op == '>' || op == ShiftRight)))) break;
+            if (op == ';' || op == ')' || op == ']' || op == '}') break;
+            if (op == ':')
+            {
+                if (!conditional) break;
+                --conditional;
+            }
+            if (!depth && !conditional && (op == ',' || (angle && (op == '>' || op == ShiftRight)))) break;
+            if (op == '?' && prec < 2) ++conditional;
             Id level = Precedence(op);
             if (!depth && level && level <= prec) break;
             if (op == '<' && w.Position > start && w.Stream[w.Position - 1].Kind == Identifier)
@@ -4473,6 +4505,36 @@ export namespace luna::native
         if (w.Position == start) Fail(w, "missing operand of logical operator");
     }
 
+    // Recover arithmetic types of simple operands without reading an
+    // object, invoking a function or evaluating a discarded expression.
+    auto SkipConditionalArm(Workspace& w, bool angle) noexcept -> Id
+    {
+        Id first = w.Position;
+        SkipLogicalOperand(w, 1, angle);
+        Id end = w.Position;
+        if (w.Status) return 0;
+        while (w.Stream[first].Kind == '(' && w.Stream[first].Link + 1 == end)
+        {
+            ++first;
+            --end;
+        }
+        if (first + 1 != end) return 0;
+        const auto& token = w.Stream[first];
+        if (token.Kind == Identifier)
+        {
+            if (Is(w, first, "true") || Is(w, first, "false")) return Boolean;
+            Id symbol = Lookup(w, w.ScopeId, token.Link);
+            return w.Names[symbol].TypeId;
+        }
+        if (token.Kind != Literal && token.Kind != Character) return 0;
+        Id saved = w.Position;
+        w.Position = first;
+        Id type = 0;
+        Number(w, type);
+        w.Position = saved;
+        return type;
+    }
+
     auto EvaluateConstant(Workspace& w, Id minimum, bool angle, Id* resultType) noexcept -> Word
     {
         Id left = Int;
@@ -4486,16 +4548,17 @@ export namespace luna::native
             ++w.Position;
             if (op == '?')
             {
-                Id a = 0;
-                Id b = 0;
-                auto yes = ConstExpr(w, 2, false, &a);
+                bool selected = ConstTruth(w, value, left);
+                Id source = 0;
+                Id other = 0;
+                if (selected) value = ConstExpr(w, 2, false, &source);
+                else other = SkipConditionalArm(w, false);
                 Need(w, ':');
-                auto no = ConstExpr(w, 2, angle, &b);
-                Id result = a == b ? a : Common(w, a, b);
+                if (selected) other = SkipConditionalArm(w, angle);
+                else value = ConstExpr(w, 2, angle, &source);
+                Id result = !other || other == source ? source : Common(w, source, other);
                 if (resultType) *resultType = result;
-                if (Floating(left)) value = ConstantCast(w, value, left, Boolean);
-                if (!Floating(result)) return value ? yes : no;
-                return value ? ConstantCast(w, yes, a, result) : ConstantCast(w, no, b, result);
+                return result == source ? value : ConstantCast(w, value, source, result);
             }
             if (op == Both || op == Either)
             {
