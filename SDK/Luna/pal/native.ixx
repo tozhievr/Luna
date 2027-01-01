@@ -12,6 +12,10 @@ export namespace luna::pal::native
     extern "C" long luna_mmap(void*, usize, long, long, long, long);
     extern "C" long luna_mprotect(void*, usize, long);
     extern "C" long luna_munmap(void*, usize);
+    extern "C" long luna_thread(void*, u32*);
+    extern "C" long luna_futex(u32*, long, u32, const void*, u32*, u32);
+    extern "C" long luna_gettid();
+    extern "C" long luna_yield();
 
     inline auto protection(page_prot prot) noexcept -> long
     {
@@ -106,5 +110,59 @@ export namespace luna::pal::native
         for (usize i = 0; i < count; ++i) dst[i] = src[i];
         heap_free(address);
         return result;
+    }
+
+    struct thread_state
+    {
+        u32 tid;
+        usize size;
+    };
+
+    inline auto thread_spawn(thread_entry_fn fn, void* arg, usize bytes) noexcept -> thread_handle
+    {
+        thread_handle th{};
+        if (!fn || bytes > ~usize(0) - 12288u) return th;
+        if (!bytes) bytes = 1024u * 1024u;
+        if (bytes < 16384u) bytes = 16384u;
+        auto region = alloc_pages(bytes + 8192u, page_prot::read_write);
+        if (!region.base) return th;
+        auto* state = static_cast<thread_state*>(region.base);
+        state->size = region.size;
+        auto* guard = static_cast<u8*>(region.base) + 4096u;
+        if (luna_mprotect(guard, 4096u, 0) != 0)
+        {
+            luna_munmap(region.base, region.size);
+            return th;
+        }
+        auto* stack = reinterpret_cast<uptr*>(static_cast<u8*>(region.base) + region.size) - 2;
+        stack[0] = reinterpret_cast<uptr>(fn);
+        stack[1] = reinterpret_cast<uptr>(arg);
+        long tid = luna_thread(stack, &state->tid);
+        if (tid < 0)
+        {
+            luna_munmap(region.base, region.size);
+            return th;
+        }
+        th.handle = state;
+        th.id = static_cast<u64>(tid);
+        return th;
+    }
+
+    inline auto thread_join(thread_handle& th) noexcept -> pal_status
+    {
+        if (!th.handle || th.id == static_cast<u64>(luna_gettid())) return pal_status::invalid_arg;
+        auto* state = static_cast<thread_state*>(th.handle);
+        for (;;)
+        {
+            u32 tid = __atomic_load_n(&state->tid, __ATOMIC_ACQUIRE);
+            if (!tid) break;
+            // The kernel wakes this shared futex after the thread has exited.
+            long result = luna_futex(&state->tid, 0, tid, nullptr, nullptr, 0);
+            if (result < 0 && result != -4 && result != -11) return pal_status::io_error;
+        }
+        if (luna_munmap(state, state->size) != 0) return pal_status::io_error;
+        th.handle = nullptr;
+        th.id = 0;
+        return pal_status::ok;
     }
 }

@@ -91,6 +91,46 @@ int main()
 }
 """
 
+WORKERS = """import pal.thread;
+import pal.io;
+
+void update(void* context) noexcept
+{
+    auto* count = static_cast<unsigned*>(context);
+    for (unsigned i = 0; i < 10000; ++i) ++*count;
+}
+
+int main()
+{
+    unsigned counts[8]{};
+    luna::pal::thread_handle workers[8]{};
+    for (int i = 0; i < 8; ++i)
+    {
+        workers[i] = luna::pal::thread_spawn(&update, &counts[i]);
+        if (!workers[i].valid()) return 1;
+    }
+    for (int i = 0; i < 8; ++i)
+    {
+        if (!luna::pal::pal_ok(luna::pal::thread_join(workers[i]))) return 2;
+        if (workers[i].valid() || counts[i] != 10000) return 3;
+    }
+    luna::pal::open_flags flags{};
+    flags.write = true;
+    flags.create = true;
+    flags.read = true;
+    flags.truncate = true;
+    luna::pal::file_handle file{};
+    if (!luna::pal::pal_ok(luna::pal::open_file("sample.bin", flags, file))) return 4;
+    unsigned long long n = 0;
+    if (!luna::pal::pal_ok(luna::pal::write_file_at(file, 8192, counts, 32, n)) || n != 32) return 5;
+    if (!luna::pal::pal_ok(luna::pal::file_size(file, n)) || n != 8224) return 6;
+    unsigned result = 0;
+    if (!luna::pal::pal_ok(luna::pal::read_file_at(file, 8196, &result, 4, n)) || n != 4 || result != 10000) return 7;
+    if (!luna::pal::pal_ok(luna::pal::close_file(file))) return 8;
+    return 0;
+}
+"""
+
 TERMINATE = """import std;
 extern "C" long luna_exit(long code);
 int n = 1;
@@ -127,6 +167,8 @@ def check(folder, driver, all_modules):
         run(*level, '--check', 'Vector.cpp')
     (folder / 'Memory.cpp').write_text(MEMORY)
     program('Memory.cpp')
+    (folder / 'Workers.cpp').write_text(WORKERS)
+    program('Workers.cpp')
     if not all_modules:
         return
     modules = sorted((ROOT / 'SDK/Luna').rglob('*.ixx'))

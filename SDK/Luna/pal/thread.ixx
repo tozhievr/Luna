@@ -5,6 +5,7 @@
 */
 
 export import pal.config;
+import pal.native;
 import pal.winnt.core;
 
 export namespace luna::pal
@@ -15,12 +16,14 @@ export namespace luna::pal
         usize stack_bytes = 0u
     ) noexcept -> thread_handle
     {
-        return winnt::thread_spawn(fn, arg, stack_bytes);
+        if constexpr (__luna_platform_type() == 2) return native::thread_spawn(fn, arg, stack_bytes);
+        else return winnt::thread_spawn(fn, arg, stack_bytes);
     }
 
     [[nodiscard]] inline auto thread_join(thread_handle& th) noexcept -> pal_status
     {
-        return winnt::thread_join(th);
+        if constexpr (__luna_platform_type() == 2) return native::thread_join(th);
+        else return winnt::thread_join(th);
     }
 
     [[nodiscard]] inline auto thread_detach(thread_handle& th) noexcept -> pal_status

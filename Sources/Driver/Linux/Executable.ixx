@@ -10,6 +10,28 @@ export namespace luna::native
 {
     constexpr Id LinuxBase = 0x400000;
 
+    // clone switches stacks before returning to the child. The parent
+    // prepares two words there, an entry point and its context pointer.
+    auto LinuxThread(Workspace& w) noexcept -> void
+    {
+        Emit(w, 0xf28948, 3); // parent_tid = tid
+        Emit(w, 0xf28949, 3); // child_tid = tid
+        Emit(w, 0xfe8948, 3); // child_stack = stack
+        One(w, 0xbf);
+        // VM, FS, FILES, SIGHAND, THREAD, SYSVSEM, PARENT_SETTID, CHILD_CLEARTID
+        Emit(w, 0x350f00, 4);
+        One(w, 0xb8);
+        Emit(w, 56, 4);
+        Emit(w, 0x050f, 2);
+        Emit(w, 0xc08548, 3);
+        Emit(w, 0xc30174, 3); // return tid or negative errno to the parent
+        Emit(w, 0xd0ff5f58u, 4); // pop rax; pop rdi; call rax
+        Emit(w, 0xff31, 2);
+        One(w, 0xb8);
+        Emit(w, 60, 4); // SYS_exit ends this thread and clears its tid
+        Emit(w, 0x0b0f050f, 4);
+    }
+
     // Linux executables and objects that explicitly opt in. The symbols
     // stay local so different module providers can be linked together.
     // Linux expects argument four in R10. Negative errno is returned unchanged.
@@ -41,6 +63,14 @@ export namespace luna::native
             else if (fn.Count == 1 && Is(w, name, "luna_exit")) number = 60;
             else if (fn.Count == 4 && Is(w, name, "luna_wait4")) number = 61;
             else if (!fn.Count && Is(w, name, "luna_gettid")) number = 186;
+            else if (fn.Count == 2 && Is(w, name, "luna_thread"))
+            {
+                fn.Label = LabelId(w);
+                Here(w, fn.Label);
+                LinuxThread(w);
+                continue;
+            }
+            else if (fn.Count == 6 && Is(w, name, "luna_futex")) number = 202;
             else if (fn.Count == 2 && Is(w, name, "luna_clock_gettime")) number = 228;
             else if (fn.Count == 3 && Is(w, name, "luna_getrandom")) number = 318;
             else if (fn.Count == 4 && Is(w, name, "luna_pkey_mprotect")) number = 329;
