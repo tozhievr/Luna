@@ -1894,6 +1894,54 @@ def check(folder, driver):
         return text[5]=='f' && longText[35]=='9' ? 42 : 3;
     }""")
 
+    diamond = """
+        struct A { int x = 1; };
+        struct B : virtual A { int b = 2; };
+        struct C : public virtual A { int c = 3; };
+        struct D : B, C { int d = 4; };
+    """
+    for revision in (26, 29):
+        program(diamond + """
+            constexpr int initial() { D v; return v.x + v.b + v.c + v.d; }
+            static_assert(initial() == 10);
+            static_assert(!__is_aggregate(D) && !__is_trivially_copyable(D));
+            int main() {
+                D v[3]; v[1].B::x = 42;
+                B* b = &v[1]; C* c = &v[1];
+                A* left = b; A* right = c;
+                C* empty = nullptr; A* nil = empty;
+                if (left != right || nil || v[2].x != 1) return 1;
+                C copy = v[1]; v[1].x = 11;
+                if (copy.x != 42 || copy.c != 3) return 2;
+                *c = copy;
+                A slice = v[1];
+                D complete = v[1]; v[1].x = 17;
+                if (complete.C::x != 42 || slice.x != 42) return 3;
+                v[1] = complete;
+                return left->x;
+            }
+        """, revision=revision)
+        program("""
+            int side_effects;
+            struct A { int x; A(int n) : x(n) {} ~A() { ++side_effects; } };
+            struct B : virtual A { B() : A(++side_effects) {} };
+            struct C : virtual A { C() : A(++side_effects) {} };
+            struct D : B, C { D(int n) : A(n) {} D() : D(42) {} };
+            int main() {
+                { D d; if (side_effects || d.x != 42) return 1; }
+                return side_effects == 1 ? 42 : 2;
+            }
+        """, revision=revision)
+        program("""
+            struct A { int x; A(int n = 1) : x(n) {} };
+            struct B : virtual A { B() : A(5) {} };
+            struct C : virtual B { C() : B(), A(42) {} };
+            int main() { C v; B* b = &v; B u = v; return b->x == 42 ? u.x : 0; }
+        """, revision=revision)
+        rejects(diamond + "int main() { A v; B* b = static_cast<B*>(&v); }", revision)
+        rejects(diamond + "struct E : D, A {}; int main() { E v; A* a = &v; }", revision)
+        rejects(diamond + "struct E : B { virtual int f() { return 0; } };", revision)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

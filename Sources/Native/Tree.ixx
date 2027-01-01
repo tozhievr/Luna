@@ -113,11 +113,21 @@ export namespace luna::native
         Id source = w.Shapes[w.Tree[pointer].TypeId].Base;
         if (!source || !owner || source == owner) return pointer;
         Id result = PointerTo(w, owner);
-        Id delta = BasePosition(w, source, owner);
-        if (delta == 0xffffffffu)
+        auto path = LocateBase(w, source, owner);
+        Id delta = path.Offset;
+        if (path.Shared)
         {
-            Id back = BasePosition(w, owner, source);
-            delta = back == 0xffffffffu ? 0 : 0u - back;
+            Id link = SharedSlot(w, path.Root, path.Shared);
+            if (!link || path.Matches != 1) return Fail(w, "ambiguous virtual base adjustment");
+            Id node = Make(w, AdjustNode, result, pointer, delta - w.Names[link].Offset);
+            w.Tree[node].Value = link;
+            return node;
+        }
+        if (!path.Matches)
+        {
+            auto back = LocateBase(w, owner, source);
+            if (back.Shared) return Fail(w, "invalid downcast through a virtual base");
+            delta = back.Matches ? 0u - back.Offset : 0;
         }
         if (!delta) return Make(w, ReinterpretNode, result, pointer);
         return Make(w, AdjustNode, result, pointer, delta);

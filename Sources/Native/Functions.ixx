@@ -122,7 +122,22 @@ export namespace luna::native
             w.Position = saved;
             return;
         }
-        if (record.Base)
+        if (record.VirtualBases)
+        {
+            Id done = SkipSharedBases(w, fn.Owner);
+            for (Id i = record.VirtualBases; i && !w.Status; i = w.Names[i].Member)
+            {
+                const auto& entry = w.Names[i];
+                Id init = BaseInitializer(w, fn, entry.TypeId);
+                Generate(w, Variable(w, w.Self));
+                Offset(w, entry.Offset);
+                Initialize(w, entry.TypeId, init, false, true);
+                w.ConstructedVirtual = i;
+                FinishExpression(w);
+            }
+            Here(w, done);
+        }
+        if (record.Base && !record.VirtualBase)
         {
             Id init = BaseInitializer(w, fn, record.Base);
             Generate(w, Variable(w, w.Self));
@@ -136,6 +151,7 @@ export namespace luna::native
             const auto& field = w.Names[id];
             if (field.Flags & SecondaryBase)
             {
+                if (field.VirtualBase) continue;
                 Id init = BaseInitializer(w, fn, field.TypeId);
                 Generate(w, Variable(w, w.Self));
                 Offset(w, field.Offset);
@@ -220,6 +236,7 @@ export namespace luna::native
         Here(w, fn.Label);
         w.ExceptionTarget = 0;
         w.ConstructedField = 0;
+        w.ConstructedVirtual = 0;
         w.ConstructedBase = false;
         if (ProtectedCall(w, fn))
         {

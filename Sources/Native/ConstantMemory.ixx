@@ -168,11 +168,19 @@ export namespace luna::native
         return false;
     }
 
-    auto ReserveMembers(Workspace& w, Id object, Id type, Id& last) noexcept -> void
+    auto ReserveMembers(Workspace& w, Id object, Id type, Id& last, bool flatten) noexcept -> void
     {
-        if (w.Shapes[type].Base) ReserveMembers(w, object, w.Shapes[type].Base, last);
-        for (Id field = w.Shapes[type].First; field && !w.Status; field = w.Names[field].Member)
+        const auto& shape = w.Shapes[type];
+        if (shape.Base && !shape.VirtualBase) ReserveMembers(w, object, shape.Base, last, flatten);
+        for (Id field = shape.First; field && !w.Status; field = w.Names[field].Member)
         {
+            const auto& item = w.Names[field];
+            if (item.VirtualBase) continue;
+            if (flatten && (item.Flags & SecondaryBase))
+            {
+                ReserveMembers(w, object, item.TypeId, last, true);
+                continue;
+            }
             Id part = Declare(w, w.ScopeId, 0, Constant, w.Names[field].TypeId, 0);
             w.Names[part].Previous = field;
             if (last) w.Names[last].Member = part;
@@ -185,7 +193,12 @@ export namespace luna::native
     {
         Id object = Declare(w, w.ScopeId, 0, Constant, type, 0);
         Id last = 0;
-        ReserveMembers(w, object, type, last);
+        // The evaluator identifies fields by declaration. Reserve inherited
+        // fields of a shared base exactly once, before the ordinary bases.
+        Id shared = w.Shapes[type].VirtualBases;
+        for (Id i = shared; i && !w.Status; i = w.Names[i].Member)
+            ReserveMembers(w, object, w.Names[i].TypeId, last, true);
+        ReserveMembers(w, object, type, last, shared != 0);
         return object;
     }
 

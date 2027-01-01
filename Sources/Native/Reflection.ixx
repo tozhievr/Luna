@@ -233,7 +233,8 @@ export namespace luna::native
             return record && !(shape.Flags & UnionType) && !shape.First && !shape.Base && !shape.DispatchCount;
         if (Is(w, name, "is_polymorphic_type")) return record && shape.DispatchCount;
         if (Is(w, name, "is_aggregate_type"))
-            return array || (record && !(shape.Flags & NonPublic) && !shape.Constructor && !shape.DispatchCount);
+            return array || (record && !(shape.Flags & NonPublic) && !shape.Constructor && !shape.DispatchCount &&
+                             !shape.VirtualBases);
         if (Is(w, name, "has_virtual_destructor"))
             return record && shape.Destructor && (w.Routines[shape.Destructor].Flags & Virtual);
         return Fail(w, "unsupported reflection query");
@@ -245,7 +246,7 @@ export namespace luna::native
         if (shape.Kind == ArrayType) return StandardLayout(w, shape.Base);
         if (shape.Kind != RecordType)
             return shape.Kind != VoidType && shape.Kind != FunctionType && shape.Kind != ReferenceType;
-        if (shape.DispatchCount || !shape.Size) return false;
+        if (shape.DispatchCount || shape.VirtualBases || !shape.Size) return false;
         bool data = false;
         bool inherited = false;
         Id access = 0;

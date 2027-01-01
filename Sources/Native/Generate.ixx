@@ -337,6 +337,20 @@ export namespace luna::native
         Emit(w, 0, 4);
     }
 
+    // Branch around construction and unwinding of virtual bases in a
+    // subobject constructor. The marker belongs to this subobject.
+    auto SkipSharedBases(Workspace& w, Id owner) noexcept -> Id
+    {
+        Id done = LabelId(w);
+        FrameLoad(w, ULong, w.Names[w.Self].Offset);
+        Emit(w, 0xb880, 2); // cmp byte [rax+marker],0
+        Emit(w, w.Shapes[owner].RootMarker, 4);
+        One(w, 0);
+        Emit(w, 0x840f, 2);
+        Relative(w, done);
+        return done;
+    }
+
     // On constructor failure the complete object never became live.
     // Unwind its fully initialized subobjects in reverse declaration order.
     auto CancelConstruction(Workspace& w) noexcept -> void
@@ -348,21 +362,45 @@ export namespace luna::native
             // The target constructor completed. A throw in the delegating
             // body destroys the whole object, including its destructor body.
             FrameLoad(w, ULong, w.Names[w.Self].Offset);
-            Destroy(w, fn.Owner);
+            if (w.Shapes[fn.Owner].VirtualBases)
+            {
+                Id nested = SkipSharedBases(w, fn.Owner);
+                Id done = LabelId(w);
+                Destroy(w, fn.Owner);
+                One(w, 0xe9);
+                Relative(w, done);
+                Here(w, nested);
+                Destroy(w, fn.Owner, true);
+                Here(w, done);
+            }
+            else Destroy(w, fn.Owner);
             return;
         }
         for (Id i = w.ConstructedField; i && !w.Status; i = w.Names[i].Previous)
         {
             const auto& field = w.Names[i];
-            if (!Nontrivial(w, field.TypeId)) continue;
+            if (field.VirtualBase || !Nontrivial(w, field.TypeId)) continue;
             FrameLoad(w, ULong, w.Names[w.Self].Offset);
             Offset(w, field.Offset);
-            Destroy(w, field.TypeId);
+            Destroy(w, field.TypeId, (field.Flags & SecondaryBase) != 0);
         }
         if (w.ConstructedBase)
         {
             FrameLoad(w, ULong, w.Names[w.Self].Offset);
-            Destroy(w, w.Shapes[fn.Owner].Base);
+            Destroy(w, w.Shapes[fn.Owner].Base, true);
+        }
+        if (w.ConstructedVirtual)
+        {
+            Id done = SkipSharedBases(w, fn.Owner);
+            for (Id i = w.ConstructedVirtual; i && !w.Status; i = w.Names[i].Previous)
+            {
+                const auto& entry = w.Names[i];
+                if (!Nontrivial(w, entry.TypeId)) continue;
+                FrameLoad(w, ULong, w.Names[w.Self].Offset);
+                Offset(w, entry.Offset);
+                Destroy(w, entry.TypeId, true);
+            }
+            Here(w, done);
         }
     }
 
@@ -373,7 +411,7 @@ export namespace luna::native
         const auto& handler = w.Handlers[w.ActiveHandler];
         Id depth = w.Depth;
         AdjustStack(w, depth, false);
-        bool cancel = !w.ActiveHandler && (w.ConstructedField || w.ConstructedBase);
+        bool cancel = !w.ActiveHandler && (w.ConstructedField || w.ConstructedBase || w.ConstructedVirtual);
         if (w.CleanupCount > handler.Depth || w.TemporaryCount || cancel || w.AllocationGuard)
         {
             Push(w);
@@ -637,11 +675,44 @@ export namespace luna::native
         return first;
     }
 
+    // RAX holds the complete object throughout the walk. Each base
+    // uses signed displacements relative to its own address, even when
+    // a shared subobject is located before it in the complete object.
+    auto InstallBaseLinks(Workspace& w, Id root, Id type, Id offset) noexcept -> void
+    {
+        const auto& shape = w.Shapes[type];
+        if (!shape.VirtualBases) return;
+        Emit(w, 0x80c6, 2); // mov byte [rax+marker],isRoot
+        Emit(w, offset + shape.RootMarker, 4);
+        One(w, root == type);
+        for (Id i = shape.VirtualBases; i && !w.Status; i = w.Names[i].Member)
+        {
+            const auto& item = w.Names[i];
+            Id target = VirtualPosition(w, root, item.TypeId);
+            Emit(w, 0x80c7, 2); // mov dword [rax+slot],displacement
+            Emit(w, offset + item.Value, 4);
+            Emit(w, target - offset, 4);
+        }
+        if (shape.Base && !shape.VirtualBase) InstallBaseLinks(w, root, shape.Base, offset);
+        for (Id i = shape.First; i && (w.Names[i].Flags & SecondaryBase); i = w.Names[i].Member)
+        {
+            const auto& field = w.Names[i];
+            if (!field.VirtualBase) InstallBaseLinks(w, root, field.TypeId, offset + field.Offset);
+        }
+    }
+
+    auto CompleteLinks(Workspace& w, Id type) noexcept -> void
+    {
+        InstallBaseLinks(w, type, type, 0);
+        for (Id i = w.Shapes[type].VirtualBases; i && !w.Status; i = w.Names[i].Member)
+            InstallBaseLinks(w, type, w.Names[i].TypeId, w.Names[i].Offset);
+    }
+
     auto InitializeMember(Workspace& w, const Symbol& field, Id value, bool zero) noexcept -> void
     {
         if (!field.BitWidth)
         {
-            Initialize(w, field.TypeId, value, zero);
+            Initialize(w, field.TypeId, value, zero, (field.Flags & SecondaryBase) != 0);
             return;
         }
         if (w.Tree[value].Op == ListNode)
@@ -726,15 +797,62 @@ export namespace luna::native
         FixedBytes(w, end - first, false);
     }
 
-    auto ImplicitTransfer(Workspace& w, Id type, Id init, bool assign) noexcept -> void
+    // Copy only the non-virtual portion of this subobject. The destination
+    // may belong to a different complete type and must keep its own links.
+    auto TransferPrefix(Workspace& w, Id dest, Id src, Id type, Id offset,
+                        bool moving, bool assign) noexcept -> void
+    {
+        const auto& shape = w.Shapes[type];
+        if (!shape.VirtualBases)
+        {
+            if (TrivialCopy(w, type)) TrivialRange(w, dest, src, offset, offset + shape.Size);
+            else MemberTransfer(w, dest, src, type, offset, moving, assign);
+            return;
+        }
+        if (shape.Base && !shape.VirtualBase)
+            TransferPrefix(w, dest, src, shape.Base, offset, moving, assign);
+        for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
+        {
+            const auto& field = w.Names[id];
+            if (field.VirtualBase) continue;
+            Id part = offset + field.Offset;
+            if (field.Flags & SecondaryBase)
+                TransferPrefix(w, dest, src, field.TypeId, part, moving, assign);
+            else if (w.Shapes[field.TypeId].Kind == ReferenceType || TrivialCopy(w, field.TypeId))
+                TrivialRange(w, dest, src, part, part + w.Shapes[field.TypeId].Size);
+            else MemberTransfer(w, dest, src, field.TypeId, part, moving, assign);
+        }
+    }
+
+    auto SharedAddress(Workspace& w, Id object, Id slot) noexcept -> Id
+    {
+        Id type = w.Names[slot].TypeId;
+        Id address = Make(w, AdjustNode, PointerTo(w, type), Variable(w, object), 0);
+        w.Tree[address].Value = slot;
+        Generate(w, address);
+        return SaveAddress(w, type);
+    }
+
+    auto ImplicitTransfer(Workspace& w, Id type, Id init, bool assign, bool base = false) noexcept -> void
     {
         const auto& shape = w.Shapes[type];
         Push(w);
         Id dest = SaveAddress(w, type);
+        if (shape.VirtualBases && !base && !assign) CompleteLinks(w, type);
         Generate(w, init);
         Id src = SaveAddress(w, type);
         bool moving = !Stable(w, init);
-        if (shape.Kind == ArrayType)
+        if (shape.VirtualBases)
+        {
+            for (Id i = base ? 0 : shape.VirtualBases; i && !w.Status; i = w.Names[i].Member)
+            {
+                Id target = SharedAddress(w, dest, i);
+                Id source = SharedAddress(w, src, i);
+                TransferPrefix(w, target, source, w.Names[i].TypeId, 0, moving, assign);
+            }
+            TransferPrefix(w, dest, src, type, 0, moving, assign);
+        }
+        else if (shape.Kind == ArrayType)
         {
             // Emit one loop body even for large arrays of owning objects.
             if (shape.Count)
@@ -915,11 +1033,20 @@ export namespace luna::native
             init = Make(w, ListNode, type, arg);
             list = true;
         }
+        if (shape.Kind == RecordType && init && !list)
+        {
+            Id source = w.Tree[init].TypeId;
+            if (!SameValueType(w, source, type) && DerivedFrom(w, source, type))
+            {
+                if (!CheckBasePath(w, source, type)) return;
+                init = Dereference(w, AdjustPointer(w, AddressOf(w, init), type));
+            }
+        }
         if (aggregate && init && !list && SameValueType(w, w.Tree[init].TypeId, type) &&
             (w.Tree[init].Flags & LValue) && !(shape.Flags & UnionType) &&
             !TrivialCopy(w, type))
         {
-            ImplicitTransfer(w, type, init, false);
+            ImplicitTransfer(w, type, init, false, base);
             return;
         }
         if (shape.Kind == ReferenceType && list && !w.Tree[init].TypeId &&
@@ -960,7 +1087,12 @@ export namespace luna::native
             return;
         }
         Push(w);
-        if (zero && !EmptyObject(shape)) Clear(w, shape.Size);
+        if (zero && !EmptyObject(shape)) Clear(w, base ? BaseExtent(shape) : shape.Size);
+        if (shape.VirtualBases && !base)
+        {
+            Emit(w, 0x24048b48, 4); // reload complete object
+            CompleteLinks(w, type);
+        }
         Id next = w.Tree[init].Left;
         // Constructor templates produce a routine in their private
         // instantiation scope, so the class can have no ordinary constructor.
@@ -985,6 +1117,17 @@ export namespace luna::native
             Id ctor = Select(w, Find(w, shape.Scope, OperatorBase + '{'), 0);
             if (w.Routines[ctor].Flags & Defaulted) construct = false;
         }
+        if (!construct && !base && shape.VirtualBases)
+        {
+            for (Id i = shape.VirtualBases; i && !w.Status; i = w.Names[i].Member)
+            {
+                const auto& entry = w.Names[i];
+                if (!NeedsInitialization(w, entry.TypeId)) continue;
+                Emit(w, 0x24048b48, 4);
+                Offset(w, entry.Offset);
+                Initialize(w, entry.TypeId, 0, false, true);
+            }
+        }
         if (construct)
         {
             Id temp = FrameSpace(w, PointerTo(w, type));
@@ -1006,7 +1149,7 @@ export namespace luna::native
         }
         else if (shape.Kind == RecordType)
         {
-            if (shape.Base && (next || NeedsInitialization(w, shape.Base)))
+            if (shape.Base && !shape.VirtualBase && (next || NeedsInitialization(w, shape.Base)))
             {
                 Emit(w, 0x24048b48, 4);
                 Id parent = next;
@@ -1043,6 +1186,7 @@ export namespace luna::native
             Id receiver = 0;
             for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
             {
+                if (w.Names[id].VirtualBase) continue;
                 Id selected = id;
                 if (w.Tree[next].Op == DesignatedNode && w.Names[id].AnonymousUnion)
                 {
@@ -1577,6 +1721,12 @@ export namespace luna::native
             Generate(w, node.Left);
             Id done = LabelId(w);
             Branch(w, done, false);
+            if (node.Value)
+            {
+                Emit(w, 0x886348, 3); // movsxd rcx,[rax+slot]
+                Emit(w, w.Names[node.Value].Value, 4);
+                Emit(w, 0xc80148, 3); // add rax,rcx
+            }
             Offset(w, node.Right);
             Here(w, done);
         }

@@ -23,7 +23,7 @@ export namespace luna::native
 
     // Preserve the original address across a destructor call. Destruction
     // proceeds from the most derived object to members and then the base.
-    auto Destroy(Workspace& w, Id type) noexcept -> void
+    auto Destroy(Workspace& w, Id type, bool base = false) noexcept -> void
     {
         if (!Nontrivial(w, type) || w.Status) return;
         const auto& t = w.Shapes[type];
@@ -49,16 +49,25 @@ export namespace luna::native
                 for (Id i = t.Last; i && !w.Status; i = w.Names[i].Previous)
                 {
                     const auto& field = w.Names[i];
-                    if (!Nontrivial(w, field.TypeId)) continue;
+                    if (field.VirtualBase || !Nontrivial(w, field.TypeId)) continue;
                     Emit(w, 0x24048b48, 4);
                     Offset(w, field.Offset);
-                    Destroy(w, field.TypeId);
+                    Destroy(w, field.TypeId, (field.Flags & SecondaryBase) != 0);
                 }
             }
-            if (t.Base && Nontrivial(w, t.Base))
+            if (t.Base && !t.VirtualBase && Nontrivial(w, t.Base))
             {
                 Emit(w, 0x24048b48, 4);
-                Destroy(w, t.Base);
+                Destroy(w, t.Base, true);
+            }
+            // Only the most-derived object owns the shared subobjects.
+            for (Id i = base ? 0 : t.VirtualTail; i && !w.Status; i = w.Names[i].Previous)
+            {
+                const auto& entry = w.Names[i];
+                if (!Nontrivial(w, entry.TypeId)) continue;
+                Emit(w, 0x24048b48, 4);
+                Offset(w, entry.Offset);
+                Destroy(w, entry.TypeId, true);
             }
         }
         Pop(w, 0);

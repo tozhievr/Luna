@@ -490,8 +490,11 @@ export namespace luna::native
                     right = Make(w, TemporaryNode, type, right);
                     w.Tree[right].Slot = FrameSpace(w, type);
                 }
-                else if (offset)
+                else if (!SameValueType(w, source, type))
+                {
+                    if (!CheckBasePath(w, source, type)) return 0;
                     right = Dereference(w, AdjustPointer(w, AddressOf(w, right), type));
+                }
             }
         }
         // Probe non-member operators before converting the operands.
@@ -961,7 +964,7 @@ export namespace luna::native
         if (matches)
         {
             if (matches != 1 || offset == 0xffffffffu) return Fail(w, "inaccessible or ambiguous base");
-            return Make(w, offset ? AdjustNode : ReinterpretNode, type, value, offset);
+            return Make(w, ReinterpretNode, type, AdjustPointer(w, value, target));
         }
         if (!w.Shapes[source].DispatchCount) return Fail(w, "dynamic_cast requires a polymorphic source");
         // The primary base owns the sole virtual dispatch address point.

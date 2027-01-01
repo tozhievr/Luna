@@ -3110,7 +3110,9 @@ export namespace luna::native
         if (StoredRecord(w, type))
         {
             Id object = ReserveFields(w, type);
-            if (shape.Base)
+            if (shape.VirtualBases && !omitted && Kind(w) != '}')
+                return Fail(w, "a class with virtual bases is not an aggregate");
+            if (shape.Base && !shape.VirtualBases)
             {
                 bool empty = omitted || (!inherited && Kind(w) == '}');
                 Word base = ConstAggregate(w, shape.Base, empty, defaults);
@@ -3122,7 +3124,7 @@ export namespace luna::native
             {
                 auto& item = w.Names[part];
                 Id field = item.Previous;
-                if (w.Names[field].Scope != shape.Scope) continue;
+                if (!shape.VirtualBases && w.Names[field].Scope != shape.Scope) continue;
                 Id member = item.TypeId;
                 const auto& element = w.Shapes[member];
                 if (element.Kind == ArrayType || element.Kind == RecordType)
@@ -5379,8 +5381,10 @@ export namespace luna::native
                         item.Offset = alignment;
                 }
             }
-            if (item.Offset > 0x7fffffffu - type.Size) Fail(w, "record size overflow");
-            record.Size = item.Offset + type.Size;
+            Id extent = (item.Flags & SecondaryBase) ? BaseExtent(type) : type.Size;
+            if (item.VirtualBase) extent = 0;
+            if (item.Offset > 0x7fffffffu - extent) Fail(w, "record size overflow");
+            record.Size = item.Offset + extent;
         }
         item.Previous = record.Last;
         if (record.Last) w.Names[record.Last].Member = symbol;
@@ -6178,7 +6182,8 @@ export namespace luna::native
                     bool direct = base && w.Shapes[owner].Base == base;
                     for (Id i = w.Shapes[owner].First; i && (w.Names[i].Flags & SecondaryBase); i = w.Names[i].Member)
                         if (w.Names[i].TypeId == base) direct = true;
-                    if (!direct) Fail(w, "initializer does not name a direct base class");
+                    if (!direct && !SharedSlot(w, owner, base))
+                        Fail(w, "initializer does not name a direct or virtual base class");
                     w.Position = resume;
                 }
             }
@@ -6628,7 +6633,9 @@ export namespace luna::native
         if (parent.Kind != RecordType || !parent.Size || base == type ||
             (parent.Flags & UnionType) || (w.Names[parent.Declaration].Flags & FinalMember))
             return Fail(w, "invalid base class");
-        if (shared || parent.VirtualBases) shape.VirtualBases = true;
+        for (Id i = parent.VirtualBases; i; i = w.Names[i].Member)
+            RememberBase(w, type, w.Names[i].TypeId);
+        if (shared) RememberBase(w, type, base);
         if (shape.VirtualBases && (shape.DispatchCount || parent.DispatchCount))
             return Fail(w, "virtual inheritance with virtual methods requires multiple dispatch tables");
         if (!shape.Base)
@@ -6638,8 +6645,8 @@ export namespace luna::native
             shape.Base = base;
             shape.DispatchCount = parent.DispatchCount;
             shape.Conversion = parent.Conversion;
-            shape.Size = parent.Size;
-            if (shared) shape.BaseLink = ReserveBaseLink(shape);
+            shape.VirtualBase = shared;
+            shape.Size = shared ? 0 : BaseExtent(parent);
             if (shape.Align < parent.Align) shape.Align = parent.Align;
             return true;
         }
@@ -6649,8 +6656,8 @@ export namespace luna::native
         for (Id i = shape.First; i; i = w.Names[i].Member)
             if (w.Names[i].TypeId == base) return Fail(w, "duplicate base class");
         Id field = Declare(w, w.ScopeId, 0, Field, base, SecondaryBase | access);
+        w.Names[field].VirtualBase = shared;
         Member(w, type, field, 0);
-        if (shared) w.Names[field].BaseLink = ReserveBaseLink(shape);
         return !w.Status;
     }
 
@@ -6703,6 +6710,7 @@ export namespace luna::native
         Need(w, '{');
         Declarations(w, type, declaration.Flags & Exported);
         Need(w, '}');
+        FinishBases(w, shape);
         shape.Size = shape.Size ? Align(shape.Size, shape.Align) : shape.Align;
         w.ActiveInstance = active;
         w.ScopeId = scope;
