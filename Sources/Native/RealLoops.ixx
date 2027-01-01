@@ -237,6 +237,10 @@ export namespace luna::native
         Id tail = LabelId(w);
         Id store = LabelId(w);
         Id groups = w.Optimization >= 3 ? 4 : 2;
+        // Registers 4 and 5 are free only when both operands come from
+        // memory. A loop-invariant broadcast must survive the reduction.
+        bool four = width && groups == 4 && plan.Inputs[1].Array &&
+                    (plan.Count == 2 || plan.Inputs[2].Array);
         Id lanes = width ? groups * width / (plan.TypeId == Float ? 32 : 64) : groups;
         Emit(w, 0xd28949, 3);
         Emit(w, 0xe28349, 3);
@@ -245,11 +249,32 @@ export namespace luna::native
         Relative(w, tail);
         if (width >= 256) Emit(w, 0xdb57e0c5, 4);
         else if (width) Emit(w, 0xdb570f, 3);
+        if (four)
+        {
+            if (width >= 256)
+            {
+                Emit(w, 0xe457d8c5, 4); // vxorps xmm4,xmm4,xmm4
+                Emit(w, 0xed57d0c5, 4); // vxorps xmm5,xmm5,xmm5
+            }
+            else
+            {
+                Emit(w, 0xe4570f, 3);
+                Emit(w, 0xed570f, 3);
+            }
+        }
         Id loop = LabelId(w);
         Here(w, loop);
         for (Id group = 0; group < groups; ++group)
-            AccumulateGroup(w, plan, width, group, width && (group & 1) ? 3 : 0);
+        {
+            Id sum = four && group >= 2 ? group + 2 : width && (group & 1) ? 3 : 0;
+            AccumulateGroup(w, plan, width, group, sum);
+        }
         NextPackedGroup(w, lanes, loop);
+        if (four)
+        {
+            RealBinary(w, plan.TypeId, width, '+', 0, 0, 4);
+            RealBinary(w, plan.TypeId, width, '+', 3, 3, 5);
+        }
         if (width) HorizontalReal(w, plan.TypeId, width);
         Emit(w, 0xd13948, 3);
         Emit(w, 0x840f, 2);

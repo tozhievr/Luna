@@ -214,6 +214,9 @@ def sum_tests(folder, driver):
                     packed = bool(re.search(r'\b(?:v?(?:add|sub|mul)|vf\w+)p[ds]\b', code))
                     assert packed == bool(width), (flags, extra, name, code)
                     assert ('%zmm' in code) == (width == 512)
+                    if key == 'sum' and width:
+                        fourth = re.search(r'\b(?:v?addp[sd])\b[^\n]*,\s*%[xyz]mm5', code)
+                        assert bool(fourth) == ('-O2' not in flags), (flags, name, code)
                     assert ('vzeroupper' in code) == (width > 128)
                     contract = fused and key != 'sum' and (key != 'copy' or '-ffast-math' in extra
                                                            and '-ffp-contract=on' not in extra)
