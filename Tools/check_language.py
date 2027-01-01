@@ -1578,6 +1578,14 @@ def check(folder, driver):
         template<class T>struct A<const T*>{static constexpr int k=2;};
         static_assert(A<const int*>::k==2 && A<int*>::k==1 && A<int>::k==0);""")
 
+    rejects("template<class T> struct A;template<class T>struct A<T>{};")
+    rejects("template<class T> struct A{}; A<int> x; template<>struct A<int>{};")
+    accepts("template<class T> struct A{}; A<long> x; template<>struct A<int>{};")
+    accepts("template<class T> struct A{}; A<int>* p; template<>struct A<int>{};")
+    rejects("template<class T> struct A{int T;};")
+    rejects("template<class... T>struct S{using U=T;};")
+    accepts("template<class... T>struct S{static constexpr int n=sizeof...(T);};")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

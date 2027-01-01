@@ -6226,6 +6226,41 @@ export namespace luna::native
     }
 
 
+    auto PatternMatch(Workspace& w, Id index, Id primary, Id count, const Word* args, Word* keys,
+        Id& specificity) noexcept -> bool;
+
+    auto CheckSpecialization(Workspace& w, Id index, Id primary) noexcept -> void
+    {
+        const auto& pattern = w.Patterns[index];
+        const auto& first = w.Patterns[primary];
+        if (SameTemplateArguments(w, first, pattern))
+        {
+            Fail(w, "partial specialization repeats the primary template");
+            return;
+        }
+        if (pattern.Count || !first.First || first.Pack) return;
+        for (Id i = first.First; i && !w.Status; i = w.Instances[i].Next)
+        {
+            const auto& instance = w.Instances[i];
+            if (!instance.Result) continue;
+            Id type = w.Names[instance.Result].TypeId;
+            bool complete = w.Shapes[type].Size != 0;
+            // A by-value declaration needs the complete type even if
+            // the layout pass has not yet materialized its members.
+            for (Id j = 1; !complete && j < w.Symbols; ++j)
+            {
+                const auto& object = w.Names[j];
+                if (object.TypeId == type && (object.Kind == Field ||
+                    (object.Kind == Global && !(object.Flags & External)))) complete = true;
+            }
+            if (!complete) continue;
+            Word keys[GenericLimit]{};
+            Id rank = 0;
+            if (PatternMatch(w, index, primary, instance.KeyCount, instance.Keys, keys, rank))
+                Fail(w, "explicit specialization after instantiation");
+        }
+    }
+
     auto Template(Workspace& w, Id owner, Id flags) noexcept -> void
     {
         if (w.PatternCount + 1 >= PatternLimit)
@@ -6439,6 +6474,7 @@ export namespace luna::native
             return;
         }
         bool record = At(w, "struct") || At(w, "class");
+        Id earlier = 0;
         Id name = 0;
         if (record)
         {
@@ -6451,6 +6487,7 @@ export namespace luna::native
             while (prior && (w.Names[prior].Kind != GenericRecord ||
                 w.Names[prior].Scope != w.ScopeId || w.Names[prior].Name != name ||
                 w.Patterns[w.Names[prior].Offset].Partial)) prior = w.Names[prior].Next;
+            earlier = w.Names[prior].Offset;
             if (prior && Kind(w) != '<')
             {
                 const auto& first = w.Patterns[w.Names[prior].Offset];
@@ -6599,6 +6636,8 @@ export namespace luna::native
         Id symbol = Declare(w, w.ScopeId, name, record ? GenericRecord : GenericFunction, 0, flags);
         w.Names[symbol].Offset = index;
         pattern.SymbolId = symbol;
+        if (record && pattern.Partial && earlier) CheckSpecialization(w, index, earlier);
+        if (record && pattern.Count && Kind(w) == '{') TemplateMemberNames(w, pattern);
         if (owner && !pattern.Owner && !record) GrantTemplate(w, GenericFunction, name, index);
         if (Kind(w) == '{') Group(w);
         else if (!Take(w, ';')) Fail(w, "missing template declaration");

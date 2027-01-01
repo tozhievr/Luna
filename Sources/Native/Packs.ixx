@@ -51,6 +51,72 @@ export namespace luna::native
         return pattern.Count;
     }
 
+    auto SameTemplateArguments(Workspace& w, const Pattern& primary, const Pattern& pattern) noexcept -> bool
+    {
+        if (!pattern.Partial || !pattern.Count || pattern.Requires || pattern.Count != primary.Count) return false;
+        Id at = pattern.Partial + 1;
+        for (Id i = 0; i < pattern.Count; ++i)
+        {
+            if (pattern.Constraints[i] || pattern.Packs[i] != primary.Packs[i] ||
+                pattern.Templates[i] != primary.Templates[i] || pattern.Types[i] != primary.Types[i])
+                return false;
+            if (i && w.Stream[at++].Kind != ',') return false;
+            if (w.Stream[at].Kind != Identifier || w.Stream[at++].Link != pattern.Names[i]) return false;
+            if (pattern.Packs[i] && w.Stream[at++].Kind != Dots) return false;
+        }
+        return w.Stream[at].Kind == '>';
+    }
+
+    // A deferred class body still has a declaration scope. Check member
+    // declarators and direct type aliases without instantiating dependent
+    // expressions or treating names in initializers as declarations.
+    auto TemplateMemberNames(Workspace& w, const Pattern& pattern) noexcept -> void
+    {
+        Id end = w.Stream[w.Position].Link;
+        Id first = w.Position + 1;
+        while (first < end && !w.Status)
+        {
+            if (w.Stream[first].Kind == ';' || w.Stream[first].Kind == ':')
+            {
+                ++first;
+                continue;
+            }
+            Id at = first;
+            while (at < end && w.Stream[at].Kind == Identifier) ++at;
+            bool alias = Is(w, first, "using") && w.Stream[at].Kind == '=';
+            if (at > first + 1 && (alias || w.Stream[at].Kind == ';' || w.Stream[at].Kind == '(' ||
+                w.Stream[at].Kind == '{' || w.Stream[at].Kind == '=' || w.Stream[at].Kind == '['))
+            {
+                Id slot = TemplateSlot(pattern, w.Stream[at - 1].Link);
+                if (slot < pattern.Count && !Is(w, at - 2, "operator") &&
+                    !Is(w, at - 2, "friend") && !Is(w, at - 2, "typename"))
+                {
+                    w.Position = at - 1;
+                    Fail(w, "member declaration shadows a template parameter");
+                    return;
+                }
+            }
+            if (alias && w.Stream[at + 1].Kind == Identifier)
+            {
+                Id slot = TemplateSlot(pattern, w.Stream[at + 1].Link);
+                if (slot < pattern.Count && pattern.Packs[slot] && w.Stream[at + 2].Kind == ';')
+                {
+                    w.Position = at + 1;
+                    Fail(w, "type alias contains an unexpanded parameter pack");
+                    return;
+                }
+            }
+            while (at < end)
+            {
+                Id kind = w.Stream[at].Kind;
+                if (kind == '(' || kind == '[' || kind == '{') at = w.Stream[at].Link;
+                ++at;
+                if (kind == ';' || kind == '{' || kind == ':') break;
+            }
+            first = at;
+        }
+    }
+
     // Locate a nested template-id whose final argument is a pack. Leave
     // ordinary template-ids to the more general substitution machinery.
     auto PackedPattern(Workspace& w) noexcept -> Id
