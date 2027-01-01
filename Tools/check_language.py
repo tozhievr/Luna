@@ -25,6 +25,14 @@ def check(folder, driver):
     for invalid in ('0o', '0O9', '0o88', '0ou', "0o7''3", '0b', '0x'):
         rejects(f'int main(){{return {invalid};}}')
 
+    program("""int main(){
+        int x [[indeterminate]];
+        int a [[maybe_unused]][2] [[maybe_unused]] {20,22};
+        x = a[0] + a[1];
+        return x;
+    }""", revision=26)
+    rejects('int main(){int a[[indeterminate]; return 42;}')
+
     print('Native language checks passed')
 
 

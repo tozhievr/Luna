@@ -1538,6 +1538,8 @@ export namespace luna::native
 
     auto Dimensions(Workspace& w, Id type) noexcept -> Id
     {
+        // Attributes may follow the name or any array bound.
+        while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[') Group(w);
         if (!Take(w, '[')) return type;
         Complete(w, type);
         Word count = 0;
