@@ -1063,7 +1063,11 @@ export namespace luna::native
             }
             else w.Tree[init].Next = next;
         }
-        if (shape.Kind == RecordType && (shape.Constructor || shape.Inherited) && init &&
+        // A constructor template has no routine until its arguments have
+        // been deduced. It still participates in copy-initialization.
+        Id declared = shape.Kind == RecordType && init ? Find(w, shape.Scope, OperatorBase + '{') : 0;
+        bool generic = w.Names[declared].Kind == GenericFunction && w.Names[declared].Scope == shape.Scope;
+        if (shape.Kind == RecordType && (shape.Constructor || shape.Inherited || generic) && init &&
             w.Tree[init].TypeId && !SameValueType(w, w.Tree[init].TypeId, type) &&
             !DerivedFrom(w, w.Tree[init].TypeId, type))
         {
@@ -1135,11 +1139,7 @@ export namespace luna::native
             CompleteLinks(w, type);
         }
         Id next = w.Tree[init].Left;
-        // Constructor templates produce a routine in their private
-        // instantiation scope, so the class can have no ordinary constructor.
-        Id declared = shape.Kind == RecordType && next ? Find(w, shape.Scope, OperatorBase + '{') : 0;
-        bool construct = shape.Constructor != 0 ||
-                         (w.Names[declared].Kind == GenericFunction && w.Names[declared].Scope == shape.Scope);
+        bool construct = shape.Constructor != 0 || (next && generic);
         if (shape.DispatchCount)
         {
             if (!base && AbstractClass(w, type))

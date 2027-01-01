@@ -2009,6 +2009,33 @@ def check(folder, driver):
         }
     """)
 
+    program("""
+        template<class T> struct Identity { using type = T; };
+        template<class... Items> struct Pattern { Pattern(const char*) {} };
+        template<class... Items> using Format = Pattern<typename Identity<Items>::type...>;
+        template<class... Items> int count(Format<Items...>, Items&&... args) {
+            return sizeof...(args);
+        }
+        template<class T, class... Items> struct Store {};
+        template<class T> struct View {
+            int n;
+            template<class... Items> View(Store<T, Items...> const&) : n(sizeof...(Items)) {}
+        };
+        int size(View<char> v) { return v.n; }
+        int main() {
+            Store<char, int, double> args;
+            Store<char> empty;
+            return count("") + count("{} {}", 1, 2) * 20 + size(args) + size(empty);
+        }
+    """)
+
+    program("""
+        template<class T, T... I> struct Sequence {};
+        template<int... I> using Indices = Sequence<int, I...>;
+        template<int... I> int sum(Indices<I...>) { return (0 + ... + I); }
+        int main() { Indices<17, 25> values; return sum(values); }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

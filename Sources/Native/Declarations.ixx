@@ -2263,6 +2263,36 @@ export namespace luna::native
         return w.Shapes[param.TypeId].Kind != ReferenceType || !(w.Shapes[Plain(w, arg)].Cv & ~param.ObjectCv);
     }
 
+    // The key array stores pack lengths beside ordinary arguments
+    // and their values in a trailing region. Parameter deduction sees
+    // the actual arguments in source order, without these length keys.
+    auto FlatArguments(Workspace& w, const Instance& instance, Word* flat) noexcept -> Id
+    {
+        const auto& model = w.Patterns[instance.PatternId];
+        Id size = 0;
+        for (Id i = 0; i < model.Count; ++i)
+        {
+            if (model.Packs[i])
+            {
+                Id offset = PackOffset(model, instance.Keys, i);
+                for (Id j = 0; j < instance.Keys[i]; ++j) flat[size++] = instance.Keys[offset + j];
+            }
+            else flat[size++] = instance.Keys[i];
+        }
+        return size;
+    }
+
+    auto DeduceTail(Workspace& w, const Pattern& pattern, Word* keys, Id slot,
+                    const Instance& instance, Id first) noexcept -> bool
+    {
+        Word flat[KeyLimit]{};
+        Id count = FlatArguments(w, instance, flat);
+        if (first > count || count - first > GenericLimit - pattern.Count) return false;
+        keys[slot] = count - first;
+        for (Id i = first; i < count; ++i) keys[pattern.Count + i - first] = flat[i];
+        return true;
+    }
+
     auto ConversionCandidate(Workspace& w, Id index, Id source, bool noThrow, bool implicit) noexcept -> bool
     {
         const auto& pattern = w.Patterns[index];
@@ -2284,12 +2314,18 @@ export namespace luna::native
                 return false;
             pos += 2;
             Id i = 0;
-            while (i < pattern.Count && w.Stream[pos].Kind == Identifier)
+            Word flat[KeyLimit]{};
+            Id count = FlatArguments(w, w.Instances[instance], flat);
+            while (w.Stream[pos].Kind == Identifier)
             {
-                if (i >= w.Instances[instance].KeyCount) return false;
-                for (Id j = 0; j < pattern.Count; ++j)
-                    if (w.Stream[pos].Link == pattern.Names[j])
-                        keys[j] = w.Instances[instance].Keys[i];
+                Id slot = TemplateSlot(pattern, w.Stream[pos].Link);
+                if (slot < pattern.Count && pattern.Packs[slot] && w.Stream[pos + 1].Kind == Dots)
+                {
+                    if (!DeduceTail(w, pattern, keys, slot, w.Instances[instance], i)) return false;
+                    break;
+                }
+                if (i >= count) return false;
+                if (slot < pattern.Count) keys[slot] = flat[i];
                 ++i;
                 if (w.Stream[++pos].Kind != ',') break;
                 ++pos;
@@ -2306,7 +2342,7 @@ export namespace luna::native
         }
         else return false;
         for (Id i = 0; i < pattern.Count; ++i)
-            if (!keys[i]) return false;
+            if (!keys[i] && !pattern.Packs[i]) return false;
         Id result = Instantiate(w, index, keys);
         if (!result) return false;
         const auto& fn = w.Routines[w.Names[result].Offset];
@@ -2606,6 +2642,7 @@ export namespace luna::native
             Id type = w.Tree[args].TypeId;
             Id depth = 0;
             Id argument = 0;
+            Id head = 0;
             while (pos < end && (depth || w.Stream[pos].Kind != separator))
             {
                 const auto& token = w.Stream[pos];
@@ -2614,7 +2651,11 @@ export namespace luna::native
                     while (pos < end && w.Stream[pos].Kind != ';') ++pos;
                     break;
                 }
-                if (token.Kind == '<') ++depth;
+                if (token.Kind == '<')
+                {
+                    if (!depth) head = Lookup(w, w.Names[symbol].Scope, w.Stream[pos - 1].Link);
+                    ++depth;
+                }
                 if (token.Kind == '>' && depth) --depth;
                 if (token.Kind == ShiftRight && depth >= 2) depth -= 2;
                 if (token.Kind == ',' && depth == 1) ++argument;
@@ -2625,6 +2666,38 @@ export namespace luna::native
                         if (token.Link != pattern.Names[i]) continue;
                         if (pattern.Pack == i + 1)
                         {
+                            // A nested use in an alias such as format_string<T...>
+                            // must not swallow the values of the trailing T&&... .
+                            // Deduce the pack from the function parameters first.
+                            if (depth)
+                            {
+                                bool later = false;
+                                for (Id k = pos + 1; k < end; ++k)
+                                {
+                                    if (w.Stream[k].Link != pattern.Names[i]) continue;
+                                    Id after = k + 1;
+                                    if (w.Stream[after].Kind == Both || w.Stream[after].Kind == '&') ++after;
+                                    if (w.Stream[after].Kind == Dots) later = true;
+                                }
+                                if (later) continue;
+                                Id nested = w.Shapes[Unqualified(w, type)].Generic;
+                                if (nested && depth == 1 && w.Stream[pos + 1].Kind == Dots)
+                                {
+                                    // A variadic alias can introduce a fixed prefix,
+                                    // e.g. index_sequence<I...> adds its index type.
+                                    const auto& source = w.Instances[nested];
+                                    const auto& model = w.Patterns[source.PatternId];
+                                    Id start = argument;
+                                    if (!argument && model.Pack && w.Names[head].Kind == GenericAlias)
+                                    {
+                                        const auto& alias = w.Patterns[w.Names[head].Offset];
+                                        if (alias.Count == 1 && alias.Pack) start = model.Pack - 1;
+                                    }
+                                    if (!DeduceTail(w, pattern, keys, i, source, start))
+                                        return Fail(w, "invalid nested parameter pack");
+                                    continue;
+                                }
+                            }
                             Id count = 0;
                             while (args)
                             {
@@ -7803,16 +7876,7 @@ export namespace luna::native
         Need(w, '<');
         Id part = 0;
         Word flat[KeyLimit]{};
-        Id size = 0;
-        for (Id i = 0; i < model.Count; ++i)
-        {
-            if (model.Packs[i])
-            {
-                Id offset = PackOffset(model, instance.Keys, i);
-                for (Id j = 0; j < instance.Keys[i]; ++j) flat[size++] = instance.Keys[offset + j];
-            }
-            else flat[size++] = instance.Keys[i];
-        }
+        Id size = FlatArguments(w, instance, flat);
         do
         {
             Id parameter = TemplateSlot(pattern, Name(w));
