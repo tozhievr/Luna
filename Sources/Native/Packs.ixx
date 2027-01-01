@@ -86,4 +86,39 @@ export namespace luna::native
         }
         return 0;
     }
+
+    // Match an explicitly selected prefix such as Base<I,T> against
+    // each direct and indirect base, and deduce the remaining parameter.
+    auto BaseArgument(Workspace& w, Id type, Id start, const Pattern& pattern,
+        const Word* keys, Id wanted, Id& matches) noexcept -> Word
+    {
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind != RecordType) return 0;
+        const auto& instance = w.Instances[shape.Generic];
+        const auto& model = w.Patterns[instance.PatternId];
+        if (shape.Generic && w.Names[model.SymbolId].Name == w.Stream[start].Link)
+        {
+            Id at = start + 2;
+            for (Id part = 0; part < model.Count && at < w.Tokens; ++part)
+            {
+                Id slot = TemplateSlot(pattern, w.Stream[at].Link);
+                if (slot == wanted)
+                {
+                    ++matches;
+                    return instance.Keys[part];
+                }
+                if (slot >= wanted || instance.Keys[part] != keys[slot] ||
+                    w.Stream[at + 1].Kind != ',') break;
+                at += 2;
+            }
+        }
+        Word value = shape.Base ? BaseArgument(w, shape.Base, start, pattern, keys, wanted, matches) : 0;
+        for (Id id = shape.First; id && (w.Names[id].Flags & SecondaryBase); id = w.Names[id].Member)
+        {
+            Id prior = matches;
+            Word found = BaseArgument(w, w.Names[id].TypeId, start, pattern, keys, wanted, matches);
+            if (matches != prior) value = found;
+        }
+        return value;
+    }
 }

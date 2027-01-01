@@ -710,6 +710,11 @@ def check(folder, driver):
     template<class H, class... T> int pick(List<T...>&){return sizeof(H)+sizeof...(T);}
     int main(){List<int,char> v;return pick<34>(v)+pick<int>(v);}""")
 
+    program("""template<int I,class T> struct Leaf { T n; };
+    struct S : Leaf<0,int>, Leaf<1,long>{};
+    template<int I, class T> T& get(Leaf<I,T>& v){return v.n;}
+    int main(){S s;get<0>(s)=20;get<1>(s)=22;return get<0>(s)+get<1>(s);}""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

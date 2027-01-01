@@ -5382,13 +5382,28 @@ export namespace luna::native
                     Id arg = supplied;
                     Id posArg = pattern.Arguments + 1;
                     Id endArg = w.Stream[pattern.Arguments].Link;
+                    Id depth = 0;
+                    Id nested = 0;
                     while (arg && posArg < endArg && w.Stream[posArg].Link != pattern.Names[i])
                     {
-                        if (w.Stream[posArg].Kind == ',') arg = w.Tree[arg].Next;
+                        Id op = w.Stream[posArg].Kind;
+                        if (op == '<' && !depth++) nested = posArg - 1;
+                        if (op == '>' && depth) --depth;
+                        if (op == ShiftRight && depth >= 2) depth -= 2;
+                        if (op == ',' && !depth) arg = w.Tree[arg].Next;
                         ++posArg;
                     }
                     if (arg && posArg < endArg)
                     {
+                        if (depth == 1)
+                        {
+                            Id actual = Plain(w, w.Tree[arg].TypeId);
+                            Complete(w, actual);
+                            Id matches = 0;
+                            keys[i] = BaseArgument(w, actual, nested, pattern, keys, i, matches);
+                            if (matches != 1) return 0;
+                            continue;
+                        }
                         keys[i] = w.Tree[arg].TypeId;
                         if (w.Stream[posArg + 1].Kind == Both && Stable(w, arg))
                             keys[i] = ReferenceTo(w, w.Tree[arg].TypeId);
