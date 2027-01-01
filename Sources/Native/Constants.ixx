@@ -200,14 +200,26 @@ export namespace luna::native
             char c = w.Source[index + 1];
             if (c == 'x' || c == 'X') base = 16;
             else if (c == 'b' || c == 'B') base = 2;
+            else if (c == 'o' || c == 'O')
+            {
+                if (!archives.Draft) return Fail(w, "explicit octal literal requires C++29");
+                base = 8;
+            }
             else base = 8;
-            if (base != 8) index += 2;
+            if (base != 8 || c == 'o' || c == 'O')
+            {
+                index += 2;
+                if (index >= end || Hex(w.Source[index]) >= base)
+                    return Fail(w, "expected digit after integer prefix");
+            }
         }
         Word value = 0;
         while (index < end)
         {
             if (w.Source[index] == '\'')
             {
+                if (index + 1 >= end || Hex(w.Source[index + 1]) >= base)
+                    return Fail(w, "expected digit after separator");
                 ++index;
                 continue;
             }
