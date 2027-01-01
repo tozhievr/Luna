@@ -2969,7 +2969,20 @@ export namespace luna::native
                     else Need(w, '>');
                     continue;
                 }
+                // The remaining type may depend on an argument deduced
+                // earlier in this partial specialization, e.g. void_t<T&>.
+                Id outer = w.ScopeId;
+                if (i)
+                {
+                    w.ScopeId = NewScope(w, outer);
+                    for (Id j = 0; j < pattern.Count; ++j)
+                    {
+                        if (!keys[j] || !pattern.Names[j] || pattern.Types[j] || j + 1 == pattern.Pack) continue;
+                        Declare(w, w.ScopeId, pattern.Names[j], Alias, static_cast<Id>(keys[j]), 0);
+                    }
+                }
                 Id concrete = TypeName(w);
+                w.ScopeId = outer;
                 if (Take(w, '['))
                 {
                     Id extent = Name(w);
