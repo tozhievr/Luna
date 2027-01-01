@@ -1426,6 +1426,8 @@ export namespace std
     template <typename t, typename char_t = char>
     struct formatter;
 
+    struct format_sink_it;
+
     template <typename context_t>
     class basic_format_arg;
 
@@ -1632,6 +1634,14 @@ export namespace std
         template <typename out_it_t>
         inline auto write_str(out_it_t out, string_view sv) -> out_it_t
         {
+            if constexpr (is_same_v<out_it_t, format_sink_it>)
+            {
+                if (out.text)
+                {
+                    if (!sv.empty()) out.text->append(sv.data(), sv.size());
+                    return out;
+                }
+            }
             for (size_t i = 0u; i < sv.size(); ++i)
             {
                 *out++ = sv[i];
@@ -1897,6 +1907,7 @@ export namespace std
 
         void* ctx = nullptr;
         void (*push_fn)(void*, char) = nullptr;
+        string* text = nullptr;
 
         auto operator*() noexcept -> format_sink_it&
         {
@@ -1917,7 +1928,8 @@ export namespace std
 
         auto operator=(char c) -> format_sink_it&
         {
-            push_fn(ctx, c);
+            if (text) text->push_back(c);
+            else push_fn(ctx, c);
             return *this;
         }
     };
@@ -2658,7 +2670,6 @@ export namespace std
     {
         inline void format_arg_dispatch(
             basic_format_arg<format_context> const& arg,
-            format_spec_info const& sp,
             string_view raw_spec,
             format_context& ctx
         )
@@ -2681,6 +2692,41 @@ export namespace std
                 }
                 else
                 {
+                    if (raw_spec.empty())
+                    {
+                        if constexpr (is_same_v<val_t, char>)
+                        {
+                            *ctx.out() = v;
+                            return;
+                        }
+                        else if constexpr (is_same_v<val_t, bool>)
+                        {
+                            write_str(ctx.out(), v ? string_view("true") : string_view("false"));
+                            return;
+                        }
+                        else if constexpr (is_integral_v<val_t>)
+                        {
+                            char digits[21];
+                            char* const end = digits + sizeof(digits);
+                            bool const negative = is_signed_v<val_t> && v < 0;
+                            auto magnitude = static_cast<unsigned long long>(v);
+                            if (negative) magnitude = 0ull - magnitude;
+                            char* begin = decimal_digits(end, magnitude);
+                            if (negative) *--begin = '-';
+                            write_str(ctx.out(), string_view(begin, end - begin));
+                            return;
+                        }
+                        else if constexpr (is_same_v<val_t, string_view>)
+                        {
+                            write_str(ctx.out(), v);
+                            return;
+                        }
+                        else if constexpr (is_same_v<val_t, char const*>)
+                        {
+                            write_str(ctx.out(), v ? string_view(v) : string_view("(null)"));
+                            return;
+                        }
+                    }
                     formatter<val_t, char> f;
                     size_t const max_args = is_same_v<val_t, bool> ? (ctx.arg(0u) ? 32u : 0u) : 32u;
                     format_parse_context pc(raw_spec, max_args);
@@ -2688,7 +2734,6 @@ export namespace std
                     ctx.advance_to(f.format(v, ctx));
                 }
             });
-            (void)sp;
         }
 
         template <typename... args_t>
@@ -2917,6 +2962,167 @@ export namespace std
     template <typename... args_t>
     using wformat_string = basic_format_string<wchar_t, type_identity_t<args_t>...>;
 
+    namespace detail
+    {
+        inline void render(format_sink_it sink, string_view fmt, format_args args)
+        {
+            format_context ctx(sink, args);
+            size_t next_id = 0u;
+            int indexing = 0;
+            size_t i = 0u;
+            size_t const n = fmt.size();
+            char const* const data = fmt.data();
+
+            while (i < n)
+            {
+                if (data[i] == '{')
+                {
+                    if (i + 1u < n && data[i + 1u] == '{')
+                    {
+                        *sink++ = '{';
+                        i += 2u;
+                        continue;
+                    }
+                    if (i + 1u < n && data[i + 1u] == '}')
+                    {
+                        if (indexing == 2) throw format_error("cannot mix automatic and manual indexing");
+                        if (next_id >= args.size()) throw format_error("argument index out of range");
+                        indexing = 1;
+                        format_arg_dispatch(args.get(next_id++), string_view(), ctx);
+                        i += 2u;
+                        continue;
+                    }
+                    size_t close = i + 1u;
+                    int depth = 1;
+                    while (close < n && depth > 0)
+                    {
+                        if (data[close] == '{')
+                        {
+                            ++depth;
+                        }
+                        else if (data[close] == '}')
+                        {
+                            --depth;
+                            if (depth == 0)
+                            {
+                                break;
+                            }
+                        }
+                        ++close;
+                    }
+                    if (depth != 0 || close >= n)
+                    {
+                        throw format_error("unclosed '{' in format string");
+                    }
+                    string_view inside = fmt.substr(i + 1u, close - (i + 1u));
+                    size_t colon = inside.size();
+                    for (size_t k = 0u; k < inside.size(); ++k)
+                    {
+                        if (inside[k] == ':')
+                        {
+                            colon = k;
+                            break;
+                        }
+                    }
+                    string_view id_part = inside.substr(0u, colon);
+                    string_view spec_part = (colon < inside.size()) ? inside.substr(colon + 1u) : string_view();
+
+                    size_t arg_id = 0u;
+                    if (id_part.empty())
+                    {
+                        if (indexing == 2)
+                        {
+                            throw format_error("cannot mix automatic and manual indexing");
+                        }
+                        indexing = 1;
+                        arg_id = next_id++;
+                    }
+                    else
+                    {
+                        if (indexing == 1)
+                        {
+                            throw format_error("cannot mix automatic and manual indexing");
+                        }
+                        indexing = 2;
+                        char const* p = id_part.data();
+                        int parsed = 0;
+                        if (!detail::parse_uint_field(p, p + id_part.size(), parsed)
+                            || p != id_part.data() + id_part.size())
+                        {
+                            throw format_error("invalid argument index");
+                        }
+                        arg_id = static_cast<size_t>(parsed);
+                    }
+
+                    // Rewrite nested '{}' in spec_part to explicit indices if automatic indexing is used
+                    string resolved_spec;
+                    string_view eff_spec = spec_part;
+                    if (indexing == 1)
+                    {
+                        bool has_nested = false;
+                        for (size_t k = 0u; k < spec_part.size(); ++k)
+                        {
+                            if (spec_part[k] == '{')
+                            {
+                                has_nested = true;
+                                break;
+                            }
+                        }
+                        if (has_nested)
+                        {
+                            for (size_t k = 0u; k < spec_part.size(); ++k)
+                            {
+                                if (spec_part[k] == '{' && k + 1u < spec_part.size() && spec_part[k + 1u] == '}')
+                                {
+                                    resolved_spec.push_back('{');
+                                    char nb[24] =
+                                    {
+                                        0
+                                    };
+                                    auto r = to_chars(nb, nb + sizeof(nb), next_id++);
+                                    resolved_spec.append(string_view(nb, static_cast<size_t>(r.ptr - nb)));
+                                    resolved_spec.push_back('}');
+                                    ++k;
+                                }
+                                else
+                                {
+                                    resolved_spec.push_back(spec_part[k]);
+                                }
+                            }
+                            eff_spec = string_view(resolved_spec);
+                        }
+                    }
+
+                    if (arg_id >= args.size())
+                    {
+                        throw format_error("argument index out of range");
+                    }
+                    format_arg_dispatch(args.get(arg_id), eff_spec, ctx);
+                    i = close + 1u;
+                }
+                else if (data[i] == '}')
+                {
+                    if (i + 1u < n && data[i + 1u] == '}')
+                    {
+                        *sink++ = '}';
+                        i += 2u;
+                        continue;
+                    }
+                    throw format_error("unmatched '}' in format string");
+                }
+                else
+                {
+                    size_t const start = i;
+                    while (i < n && data[i] != '{' && data[i] != '}')
+                    {
+                        ++i;
+                    }
+                    ctx.advance_to(detail::write_str(ctx.out(), fmt.substr(start, i - start)));
+                }
+            }
+        }
+    }
+
     template <typename output_it_t>
     inline auto vformat_to(output_it_t out, string_view fmt, format_args args) -> output_it_t
     {
@@ -2932,159 +3138,16 @@ export namespace std
             auto* w = static_cast<sink_wrapper*>(p);
             *w->it++ = c;
         };
-
-        format_context ctx(sink, args);
-        size_t next_id = 0u;
-        int indexing = 0;
-        size_t i = 0u;
-        size_t const n = fmt.size();
-
-        while (i < n)
-        {
-            if (fmt[i] == '{')
-            {
-                if (i + 1u < n && fmt[i + 1u] == '{')
-                {
-                    *sink++ = '{';
-                    i += 2u;
-                    continue;
-                }
-                size_t close = i + 1u;
-                int depth = 1;
-                while (close < n && depth > 0)
-                {
-                    if (fmt[close] == '{')
-                    {
-                        ++depth;
-                    }
-                    else if (fmt[close] == '}')
-                    {
-                        --depth;
-                        if (depth == 0)
-                        {
-                            break;
-                        }
-                    }
-                    ++close;
-                }
-                if (depth != 0 || close >= n)
-                {
-                    throw format_error("unclosed '{' in format string");
-                }
-                string_view inside = fmt.substr(i + 1u, close - (i + 1u));
-                size_t colon = inside.size();
-                for (size_t k = 0u; k < inside.size(); ++k)
-                {
-                    if (inside[k] == ':')
-                    {
-                        colon = k;
-                        break;
-                    }
-                }
-                string_view id_part = inside.substr(0u, colon);
-                string_view spec_part = (colon < inside.size()) ? inside.substr(colon + 1u) : string_view();
-
-                size_t arg_id = 0u;
-                if (id_part.empty())
-                {
-                    if (indexing == 2)
-                    {
-                        throw format_error("cannot mix automatic and manual indexing");
-                    }
-                    indexing = 1;
-                    arg_id = next_id++;
-                }
-                else
-                {
-                    if (indexing == 1)
-                    {
-                        throw format_error("cannot mix automatic and manual indexing");
-                    }
-                    indexing = 2;
-                    char const* p = id_part.data();
-                    int parsed = 0;
-                    if (!detail::parse_uint_field(p, p + id_part.size(), parsed)
-                        || p != id_part.data() + id_part.size())
-                    {
-                        throw format_error("invalid argument index");
-                    }
-                    arg_id = static_cast<size_t>(parsed);
-                }
-
-                // Rewrite nested '{}' in spec_part to explicit indices if automatic indexing is used
-                string resolved_spec;
-                string_view eff_spec = spec_part;
-                if (indexing == 1)
-                {
-                    bool has_nested = false;
-                    for (size_t k = 0u; k < spec_part.size(); ++k)
-                    {
-                        if (spec_part[k] == '{')
-                        {
-                            has_nested = true;
-                            break;
-                        }
-                    }
-                    if (has_nested)
-                    {
-                        for (size_t k = 0u; k < spec_part.size(); ++k)
-                        {
-                            if (spec_part[k] == '{' && k + 1u < spec_part.size() && spec_part[k + 1u] == '}')
-                            {
-                                resolved_spec.push_back('{');
-                                char nb[24] =
-                                {
-                                    0
-                                };
-                                auto r = to_chars(nb, nb + sizeof(nb), next_id++);
-                                resolved_spec.append(string_view(nb, static_cast<size_t>(r.ptr - nb)));
-                                resolved_spec.push_back('}');
-                                ++k;
-                            }
-                            else
-                            {
-                                resolved_spec.push_back(spec_part[k]);
-                            }
-                        }
-                        eff_spec = string_view(resolved_spec);
-                    }
-                }
-
-                if (arg_id >= args.size())
-                {
-                    throw format_error("argument index out of range");
-                }
-                detail::format_spec_info sp;
-                detail::format_arg_dispatch(args.get(arg_id), sp, eff_spec, ctx);
-                i = close + 1u;
-            }
-            else if (fmt[i] == '}')
-            {
-                if (i + 1u < n && fmt[i + 1u] == '}')
-                {
-                    *sink++ = '}';
-                    i += 2u;
-                    continue;
-                }
-                throw format_error("unmatched '}' in format string");
-            }
-            else
-            {
-                size_t const start = i;
-                while (i < n && fmt[i] != '{' && fmt[i] != '}')
-                {
-                    ++i;
-                }
-                ctx.advance_to(detail::write_str(ctx.out(), fmt.substr(start, i - start)));
-            }
-        }
+        detail::render(sink, fmt, args);
         return sw.it;
     }
 
     [[nodiscard]] inline auto vformat(string_view fmt, format_args args) -> string
     {
         string out;
-        (void)vformat_to(back_inserter(out), fmt, args);
+        format_sink_it sink;
+        sink.text = &out;
+        detail::render(sink, fmt, args);
         return out;
     }
 

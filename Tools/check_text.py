@@ -356,7 +356,35 @@ int main()
 }
 """
 
+FORMAT = r"""import std.text;
+
+int main()
+{
+    char dest[99];
+    auto p = std::format_to(dest, "{}-{} {} = {} {}", 12, 34, 'A', true, std::string("ok"));
+    if (std::string_view(dest, p - dest) != "12-34 A = true ok") return 1;
+    auto value = std::format("a{{{}}} {} {} {:.2f}", -9223372036854775807ll-1, 18446744073709551615ull, false, 0.25);
+    if (value != "a{-9223372036854775808} 18446744073709551615 false 0.25") return 2;
+    auto null_string = static_cast<char const*>(nullptr);
+    if (std::format("[{}]", null_string) != "[(null)]") return 3;
+    if (std::format("{}", std::string_view("A\0B", 3)).size() != 3) return 4;
+    auto a = 17;
+    auto args = std::make_format_args(a);
+    if (std::vformat("({})", args) != "(17)") return 5;
+    try
+    {
+        auto unused = std::format(std::runtime_format("{} {0}"), 42);
+        return 6;
+    }
+    catch (std::format_error const&)
+    {
+        return 0;
+    }
+}
+"""
+
 CASES = (
+    ('Format', FORMAT, b"", b""),
     ('CharConv', CHARCONV, b"", b""),
     ('Plain', PLAIN, b"19 23 \t\n", b""),
     ('Decimal', DECIMAL, b"", b""),
