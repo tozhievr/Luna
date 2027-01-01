@@ -1,4 +1,5 @@
-"""Regenerate token and Unicode tables from the sibling compiler checkout."""
+"""Verify the checked-in lexer tables or import a supplied lexer snapshot."""
+from argparse import ArgumentParser
 import json
 import os
 from pathlib import Path
@@ -6,7 +7,7 @@ import re
 import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT.parent / 'lunacpp/frontend/lexer'
+SOURCE = None
 OUTPUT = ROOT / 'Sources/Lexer'
 
 
@@ -112,6 +113,59 @@ export namespace luna::lex::unicode_names
     (OUTPUT / 'Names.ixx').write_text(tbl)
 
 
+def unsigned(source, name):
+    fields = source.split(f'unsigned {name}[] = {{', 1)[1].split('}', 1)[0]
+    return [int(value) for value in fields.split(',') if value.strip()]
+
+
+def string_table(source, name, offsets):
+    data = json.loads(source.split(f'char {name}[] = ', 1)[1].split(';\n', 1)[0])
+    if not offsets or offsets[0] != 0 or offsets[-1] != len(data) or offsets != sorted(offsets):
+        raise ValueError(f'Invalid offsets for {name}')
+    return [data[a:b] for a, b in zip(offsets, offsets[1:])]
+
+
+def verify():
+    types = (OUTPUT / 'Types.ixx').read_text()
+    tokens = (OUTPUT / 'Spelling.ixx').read_text()
+    ids = unsigned(tokens, 'ids')
+    expected = sorted(int(value, 16) for value in re.findall(r'\w+\s*=\s*(0x\w+)', types))
+    if ids != expected or len(ids) != len(set(ids)):
+        raise ValueError('Token IDs do not match the enum')
+    words = string_table(tokens, 'words', unsigned(tokens, 'words_offset'))
+    kinds = unsigned(tokens, 'kinds')
+    if words != sorted(set(words)) or len(kinds) != len(words) or not set(kinds) <= set(ids):
+        raise ValueError('Invalid token spelling map')
+    by_word = dict(zip(words, kinds))
+    names = string_table(tokens, 'names', unsigned(tokens, 'names_offset'))
+    canonical = string_table(tokens, 'canonical', unsigned(tokens, 'canonical_offset'))
+    if len(names) != len(ids) or len(canonical) != len(ids):
+        raise ValueError('Mismatched token table sizes')
+    for token, word in zip(ids, canonical):
+        if word and by_word.get(word) != token:
+            raise ValueError(f'Wrong canonical spelling for token {token}')
+    data = (OUTPUT / 'UnicodeData.ixx').read_text()
+    for key in ('kStart', 'kContinue', 'kMathOperators', 'kNfcNo'):
+        bounds = unsigned(data, key)
+        if not bounds or len(bounds) % 2 or bounds != sorted(bounds) or bounds[-1] > 0x10ffff:
+            raise ValueError(f'Invalid Unicode ranges in {key}')
+    for key, width in [('kCombining', 2), ('kComposition', 3)]:
+        fields = unsigned(data, key)
+        if not fields or len(fields) % width or max(fields) > 0x10ffff:
+            raise ValueError(f'Invalid Unicode rows in {key}')
+    data = (OUTPUT / 'Names.ixx').read_text()
+    pages = string_table(data, 'packed', unsigned(data, 'pages'))
+    if not pages or any(not page.startswith('0') or '|' not in page for page in pages):
+        raise ValueError('Invalid Unicode name page')
+    print(f'Checked {len(ids)} token kinds, {len(words)} spellings and {len(pages)} Unicode pages')
+
+
 if __name__ == '__main__':
-    tokens()
-    unicode_tables()
+    cli = ArgumentParser(description=__doc__)
+    cli.add_argument('--source', type=Path, help='import token and Unicode definitions from a lexer source directory')
+    args = cli.parse_args()
+    if args.source:
+        SOURCE = args.source.resolve()
+        tokens()
+        unicode_tables()
+    verify()

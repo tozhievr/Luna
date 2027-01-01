@@ -54,6 +54,8 @@ def external_reference(root, native):
 
 
 def check():
+    from .lex_tables import verify
+    verify()
     root = build_driver('lex', 'Lexer', 'Lexer.Lexer', external_reference)
     files = sorted((WORKROOT / 'Sources').rglob('*.ixx')) + sorted((WORKROOT / 'Tests').rglob('*.cpp'))
     cases = [bytes(line) for line in (WORKROOT / 'Tools/lexer/cases.txt').read_bytes().splitlines() if line]
