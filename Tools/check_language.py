@@ -615,6 +615,11 @@ def check(folder, driver):
     using R=Copy<One,int>::type;
     static_assert(sizeof(R)==sizeof(int));""")
 
+    accepts("""import std.traits; struct Tag{};
+    struct X{template<class... T> X(Tag, T&&... args){}};
+    static_assert(std::is_constructible_v<X,Tag,int,double>);
+    static_assert(!std::is_constructible_v<X,int,int>);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

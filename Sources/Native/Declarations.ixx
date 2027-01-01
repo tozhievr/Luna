@@ -1044,8 +1044,8 @@ export namespace luna::native
         for (Id i = 0; i < count; ++i)
         {
             auto& node = w.Tree[++w.Nodes];
-            node.TypeId = types[i];
-            node.Flags = 0;
+            node.TypeId = Plain(w, types[i]);
+            node.Flags = node.TypeId != types[i] && !RValueReference(w, types[i]) ? LValue : 0;
             node.Next = i + 1 < count ? w.Nodes + 1 : 0;
         }
         Id best = BestTemplate(w, symbol, first);
@@ -1401,6 +1401,21 @@ export namespace luna::native
         }
         if (declared) return false;
         if (copy) return !trivial || TrivialCopy(w, type);
+        if (templates && count > 1 && !trivial)
+        {
+            Id first = Find(w, shape.Scope, key);
+            Id candidate = ConstDeduce(w, first, args, count);
+            if (candidate && w.Names[candidate].Kind == Routine)
+            {
+                const auto& fn = w.Routines[w.Names[candidate].Offset];
+                if (!(fn.Flags & Constructor) || (fn.Flags & Deleted) || fn.Count < count ||
+                    (fn.Count > count && !w.Arguments[fn.First + count].Init)) return false;
+                if (noThrow && !(fn.Flags & NoThrow)) return false;
+                for (Id i = 0; i < count; ++i)
+                    if (Decay(w, w.Arguments[fn.First + i].TypeId) != Decay(w, args[i])) return false;
+                return true;
+            }
+        }
         if (templates && count == 1 && !trivial)
         {
             for (Id id = Find(w, shape.Scope, key); id && !w.Status; id = w.Names[id].Next)
