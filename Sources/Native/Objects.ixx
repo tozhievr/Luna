@@ -170,13 +170,6 @@ export namespace luna::native
         fixup.Section = fixup.Site < w.ReadOnlySize ? ConstSection : DataSection;
     }
 
-    auto VirtualDestructor(Workspace& w, Id type) noexcept -> bool
-    {
-        for (; w.Shapes[type].Kind == RecordType; type = w.Shapes[type].Base)
-            if (w.Routines[w.Shapes[type].Destructor].Flags & Virtual) return true;
-        return false;
-    }
-
     auto DispatchTable(Workspace& w, Id type) noexcept -> Id
     {
         auto& shape = w.Shapes[type];

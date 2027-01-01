@@ -471,6 +471,9 @@ export namespace luna::native
                 Id depth = w.Depth;
                 w.Depth = 1;
                 Destroy(w, type);
+                // Return the actual object's alignment alongside its address.
+                One(w, 0xba); // mov edx,align
+                Emit(w, w.Shapes[type].Align, 4);
                 w.Depth = depth;
                 One(w, 0xc3);
             }

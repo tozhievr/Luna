@@ -630,6 +630,26 @@ export namespace luna::native
         return Find(w, 1, OperatorBase + action);
     }
 
+    auto AlignmentType(Workspace& w) noexcept -> Id
+    {
+        Id standard = Named(w, 1, "std");
+        if (!standard) return 0;
+        return w.Names[Named(w, Region(w, standard), "align_val_t")].TypeId;
+    }
+
+    auto AlignedDelete(Workspace& w, Id symbol, Id pointer) noexcept -> Id
+    {
+        Id align = AlignmentType(w);
+        if (!align) return 0;
+        Id next = w.Tree[pointer].Next;
+        w.Tree[pointer].Next = Value(w, align, 0);
+        Id target = Select(w, symbol, pointer, false);
+        w.Tree[pointer].Next = next;
+        const auto& fn = w.Routines[target];
+        if (fn.Count != 2 || w.Arguments[fn.First + 1].TypeId != align) return 0;
+        return target;
+    }
+
     auto Allocate(Workspace& w) noexcept -> Id
     {
         Id placement = Take(w, '(') ? Arguments(w, ')') : 0;
@@ -678,11 +698,10 @@ export namespace luna::native
         if (shape.Align > 16 && (!placement ||
             w.Shapes[w.Tree[placement].TypeId].Kind == RecordType))
         {
-            Id standard = Named(w, 1, "std");
-            Id align = Named(w, Region(w, standard), "align_val_t");
+            Id align = AlignmentType(w);
             if (align)
             {
-                Id arg = Value(w, w.Names[align].TypeId, shape.Align);
+                Id arg = Value(w, align, shape.Align);
                 w.Tree[arg].Next = placement;
                 placement = arg;
             }
@@ -893,10 +912,14 @@ export namespace luna::native
             if (w.Shapes[type].Kind != PointerType) return Fail(w, "delete requires a pointer");
             Id origin = w.File;
             Id symbol = AllocationOperator(w, array ? 2103 : 2101);
-            Id target = Select(w, symbol, pointer);
+            Id object = w.Shapes[type].Base;
+            bool dynamic = !array && VirtualDestructor(w, object);
+            Id aligned = dynamic || w.Shapes[object].Align > 16 ? AlignedDelete(w, symbol, pointer) : 0;
+            Id target = aligned && !dynamic ? aligned : Select(w, symbol, pointer);
             w.File = origin;
             Id node = Make(w, DeallocationNode, VoidType, pointer, target);
             w.Tree[node].Third = array;
+            w.Tree[node].Slot = aligned;
             return node;
         }
         if (Eat(w, "__builtin_is_constant_evaluated"))

@@ -1223,6 +1223,13 @@ export namespace luna::native
         return static_cast<Id>(w.Names[id].Value);
     }
 
+    auto VirtualDestructor(Workspace& w, Id type) noexcept -> bool
+    {
+        for (; w.Shapes[type].Kind == RecordType; type = w.Shapes[type].Base)
+            if (w.Routines[w.Shapes[type].Destructor].Flags & Virtual) return true;
+        return false;
+    }
+
     auto Nontrivial(Workspace& w, Id type) noexcept -> bool
     {
         const auto& t = w.Shapes[type];
@@ -4042,7 +4049,7 @@ export namespace luna::native
             shape.DispatchCount = parent.DispatchCount;
             shape.Conversion = parent.Conversion;
             shape.Size = parent.Size;
-            shape.Align = parent.Align;
+            if (shape.Align < parent.Align) shape.Align = parent.Align;
             return true;
         }
         if (base == shape.Base) return Fail(w, "duplicate base class");

@@ -194,6 +194,22 @@ export namespace luna::native
             AdjustStack(w, pad, false);
         }
         else if (!node.Third) Destroy(w, type);
+        if (node.Slot && !node.Third && VirtualDestructor(w, type))
+        {
+            Id ordinary = LabelId(w);
+            Emit(w, 0x10fa83, 3); // cmp edx,16
+            Emit(w, 0x860f, 2);
+            Relative(w, ordinary);
+            if (!(w.Routines[node.Slot].Flags & MsAbi)) Emit(w, 0xd689, 2); // mov esi,edx
+            CallWithObject(w, node.Slot);
+            Jump(w, end);
+            Here(w, ordinary);
+        }
+        else if (node.Slot)
+        {
+            One(w, (w.Routines[node.Slot].Flags & MsAbi) ? 0xba : 0xbe); // mov edx/esi,align
+            Emit(w, w.Shapes[type].Align, 4);
+        }
         CallWithObject(w, node.Right);
         Here(w, end);
     }

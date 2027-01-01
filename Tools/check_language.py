@@ -863,6 +863,33 @@ def check(folder, driver):
 
     program("int main(){__builtin_debugtrap();}", status=-SIGTRAP)
 
+    program("""
+        namespace std { enum class align_val_t : unsigned long {}; }
+        alignas(128) unsigned char storage[256];
+        int sign = 0;
+        void* operator new(unsigned long, std::align_val_t a) {
+            sign = static_cast<int>(a);
+            return storage;
+        }
+        void operator delete(void*) { sign = 1; }
+        void operator delete(void*, std::align_val_t a) { sign -= static_cast<int>(a); }
+        struct base { virtual ~base() = default; };
+        struct alignas(64) aligned : base {};
+        struct alignas(128) plain { int n; };
+        int main() {
+            base* p = new aligned;
+            if (sign != 64) return 1;
+            delete p;
+            if (sign) return 2;
+            plain* q = new plain;
+            if (sign != 128) return 3;
+            delete q;
+            return sign == 0 ? 42 : 4;
+        }
+    """)
+
+    accepts("struct A{}; struct alignas(128) B:A{}; static_assert(sizeof(B)==128 && alignof(B)==128);")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
