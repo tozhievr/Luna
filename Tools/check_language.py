@@ -608,6 +608,13 @@ def check(folder, driver):
     using Seq = std::make_index_sequence<8>;
     static_assert(std::is_same_v<Seq,std::index_sequence<0,1,2,3,4,5,6,7>>);""")
 
+    accepts("""template<class T> struct One{T n;};
+    template<template<class,class...>class C,class T,class... More> struct Copy {
+        using type=C<T,More...>;
+    };
+    using R=Copy<One,int>::type;
+    static_assert(sizeof(R)==sizeof(int));""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

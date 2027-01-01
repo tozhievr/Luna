@@ -5378,6 +5378,15 @@ export namespace luna::native
                 w.HalfAngle = half;
             }
         }
+        // A trailing empty expansion does not supply an argument, even
+        // when the destination template has only fixed parameters.
+        while (Kind(w) == ',' && w.Stream[w.Position + 1].Kind == Identifier &&
+               w.Stream[w.Position + 2].Kind == Dots && w.Stream[w.Position + 3].Kind != '[')
+        {
+            Id pack = Lookup(w, w.ScopeId, w.Stream[w.Position + 1].Link);
+            if (w.Names[pack].Kind != PackArgument || w.Names[pack].Value) break;
+            w.Position += 3;
+        }
         if (Kind(w) == ShiftRight) w.HalfAngle = w.Position;
         else if (!Need(w, '>')) return 0;
         Id best = 0;
