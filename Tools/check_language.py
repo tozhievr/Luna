@@ -1677,6 +1677,13 @@ def check(folder, driver):
     accepts("""template<class T=int,int N=3>struct S{T data[N];};
         static_assert(sizeof(S<>{}.data)==3*sizeof(int));""")
 
+    program("""int arr[7];int (&items())[7]{return arr;}
+        static_assert(sizeof(items())==sizeof(int)*7);
+        int main(){items()[1]=42;return arr[1];}""")
+    accepts("int f(int);double f(double);static_assert(sizeof(f(0))==sizeof(int));")
+
+    rejects("int a[5]; int (&items())[7]{return a;}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

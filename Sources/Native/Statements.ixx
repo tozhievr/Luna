@@ -713,7 +713,7 @@ export namespace luna::native
         else if (w.Shapes[type].Kind == ReferenceType)
         {
             Id expected = Unqualified(w, w.Shapes[type].Base);
-            if (source != expected && expected != Auto && !DerivedFrom(w, source, expected) &&
+            if (!SameValueType(w, source, expected) && expected != Auto && !DerivedFrom(w, source, expected) &&
                 w.Shapes[source].Kind != RecordType)
                 Fail(w, "return would bind a reference to a temporary");
         }

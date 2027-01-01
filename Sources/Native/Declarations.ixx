@@ -3886,7 +3886,7 @@ export namespace luna::native
         return size ? shape.Size : shape.Align;
     }
 
-    auto Signature(Workspace& w, Id owner, Id name, Id type, Id flags) noexcept -> void;
+    auto Signature(Workspace& w, Id owner, Id name, Id type, Id flags, Id suffix = 0) noexcept -> void;
 
     // Evaluate the captures in the enclosing scope, from left to right.
     // The call operator has its own persistent scope, so a mutable closure
@@ -4344,7 +4344,12 @@ export namespace luna::native
             if (!type)
             {
                 Id symbol = Qualified(w);
-                if (w.Names[symbol].Kind == Routine) return Fail(w, "size of a function");
+                if (w.Names[symbol].Kind == Routine)
+                {
+                    if (Kind(w) != '(') return Fail(w, "size of a function");
+                    type = RequiredCall(w, 0, symbol);
+                    if (!type) return Fail(w, "no matching call in unevaluated operand");
+                }
                 if (w.Names[symbol].Kind == PackArgument && !w.Names[symbol].Member)
                 {
                     Id position = PackPosition(w, symbol);
@@ -4353,7 +4358,7 @@ export namespace luna::native
                 }
                 if (w.Names[symbol].Kind == GenericRecord && (Kind(w) == '{' || Kind(w) == '('))
                     type = DeduceObject(w, symbol);
-                else type = w.Names[symbol].TypeId;
+                else if (!type) type = w.Names[symbol].TypeId;
             }
             if (type && (Kind(w) == '{' || Kind(w) == '(')) Group(w);
             while (dereferences && !w.Status)
@@ -5427,7 +5432,7 @@ export namespace luna::native
             Fail(w, "postfix operator requires an int parameter");
     }
 
-    auto Signature(Workspace& w, Id owner, Id name, Id type, Id flags) noexcept -> void
+    auto Signature(Workspace& w, Id owner, Id name, Id type, Id flags, Id suffix) noexcept -> void
     {
         if (w.Functions + 1 >= FunctionLimit)
         {
@@ -5440,6 +5445,7 @@ export namespace luna::native
         if (owner && name >= OperatorBase + 2100 && name <= OperatorBase + 2103) flags |= Static;
         if (!(flags & Static)) fn.Owner = owner;
         if (!(flags & ClosureBody) || Kind(w) == '(') Parameters(w, fn);
+        if (suffix) w.Position = suffix;
         if (flags & ClosureBody)
         {
             if (!Eat(w, "mutable")) flags |= ReadOnly;
@@ -5945,6 +5951,25 @@ export namespace luna::native
             Id cv = baseCv;
             Id pointed = 0;
             Id type = Declarator(w, base, false, &cv, &pointed);
+            if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '&' &&
+                w.Stream[w.Position + 2].Kind == Identifier && w.Stream[w.Position + 3].Kind == '(' &&
+                w.Stream[w.Stream[w.Position].Link + 1].Kind == '[')
+            {
+                // R (&f(args))[N] binds the array extent to the returned
+                // reference. Leave the function parameters for Signature.
+                Id end = w.Stream[w.Position].Link;
+                w.Position += 2;
+                Id name = DeclaredName(w);
+                Id parameters = w.Position;
+                if (w.Stream[parameters].Link + 1 != end)
+                    Fail(w, "unexpected tokens in array reference declarator");
+                w.Position = end + 1;
+                Id result = ReferenceTo(w, Dimensions(w, type));
+                Id suffix = w.Position;
+                w.Position = parameters;
+                Signature(w, owner, name, result, flags, suffix);
+                return;
+            }
             Id name = 0;
             if (CallbackDeclarator(w)) type = Callback(w, type, name);
             else if (!owner || Kind(w) != ':') name = Eat(w, "operator") ? OperatorName(w) : DeclaredName(w);
@@ -7969,22 +7994,37 @@ export namespace luna::native
                 symbol = Instantiate(w, w.Names[symbol].Offset, keys);
             }
         }
+        Id selected = 0;
+        Id score = 0xffffffffu;
         for (Id id = symbol; id; id = w.Names[id].Next)
         {
             const auto& item = w.Names[id];
             if (item.Name != name || item.Scope != w.Names[symbol].Scope || item.Kind != Routine) continue;
             const auto& fn = w.Routines[item.Offset];
-            if (count > fn.Count || (count < fn.Count && !w.Arguments[fn.First + count].Init))
-                continue;
-            Id i = 0;
-            while (i < count && types[i] == Decay(w, w.Arguments[fn.First + i].TypeId)) ++i;
-            if (i == count && !(fn.Flags & Deleted))
+            if ((count > fn.Count && !(fn.Flags & Variadic)) ||
+                (count < fn.Count && !w.Arguments[fn.First + count].Init)) continue;
+            Id rank = count > fn.Count ? 1024 : 0;
+            for (Id i = 0; i < count && i < fn.Count; ++i)
             {
-                if (safe && !(fn.Flags & NoThrow)) *safe = false;
-                return item.TypeId;
+                Id expected = Decay(w, w.Arguments[fn.First + i].TypeId);
+                if (types[i] == expected) continue;
+                if (types[i] >= Boolean && types[i] <= Double && expected >= Boolean && expected <= Double)
+                    rank += types[i] < Int && expected == Int ? 2 : 4;
+                else
+                {
+                    rank = 0xffffffffu;
+                    break;
+                }
             }
+            if (rank >= score) continue;
+            score = rank;
+            selected = id;
         }
-        return 0;
+        if (!selected) return 0;
+        const auto& target = w.Routines[w.Names[selected].Offset];
+        if (safe && !(target.Flags & NoThrow)) *safe = false;
+        if (target.Flags & Deleted) return 0;
+        return w.Names[selected].TypeId;
     }
 
     auto RequiredSource(Workspace& w) noexcept -> Id

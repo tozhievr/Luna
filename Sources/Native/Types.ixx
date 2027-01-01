@@ -164,7 +164,15 @@ export namespace luna::native
 
     auto SameValueType(Workspace& w, Id a, Id b) noexcept -> bool
     {
-        return Unqualified(w, a) == Unqualified(w, b);
+        a = Unqualified(w, a);
+        b = Unqualified(w, b);
+        while (a != b && w.Shapes[a].Kind == ArrayType && w.Shapes[b].Kind == ArrayType &&
+            w.Shapes[a].Count == w.Shapes[b].Count && w.Shapes[a].Cv == w.Shapes[b].Cv)
+        {
+            a = w.Shapes[a].Base;
+            b = w.Shapes[b].Base;
+        }
+        return a == b;
     }
 
     // Keep top-level cv information during substitution. References and
