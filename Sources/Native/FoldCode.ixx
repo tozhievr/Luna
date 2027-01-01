@@ -65,6 +65,29 @@ export namespace luna::native
         One(w, static_cast<Byte>(start - w.CodeSize - 1));
     }
 
+    auto NextPackedGroup(Workspace& w, Id lanes, Id loop) noexcept -> void
+    {
+        Emit(w, 0xc18348, 3); // add rcx,lanes
+        One(w, static_cast<Byte>(lanes));
+        Emit(w, 0xd1394c, 3); // cmp rcx,r10
+        Emit(w, 0x820f, 2);
+        Relative(w, loop);
+    }
+
+    auto HorizontalFold(Workspace& w, bool pairs) noexcept -> void
+    {
+        Emit(w, 0xc1fe0f66, 4); // paddd xmm0,xmm1
+        Emit(w, 0xeec8700f66ull, 5); // pshufd xmm1,xmm0,238
+        Emit(w, 0xc1fe0f66, 4);
+        if (!pairs)
+        {
+            Emit(w, 0x55c8700f66ull, 5);
+            Emit(w, 0xc1fe0f66, 4);
+        }
+        Emit(w, 0xc37e0f4166ull, 5); // movd r11d,xmm0
+        Emit(w, 0xd80144, 3); // add eax,r11d
+    }
+
     // PMULUDQ forms two 64-bit products from the even lanes. Shuffle the
     // odd lanes into a second pair, then accumulate the low halves with
     // PADDD. The high halves are ignored, so they cannot carry into a sum.
@@ -120,22 +143,77 @@ export namespace luna::native
             }
             else Emit(w, (i & 4) ? 0xcafe0f66 : 0xc2fe0f66, 4);
         }
-        Emit(w, 0xc18348, 3); // add rcx,lanes
-        One(w, static_cast<Byte>(lanes));
-        Emit(w, 0xd1394c, 3); // cmp rcx,r10
-        Emit(w, 0x820f, 2);
-        Relative(w, loop);
+        NextPackedGroup(w, lanes, loop);
+        HorizontalFold(w, fold.Second != 0);
+    }
 
-        Emit(w, 0xc1fe0f66, 4); // paddd xmm0,xmm1
-        Emit(w, 0xeec8700f66ull, 5); // pshufd xmm1,xmm0,238
-        Emit(w, 0xc1fe0f66, 4);
-        if (!fold.Second)
+    // Explicit architecture profiles only. EVEX disp8 is scaled by the
+    // vector width. VEX disp8 is a byte offset. Keep XMM6..15 preserved.
+    auto WideFold(Workspace& w, const ArrayFold& fold, Id lanes) noexcept -> void
+    {
+        bool wide = w.VectorBits == 512;
+        Id width = wide ? 16 : 8;
+        Emit(w, 0xc0eff9c5, 4); // vpxor xmm0,xmm0,xmm0
+        Emit(w, 0xc9eff1c5, 4);
+        if (fold.Mask)
         {
-            Emit(w, 0x55c8700f66ull, 5);
-            Emit(w, 0xc1fe0f66, 4);
+            Emit(w, 0xbb41, 2);
+            Emit(w, fold.Mask, 4);
+            if (wide) Emit(w, 0xeb7c487dd262ull, 6); // vpbroadcastd zmm5,r11d
+            else
+            {
+                Emit(w, 0xe4efd9c5, 4);
+                Emit(w, 0xeb6e79c1c4ull, 5);
+                Emit(w, 0xed587de2c4ull, 5);
+            }
         }
-        Emit(w, 0xc37e0f4166ull, 5); // movd r11d,xmm0
-        Emit(w, 0xd80144, 3); // add eax,r11d
+        Id loop = LabelId(w);
+        Here(w, loop);
+        for (Id i = 0; i < lanes; i += width)
+        {
+            Byte displacement = static_cast<Byte>(wide ? i / width : i * 4);
+            if (wide) Emit(w, 0x88546f487ed162ull, 7); // vmovdqu32 zmm2,[r8+rcx*4+disp8]
+            else Emit(w, 0x88546f7ec1c4ull, 6);
+            One(w, displacement);
+            if (wide && fold.Mask)
+            {
+                // vptest[n]md k1,zmm2,zmm5. Apply k1 to the accumulation.
+                Emit(w, fold.AcceptZero ? 0xcd27486ef262ull : 0xcd27486df262ull, 6);
+            }
+            else if (fold.Mask)
+            {
+                Emit(w, 0xdddbedc5, 4); // vpand ymm3,ymm2,ymm5
+                Emit(w, 0xdc76e5c5, 4); // vpcmpeqd ymm3,ymm3,ymm4
+                Emit(w, fold.AcceptZero ? 0xd3dbedc5 : 0xd2dfe5c5, 4);
+            }
+            if (fold.Second == fold.First)
+            {
+                if (wide) Emit(w, 0xd240486df262ull, 6); // vpmulld zmm2,zmm2,zmm2
+                else Emit(w, 0xd2406de2c4ull, 5);
+            }
+            else if (fold.Second)
+            {
+                if (wide) Emit(w, 0x895440486dd262ull, 7); // vpmulld zmm2,zmm2,[r9+rcx*4+disp8]
+                else Emit(w, 0x8954406dc2c4ull, 6);
+                One(w, displacement);
+            }
+            if (wide)
+            {
+                Word add = i & width ? 0xcafe4875f162ull : 0xc2fe487df162ull;
+                Emit(w, fold.Mask ? add | 0x01000000u : add, 6);
+            }
+            else Emit(w, i & width ? 0xcafef5c5 : 0xc2fefdc5, 4);
+        }
+        NextPackedGroup(w, lanes, loop);
+        if (wide)
+        {
+            Emit(w, 0xc1fe487df162ull, 6); // vpaddd zmm0,zmm0,zmm1
+            Emit(w, 0x01c13b48fdf362ull, 7); // vextracti64x4 ymm1,zmm0,1
+        }
+        Emit(w, 0xc1fefdc5, 4); // vpaddd ymm0,ymm0,ymm1
+        Emit(w, 0x01c1397de3c4ull, 6); // vextracti128 xmm1,ymm0,1
+        Emit(w, 0x77f8c5, 3); // vzeroupper
+        HorizontalFold(w, false);
     }
 
     // Keep each store before the next load. A caller can pass overlapping
@@ -166,13 +244,15 @@ export namespace luna::native
         }
         Id scalar = LabelId(w);
         Id store = LabelId(w);
-        Id lanes = fold.Output ? 8 : w.Optimization >= 3 ? 16 : 8;
+        Id width = w.VectorBits ? w.VectorBits / 32 : 4;
+        Id lanes = fold.Output ? 8 : width * (w.Optimization >= 3 ? 4 : 2);
         Emit(w, 0xd28949, 3); // mov r10,rdx
         Emit(w, 0xe28349, 3); // and r10,-lanes
         One(w, static_cast<Byte>(0u - lanes));
         Emit(w, 0x840f, 2);
         Relative(w, scalar);
         if (fold.Output) OrderedFold(w, lanes);
+        else if (w.VectorBits) WideFold(w, fold, lanes);
         else PackedFold(w, fold, lanes);
         Emit(w, 0xd13948, 3); // cmp rcx,rdx
         Emit(w, 0x840f, 2);

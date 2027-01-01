@@ -191,7 +191,10 @@ def check(folder, driver, architecture):
             assert ('(%r8,%rcx,4)' in code) == eligible, (symbol, level)
             packed = eligible and symbol != 'partial'
             assert ('paddd' in code) == packed, (symbol, level)
-            assert ('pmuludq' in code) == (packed and symbol != 'sum'), (symbol, level)
+            product = 'vpmulld' if architecture else 'pmuludq'
+            assert (product in code) == (packed and symbol != 'sum'), (symbol, level)
+            assert ('vzeroupper' in code) == bool(packed and architecture)
+            assert ('%zmm' in code) == (packed and architecture == 'x86-64-v4')
             assert not re.search(r'\bmfence\b', code)
         print(f'O{level} ordered folds, masks, empty inputs and aliasing passed')
 
