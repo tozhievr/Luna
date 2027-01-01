@@ -59,7 +59,7 @@ export namespace luna::native
         Id Names[SymbolLimit];
         Id Bound[FunctionLimit];
         MicroModule Units[ModuleLimit];
-        MicroSymbol Namespaces[SymbolLimit];
+        MicroSymbol SymbolsById[SymbolLimit];
         MicroFunction Routines[FunctionLimit];
     };
 
@@ -168,7 +168,7 @@ export namespace luna::native
             Id record = symbols + i * 24;
             Id name = Read32(w, record);
             if (name >= strings) return Fail(w, "invalid LMIR symbol name");
-            auto& item = bitcode.Namespaces[++bitcode.Symbols];
+            auto& item = bitcode.SymbolsById[++bitcode.Symbols];
             item.Name = bitcode.Names[name] + 4;
             item.Length = Read32(w, item.Name - 4);
             item.Record = record;

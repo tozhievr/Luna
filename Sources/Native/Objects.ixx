@@ -12,7 +12,7 @@ export namespace luna::native
     {
         auto& fn = w.Routines[index];
         if (fn.Label) return fn.Label;
-        if (!fn.Body && !((fn.Flags & Defaulted) && (fn.Flags & Destructor)))
+        if (!fn.Body && !bitcode.Bound[index] && !((fn.Flags & Defaulted) && (fn.Flags & Destructor)))
         {
             auto& symbol = w.Names[fn.SymbolId];
             if (w.Options & CheckBodies)
@@ -32,7 +32,7 @@ export namespace luna::native
                 {
                     const auto& candidate = w.Routines[i];
                     const auto& name = w.Names[candidate.SymbolId];
-                    if (!(candidate.Flags & External) || !candidate.Body ||
+                    if (!(candidate.Flags & External) || (!candidate.Body && !bitcode.Bound[i]) ||
                         (candidate.Flags & Static) || name.Name != symbol.Name) continue;
                     if (definition) return Fail(w, "duplicate external definition");
                     if (candidate.Count != fn.Count || name.TypeId != symbol.TypeId ||

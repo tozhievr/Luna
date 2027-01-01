@@ -188,6 +188,7 @@ export namespace luna::native
             Report(w);
             return 1;
         }
+        BindBitcode(w);
         if (archives.Emit) return PublishInterface(w, job.Output);
         if (job.Check) return CheckUnit(w);
         if (job.Object && job.Count)

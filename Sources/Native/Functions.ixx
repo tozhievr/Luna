@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Leaf;
+export import Native.BitcodeEmit;
 
 export namespace luna::native
 {
@@ -176,6 +176,7 @@ export namespace luna::native
         {
             const auto& arg = w.Arguments[fn.First + i];
             Id local = Incoming(w, arg.Name, arg.TypeId, layout.Location[param++]);
+            if (bitcode.Bound[index]) micro.Parameters[i] = w.Names[local].Offset;
             if (i == 0) w.Leaf.First = local;
             if (i == 1) w.Leaf.Second = local;
         }
@@ -201,9 +202,10 @@ export namespace luna::native
         if (coroutine) BeginCoroutine(w, fn);
         BeginLifetimes(w);
         if (fn.Flags & Constructor) InitializeMembers(w, fn);
-        if (fn.Body) Statement(w);
+        if (bitcode.Bound[index]) CompileBitcode(w, bitcode.Routines[bitcode.Bound[index]]);
+        else if (fn.Body) Statement(w);
         if (w.Status) return;
-        if (w.Position != fn.End) Fail(w, "function boundary mismatch");
+        if (!bitcode.Bound[index] && w.Position != fn.End) Fail(w, "function boundary mismatch");
         if (coroutine) EndCoroutine(w);
         else if (item.TypeId == VoidType || Is(w, item.Name, "main"))
         {
