@@ -1750,6 +1750,20 @@ export namespace luna::native
                 AdjustStack(w, pad, false);
             }
         }
+        else if ((op == CopyNode || op == FillNode || op == MoveBytesNode)
+            && w.Tree[node.Third].Op == ImmediateNode && TransferWidth(w, w.Tree[node.Third].Value))
+        {
+            Id bytes = static_cast<Id>(w.Tree[node.Third].Value);
+            bool fill = op == FillNode;
+            bool zero = fill && w.Tree[node.Right].Op == ImmediateNode && !(w.Tree[node.Right].Value & 255u);
+            Generate(w, node.Left);
+            Push(w);
+            if (!zero) Generate(w, node.Right);
+            if (!fill) Emit(w, 0xc68948, 3);
+            Pop(w, 7);
+            VectorBytes(w, bytes, TransferWidth(w, bytes), fill, zero);
+            Emit(w, 0xf88948, 3);
+        }
         else if (op == CopyNode || op == FillNode || op == MoveBytesNode)
         {
             Generate(w, node.Left);

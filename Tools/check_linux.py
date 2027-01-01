@@ -68,13 +68,15 @@ def check(root):
     # available. Compilation still runs with an empty search path.
     decoder = shutil.which('objdump') or shutil.which('llvm-objdump')
     if decoder:
-        for size in (1, 7, 8, 15, 32, 33):
+        for size in (1, 7, 8, 15, 16, 31, 32, 33, 64, 65):
             source = (f'struct R{{char bytes[{size}];}};'
                       'extern "C" void copy(R* to, R* from){*to=*from;}')
             for level in range(4):
-                compile_source(f'-O{level}', '-c', '-e', source, '-o', 'copy.o')
+                compile_source(f'-O{level}', '-march=x86-64', '-c', '-e', source, '-o', 'copy.o')
                 asm = execute(root, decoder, '-d', 'copy.o').stdout
-                assert (b'rep' in asm and b'movsb' in asm) == (level == 0 or size > 32), asm
+                limit = 64 if level == 3 else 32
+                assert (b'rep' in asm and b'movsb' in asm) == (level == 0 or size > limit), asm
+                assert (b'movdqu' in asm) == (level >= 2 and 16 <= size <= limit), asm
                 assert b'mfence' not in asm
 
     for folder, value in [('first', 42), ('second', 11)]:

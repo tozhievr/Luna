@@ -250,12 +250,82 @@ export namespace luna::native
         if (offset) One(w, static_cast<Byte>(offset));
     }
 
+    // Each register holds one unaligned block. EVEX disp8 is scaled by
+    // the register size and cannot describe an arbitrary final offset.
+    auto VectorChunk(Workspace& w, Id width, Id offset, Id reg, bool load) noexcept -> void
+    {
+        if (width == 64) Emit(w, 0x48fef162, 4);
+        else Emit(w, width == 32 ? 0xfec5 : 0x0ff3, 2);
+        One(w, load ? 0x6f : 0x7f);
+        Id operand = reg * 8 + (load ? 6 : 7);
+        bool small = width == 64 ? !(offset & 63) : offset < 128;
+        One(w, static_cast<Byte>(operand + (!offset ? 0 : small ? 0x40 : 0x80)));
+        if (offset) Emit(w, width == 64 && small ? offset / 64 : offset, small ? 1 : 4);
+    }
+
+    auto BroadcastByte(Workspace& w, Id width, bool zero) noexcept -> void
+    {
+        if (zero)
+        {
+            if (width == 16) Emit(w, 0xc0ef0f66, 4); // pxor xmm0,xmm0
+            else Emit(w, 0xc057f8c5, 4); // vxorps also zeros the upper lanes
+            return;
+        }
+        if (width == 64 && (w.Features & CpuAvx512Bw))
+        {
+            Emit(w, 0xc07a487df262ull, 6); // vpbroadcastb zmm0,eax
+            return;
+        }
+        if (width == 32 && (w.Features & CpuAvx2))
+        {
+            Emit(w, 0xc06e0f66, 4);
+            Emit(w, 0xc0787de2c4ull, 5);
+            return;
+        }
+        Emit(w, 0xc0b60f, 3);
+        Emit(w, 0x01010101c069ull, 6); // imul eax,eax,0x01010101
+        if (width == 64) Emit(w, 0xc07c487df262ull, 6); // AVX-512F without BW
+        else
+        {
+            Emit(w, 0xc06e0f66, 4);
+            Emit(w, 0x00c0700f66ull, 5);
+            if (width == 32) Emit(w, 0x01c0187de3c4ull, 6); // AVX without AVX2
+        }
+    }
+
+    auto TransferWidth(Workspace& w, Word bytes) noexcept -> Id
+    {
+        Id width = VectorWidth(w, true) / 8;
+        if (bytes < 16 || !width || bytes > width * (w.Optimization >= 3 ? 4u : 2u)) return 0;
+        while (width > bytes) width /= 2;
+        return width;
+    }
+
+    // Load every source block before the first store so this also works
+    // for memmove in both directions. The last block ends at the object
+    // boundary, even when it overlaps a previous block.
+    auto VectorBytes(Workspace& w, Id bytes, Id width, bool fill, bool zero) noexcept -> void
+    {
+        Id blocks = (bytes + width - 1) / width;
+        if (fill) BroadcastByte(w, width, zero);
+        else
+        {
+            for (Id i = 0; i < blocks; ++i)
+                VectorChunk(w, width, i + 1 == blocks ? bytes - width : i * width, i, true);
+        }
+        for (Id i = 0; i < blocks; ++i)
+            VectorChunk(w, width, i + 1 == blocks ? bytes - width : i * width, fill ? 0 : i, false);
+        if (width > 16) Emit(w, 0x77f8c5, 3);
+    }
+
     // Copy a fixed object from RSI to RDI, or zero it when RAX is zero
     // and clear is set. RSI, RDI and RCX are scratch. Do not round up
     // the last access, even for objects smaller than a machine word.
     auto FixedBytes(Workspace& w, Id bytes, bool clear) noexcept -> void
     {
         if (!bytes) return;
+        Id block = TransferWidth(w, bytes);
+        if (block) return VectorBytes(w, bytes, block, clear, clear);
         if (!w.Optimization || bytes > 32)
         {
             One(w, 0xb9);
