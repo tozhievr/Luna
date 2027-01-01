@@ -1,4 +1,6 @@
 """Incremental C++29 build of the frontend and Skarn modules and native tests."""
+import os
+from pathlib import Path
 import re
 import subprocess
 
@@ -6,7 +8,7 @@ from .config import WORKROOT, build_dir, compile_cached, library_inputs
 from .diag_catalog import SOURCE, generate
 
 
-def imports(path):
+def imports(path, module=None):
     # Only the prefix belongs to the module graph. Stop before any body,
     # including string literals that contain examples of import statements.
     text = path.read_text(encoding="utf-8-sig")
@@ -20,9 +22,7 @@ def imports(path):
         if word and word.group() == "export":
             pos = trivia.match(text, word.end()).end()
             word = part.match(text, pos)
-        if word and word.group() == "module":
-            raise ValueError(f"explicit module in file-based workspace: {path}")
-        if not word or word.group() != "import":
+        if not word or word.group() not in ("module", "import"):
             return list(names)
         parts = []
         pos = word.end()
@@ -39,6 +39,10 @@ def imports(path):
             if not text.startswith(".", pos):
                 raise ValueError(f"expected '.' or ';' at {path}:{pos}")
             pos += 1
+        if word.group() == "module":
+            if ".".join(parts) != module:
+                raise ValueError(f"module name does not match its path: {path}")
+            continue
         if parts[0] not in ("std", "pal"):
             names[".".join(parts)] = None
 
@@ -86,7 +90,17 @@ def build(test=False, interop=False, target="diag"):
     directories = {'ast': 'AST', 'sema': 'Semantics', 'lex': 'Lexer', 'parse': 'Parser', 'diag': 'Diagnostics', 'cg': 'Codegen', 'bridge': 'Bridge', 'link': 'Linker', 'skarn': 'Skarn'}
     sources = WORKROOT / 'Sources'
     os_root = WORKROOT / 'SDK/NextOS'
-    modules, roots = workspace((sources, os_root / 'ABI/Sources', os_root / 'Contracts/Sources'))
+    search = [sources, os_root / 'ABI/Sources', os_root / 'Contracts/Sources', WORKROOT / 'SDK/Linux']
+    if target == 'all':
+        base = WORKROOT / 'SDK/Frameworks'
+        if not base.is_dir():
+            base = Path.home() / 'interception/Projects/Frameworks'
+        if not base.is_dir():
+            base = Path('/usr/lib/luna/SDK/Frameworks')
+        seal = Path(os.environ.get('SEAL_SOURCES', base / 'SEAL/Sources'))
+        crypto = Path(os.environ.get('CRYPTOGRAPHY_SOURCES', seal.parent.parent / 'Cryptography/Sources'))
+        search.extend((seal, crypto))
+    modules, roots = workspace(search)
     done = {}
     active = set()
 
@@ -101,7 +115,12 @@ def build(test=False, interop=False, target="diag"):
         if not program:
             flags.append('--bmi-thin')
         dependencies = library_inputs(path)
-        for dep in imports(path):
+        units = []
+        if program and name in ('sema', 'link', 'lower', 'skarn', 'fit'):
+            stdio = WORKROOT / 'SDK/Linux/Stdio.cpp'
+            units.append(stdio)
+            dependencies.append(WORKROOT / 'SDK/Linux/Luna/IO.ixx')
+        for dep in imports(path, name):
             if dep not in modules:
                 raise ValueError(f"{path}: unresolved import {dep}")
             output = compile_unit(modules[dep], dep)
@@ -113,7 +132,7 @@ def build(test=False, interop=False, target="diag"):
             directory = root / {'lower': 'bridge', 'fit': 'skarn'}.get(name, group)
         directory.mkdir(parents=True, exist_ok=True)
         output = directory / (name if program else name + '.bmi')
-        compile_cached(name, path, output, flags, dependencies)
+        compile_cached(name, path, output, flags, dependencies, units)
         done[name] = output
         active.remove(name)
         return output
@@ -127,7 +146,8 @@ def build(test=False, interop=False, target="diag"):
         compile_unit(WORKROOT / "Sources/Driver/Semantics/Check.cpp", "sema", True)
     if target in ("bridge", "all"):
         compile_unit(WORKROOT / "Sources/Driver/Bridge/Lower.cpp", "lower", True)
-        compile_unit(WORKROOT / "Sources/Driver/Luna.cpp", "lunac", True)
+        if test:
+            compile_unit(WORKROOT / "Sources/Driver/Luna.cpp", "test_core_driver", True)
     if target in ("skarn", "bridge", "all"):
         compile_unit(WORKROOT / "Sources/Driver/Skarn/Driver.cpp", "skarn", True)
         compile_unit(WORKROOT / "Sources/Driver/Skarn/Fit.cpp", "fit", True)
@@ -135,9 +155,11 @@ def build(test=False, interop=False, target="diag"):
         compile_unit(WORKROOT / "Sources/Driver/Linker/Driver.cpp", "link", True)
     if test:
         tests = []
+        suites = {folder.name.casefold(): folder for folder in (WORKROOT / 'Tests').iterdir()
+                  if folder.is_dir()}
         for group in groups:
             if target in (group, 'all'):
-                tests.extend(sorted((WORKROOT / 'Tests' / group).glob('*.cpp')))
+                tests.extend(sorted(suites[group].glob('*.cpp')))
         if interop:
             tests.extend(sorted((WORKROOT / 'Tests/interop').glob('*.cpp')))
         for path in tests:

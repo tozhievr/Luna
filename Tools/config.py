@@ -60,8 +60,8 @@ def library_inputs(source):
     return sorted(seen)
 
 
-def compile_cached(name, source, output, flags, dependencies=()):
-    inputs = [(str(p), fingerprint(p)) for p in [source, *dependencies]]
+def compile_cached(name, source, output, flags, dependencies=(), units=()):
+    inputs = [(str(p), fingerprint(p)) for p in [source, *units, *dependencies]]
     stamp = output.with_name(output.name + '.stamp')
     key = sha256(repr((compiler_key(), flags, inputs)).encode()).hexdigest()
     if output.exists() and stamp.exists() and stamp.read_text() == key + fingerprint(output):
@@ -72,7 +72,7 @@ def compile_cached(name, source, output, flags, dependencies=()):
     with NamedTemporaryFile(dir=output.parent, suffix=output.suffix, delete=False) as tmp:
         product = Path(tmp.name)
     try:
-        compile_source(*flags, source, '-o', product)
+        compile_source(*flags, source, *units, '-o', product)
         if '--emit=exe' in flags:
             product.chmod(0o755)
         product.replace(output)

@@ -7,7 +7,7 @@ from .config import build_dir
 
 
 def check():
-    compiler = build_dir(29) / 'lunac/lunac'
+    compiler = build_dir(29) / 'Driver/test_core_driver'
 
     def run(source, status=0, mode='--emit=obj'):
         result = subprocess.run([compiler, mode], input=source, capture_output=True, timeout=10)

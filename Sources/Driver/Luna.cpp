@@ -161,7 +161,7 @@ auto main(int argc, char** argv) -> int
     }
     if (argc > index + 1 || (argc >= 2 && !emit && !Matches(argv[1], text("--check"))))
     {
-        diagnostics(text("usage: lunac [--check|--emit=obj|--emit=vela] [--app-id id] [--cache-dir /dir] [source.cpp]\n"));
+        diagnostics(text("usage: test_core_driver [--check|--emit=obj|--emit=vela] [--app-id id] [--cache-dir /dir] [source.cpp]\n"));
         return 64;
     }
     char* path = argc > index ? argv[index] : nullptr;

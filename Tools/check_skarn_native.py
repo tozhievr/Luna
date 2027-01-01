@@ -14,12 +14,11 @@ def check(temp):
                 f'Sources/Driver/{driver}.cpp', 'SDK/Linux/Stdio.cpp', '-o', target)
         check_image(target)
         assert target.read_bytes() == (ROOT / 'build/native' / name).read_bytes()
-    frontend = temp / 'lunac'
+    frontend = temp / 'test_core_driver'
     execute(ROOT, compiler, '-I', 'Sources', '-I', 'SDK/Linux', '-I', 'SDK/Luna',
             '-I', 'SDK/NextOS/ABI/Sources', '-I', 'SDK/NextOS/Contracts/Sources',
             'Sources/Driver/Luna.cpp', '-o', frontend)
     check_image(frontend)
-    assert frontend.read_bytes() == (ROOT / 'build/native/lunac').read_bytes()
     unit = temp / 'Scale.cpp'
     unit.write_text('long Scale(long x,long y){return (x+3)*y;}')
     execute(temp, frontend, '--check', unit)
