@@ -302,6 +302,50 @@ export namespace std
         return to_chars_result(p, errc());
     }
 
+        // For up to 32 bits the first out-of-range product still fits in
+        // 64 bits. For a wider integer test the cutoff before multiplying.
+        // On overflow consume the entire digit sequence without modifying out.
+        template <integral t>
+        constexpr auto read_decimal(
+            char const* first,
+            char const* p,
+            char const* last,
+            t& out,
+            bool neg
+        ) noexcept -> from_chars_result
+        {
+            auto const limit = static_cast<unsigned long long>(numeric_limits<t>::max()) + (neg ? 1u : 0u);
+            auto const start = p;
+            unsigned long long acc = 0;
+            while (p != last)
+            {
+                unsigned const digit = static_cast<unsigned>(*p - '0');
+                if (digit > 9u) break;
+                if constexpr (sizeof(t) > 4)
+                {
+                    if (acc >= limit / 10u && (acc > limit / 10u || digit > limit % 10u)) break;
+                }
+                acc = acc * 10u + digit;
+                if constexpr (sizeof(t) <= 4)
+                {
+                    if (acc > limit) break;
+                }
+                ++p;
+            }
+            if (p == start) return from_chars_result(first, errc::invalid_argument);
+            if (p != last && static_cast<unsigned>(*p - '0') <= 9u)
+            {
+                do
+                {
+                    ++p;
+                }
+                while (p != last && static_cast<unsigned>(*p - '0') <= 9u);
+                return from_chars_result(p, errc::result_out_of_range);
+            }
+            out = static_cast<t>(neg ? 0ull - acc : acc);
+            return from_chars_result(p, errc());
+        }
+
         template <integral t>
         constexpr auto read_digits(
             char const* first,
@@ -312,6 +356,10 @@ export namespace std
             bool neg
         ) noexcept -> from_chars_result
         {
+            if (base == 10)
+            {
+                return read_decimal(first, p, last, value, neg);
+            }
             using u_t = make_unsigned_t<t>;
             u_t const max_mag = [&]() constexpr noexcept -> u_t
             {

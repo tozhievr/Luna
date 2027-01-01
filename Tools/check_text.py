@@ -272,7 +272,36 @@ int main()
 }
 """
 
+DECIMAL = r"""import std.text;
+
+int main()
+{
+    char const* a = "18446744073709551615!";
+    unsigned long long u = 0;
+    auto ok = std::from_chars(a, a + 21, u);
+    if (!ok || ok.ptr != a + 20 || u != 18446744073709551615ull) return 1;
+    char const* b = "1844674407370955161600000000?";
+    auto over = std::from_chars(b, b + 29, u);
+    if (over.ec != std::errc::result_out_of_range || over.ptr != b + 28 || u != 18446744073709551615ull) return 2;
+    int v = 42;
+    char const* c = "-214748364899,";
+    auto neg = std::from_chars(c, c + 14, v);
+    if (neg.ec != std::errc::result_out_of_range || neg.ptr != c + 13 || v != 42) return 3;
+    char const* d = "-";
+    auto bad = std::from_chars(d, d + 1, v);
+    if (bad.ec != std::errc::invalid_argument || bad.ptr != d || v != 42) return 4;
+    char const* e = "0000000000000000000000000000000128a";
+    signed char n = 19;
+    auto tiny = std::from_chars(e, e + 35, n);
+    if (tiny.ec != std::errc::result_out_of_range || *tiny.ptr != 'a' || n != 19) return 5;
+    auto exact = std::scan<long long>("-9223372036854775808.", "{}");
+    if (!exact || exact->value() != -9223372036854775807ll - 1 || exact->range() != ".") return 6;
+    return 0;
+}
+"""
+
 CASES = (
+    ('Decimal', DECIMAL, b"", b""),
     ('Boundary', BOUNDARY,
      b'x' * 8189 + b'y\r\n\n19\nabcdef23\nA' + b'm' * 24575 + b'Z\nE\0\r', b''),
     ('Temporaries', TEMPORARIES, b"", b""),
