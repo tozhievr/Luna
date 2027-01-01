@@ -1,6 +1,7 @@
 """Run the modern text interface with redirected input and byte-exact output."""
 from argparse import ArgumentParser
 from pathlib import Path
+import select
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -401,7 +402,26 @@ int main()
 }
 """
 
+MIXED = r"""import std;
+
+int main()
+{
+    std::println("plain");
+    std::print("A");
+    std::fputc('B', std::stdout);
+    std::println(std::stdout, "{}", 'C');
+    if (std::fflush(std::stdout)) return 1;
+    std::println(std::stdout);
+    std::println();
+    std::print("{{{}}} ", 42);
+    if (std::fflush(nullptr)) return 2;
+    std::print("last");
+    return 0;
+}
+"""
+
 CASES = (
+    ('Mixed', MIXED, b"", b"plain\nABC\n\n\n{42} last"),
     ('FlushFile', FLUSHFILE, b"", b""),
     ('Format', FORMAT, b"", b""),
     ('CharConv', CHARCONV, b"", b""),
@@ -433,6 +453,58 @@ REJECTED = (
 )
 
 
+def output_streams(folder, options):
+    source = r'''import std;
+extern "C" int write_rows()
+{
+    std::println("plain");
+    std::print("a");
+    if (std::fputc('b', std::stdout) != 'b') return 1;
+    std::println(std::stdout, "{}", 'c');
+    for (int i = 0; i < 1025; ++i) std::println("{:04d} XYZ", i);
+    std::string large(16385, 'x');
+    std::println("{}", large);
+    std::print("last");
+    return 42;
+}
+'''
+    expected = (b'plain\nabc\n' + b''.join(f'{i:04d} XYZ\n'.encode() for i in range(1025))
+                + b'x' * 16385 + b'\nlast')
+    obj = folder / 'rows.o'
+    main = folder / 'rows.c'
+    exe = folder / 'rows'
+    path = folder / 'rows.txt'
+    main.write_text('int write_rows(void); int main(void){return write_rows();}\n')
+    for link in (False, True):
+        if link:
+            execute(folder, *options, '-O3', '-c', '--runtime=linux', '-e', source, '-o', obj)
+            subprocess.run(['cc', '-no-pie', main, obj, '-o', exe], check=True)
+        else:
+            execute(folder, *options, '-O3', '-e', source + 'int main(){return write_rows();}', '-o', exe)
+        with path.open('wb') as out:
+            result = subprocess.run([exe], stdout=out, timeout=15)
+        assert result.returncode == 42 and path.read_bytes() == expected, link
+        assert execute(folder, exe, status=42).stdout == expected, link
+    interactive = r'''import std.text;
+int main()
+{
+    auto value = std::input<int>("value? ");
+    if (!value) return 1;
+    std::println("{}", value->value() + 1);
+}
+'''
+    execute(folder, *options, '-O3', '-e', interactive, '-o', exe)
+    with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        try:
+            assert select.select([child.stdout], [], [], 5)[0], 'prompt not flushed'
+            assert child.stdout.read(7) == b'value? '
+            out, _ = child.communicate(input=b'41\n', timeout=5)
+            assert child.returncode == 0 and out == b'42\n'
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+
 def shared_input(folder, options):
     parts = []
     for index in (1, 2):
@@ -458,6 +530,7 @@ def check(folder, driver, sdk, wine=False):
     for std in (26, 29):
         options = (driver, f'--std={std}', f'--stdlib-dir={sdk}')
         shared_input(folder, options)
+        output_streams(folder, options)
         for arguments, message in REJECTED:
             source = 'import std.text;\nint main() { std::println(' + arguments + '); }'
             result = execute(folder, *options, '--check', '-e', source, status=1)

@@ -3198,10 +3198,102 @@ export namespace std
 
     // === <print> (C++23/26 P3142) ===
 
+    namespace detail
+    {
+        inline auto write_all(char const* data, size_t length) noexcept -> size_t
+        {
+            size_t used = 0u;
+            while (used < length)
+            {
+                auto const n = luna::pal::console_write_stdout(data + used, length - used);
+                if (!n) break;
+                used += n;
+            }
+            return used;
+        }
+
+        struct stdout_buffer
+        {
+            luna::conc_detail::static_mutex gate;
+            bool checked;
+            bool buffered;
+            size_t used;
+            char bytes[8192];
+
+            auto drain() noexcept -> bool
+            {
+                if (!used) return true;
+                size_t const sent = write_all(bytes, used);
+                used -= sent;
+                if (used && sent) char_traits<char>::move(bytes, bytes + sent, used);
+                return !used;
+            }
+
+            auto write(char const* data, size_t length) noexcept -> size_t
+            {
+                lock_guard<luna::conc_detail::static_mutex> hold(gate);
+                if (!checked)
+                {
+                    if constexpr (luna::pal::config::is_linux)
+                    {
+                        buffered = luna::pal::stdout_is_regular_file();
+                    }
+                    checked = true;
+                }
+                if (!buffered) return write_all(data, length);
+                if (length > sizeof(bytes) - used && !drain()) return 0;
+                if (length >= sizeof(bytes)) return write_all(data, length);
+                if (length) char_traits<char>::copy(bytes + used, data, length);
+                used += length;
+                return length;
+            }
+
+            auto flush() noexcept -> bool
+            {
+                lock_guard<luna::conc_detail::static_mutex> hold(gate);
+                return drain();
+            }
+        };
+
+        extern "C" inline stdout_buffer luna_stdout_buffer{};
+
+        // Each linked object using stdout drains the same buffer on normal
+        // termination. Later drains are harmless when another unit ran first.
+        struct stdout_session
+        {
+            ~stdout_session()
+            {
+                (void)flush();
+            }
+
+            auto flush() noexcept -> bool
+            {
+                if constexpr (luna::pal::config::is_linux)
+                    return luna_stdout_buffer.flush();
+                return true;
+            }
+
+            auto write(char const* data, size_t size) noexcept -> size_t
+            {
+                if constexpr (luna::pal::config::is_linux)
+                    return luna_stdout_buffer.write(data, size);
+                return write_all(data, size);
+            }
+        };
+
+        inline stdout_session console_output;
+
+        inline void print_bytes(char const* data, size_t size, bool prompt = false)
+        {
+            if (console_output.write(data, size) != size || (prompt && !console_output.flush()))
+                throw system_error(make_error_code(errc::io_error), "cannot write stdout");
+        }
+    }
+
     inline void vprint_unicode(string_view fmt, format_args args)
     {
         string out = vformat(fmt, args);
-        (void)luna::pal::console_write_stdout(out.data(), out.size());
+        detail::print_bytes(out.data(), out.size());
     }
 
     inline void vprint_nonunicode(string_view fmt, format_args args)
@@ -3221,13 +3313,13 @@ export namespace std
     {
         string out = format(fmt, forward<args_t>(args)...);
         out.push_back('\n');
-        (void)luna::pal::console_write_stdout(out.data(), out.size());
+        detail::print_bytes(out.data(), out.size());
     }
 
     inline void println()
     {
         char const nl = '\n';
-        (void)luna::pal::console_write_stdout(&nl, 1u);
+        detail::print_bytes(&nl, 1u);
     }
 
     // === P1729 std::scan / std::input / std::prompt ===
@@ -4132,7 +4224,7 @@ export namespace std
     {
         if (!prompt_str.empty())
         {
-            (void)luna::pal::console_write_stdout(prompt_str.data(), prompt_str.size());
+            detail::print_bytes(prompt_str.data(), prompt_str.size(), true);
         }
         auto line = scan_detail::read_stdin_line();
         return scan_detail::parse_owned<ts...>(line, fmt, fmt.empty());
@@ -4163,7 +4255,7 @@ export namespace std
     {
         if (!prompt_str.empty())
         {
-            (void)luna::pal::console_write_stdout(prompt_str.data(), prompt_str.size());
+            detail::print_bytes(prompt_str.data(), prompt_str.size(), true);
         }
         return scan_detail::read_stdin_line();
     }

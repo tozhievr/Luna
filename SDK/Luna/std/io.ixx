@@ -1352,6 +1352,7 @@ export namespace std
     [[noreturn]] inline void exit(int status) noexcept
     {
         luna::io_detail::run_atexit_handlers();
+        (void)detail::console_output.flush();
         luna::pal::process_exit(status);
         luna::pal::process_abort();
     }
@@ -1535,9 +1536,11 @@ export namespace std
 
     inline int fflush(FILE* stream) noexcept
     {
-        if (!stream)
+        if (!stream || stream->k == FILE::kind::stdout_k)
         {
-            return 0;
+            if (detail::console_output.flush()) return 0;
+            if (stream) stream->err_flag = true;
+            return EOF;
         }
         if (stream->k == FILE::kind::pal_file && stream->fh.valid())
         {
@@ -1617,8 +1620,9 @@ export namespace std
         size_t const total = size * count;
         if (stream->k == FILE::kind::stdout_k)
         {
-            luna::pal::u64 w = luna::pal::console_write_stdout(buffer, total);
-            return static_cast<size_t>(w) / size;
+            size_t const w = detail::console_output.write(static_cast<char const*>(buffer), total);
+            if (w != total) stream->err_flag = true;
+            return w / size;
         }
         if (stream->k == FILE::kind::stderr_k)
         {
@@ -5412,7 +5416,7 @@ namespace luna::io_detail
             char const ch = traits_type::to_char_type(c);
             if (fd_ == 1)
             {
-                (void)luna::pal::console_write_stdout(&ch, 1ull);
+                if (std::detail::console_output.write(&ch, 1u) != 1u) return traits_type::eof();
             }
             else if (fd_ == 2)
             {
@@ -5430,7 +5434,7 @@ namespace luna::io_detail
             if (fd_ == 1)
             {
                 return static_cast<std::streamsize>(
-                    luna::pal::console_write_stdout(s, static_cast<luna::pal::u64>(count))
+                    std::detail::console_output.write(s, static_cast<std::size_t>(count))
                 );
             }
             if (fd_ == 2)

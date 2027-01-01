@@ -31,6 +31,16 @@ export namespace luna::pal
         return n;
     }
 
+    auto stdout_is_regular_file() noexcept -> bool
+    {
+        // Linux x86-64 stat holds st_mode at byte 24. Keep terminals,
+        // pipes, sockets and unknown handles interactive.
+        u64 metadata[18];
+        long result = -4;
+        while (result == -4) result = luna_fstat(1, metadata);
+        return result == 0 && (metadata[3] & 0xf000u) == 0x8000u;
+    }
+
     auto console_read_stdin(void* data, u64 size) noexcept -> u64
     {
         long n = Read(0, data, size);
