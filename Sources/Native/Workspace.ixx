@@ -357,6 +357,23 @@ export namespace luna::native
     constexpr Id LeafExit = 3;
     constexpr Id LeafRejected = 4;
 
+    constexpr Id LoopValueLimit = 16;
+
+    struct LoopTrace
+    {
+        Id Labels;
+        Id Fixups;
+        Id Begin;
+        Id Test;
+        Id Step;
+        Id Guard;
+        Id Continue;
+        Id GuardAt;
+        Id Count;
+        Id Locals[LoopValueLimit];
+        Id Values[LoopValueLimit];
+    };
+
     struct LeafPlan
     {
         Id First;
@@ -539,6 +556,7 @@ export namespace luna::native
         Id Optimization;
         Id VectorBits;
         LeafPlan Leaf;
+        LoopTrace* Iteration;
         Id SavedRegisters;
         Id ReturnLabel;
         Id InitLabel;

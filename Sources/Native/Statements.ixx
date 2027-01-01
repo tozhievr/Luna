@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Coroutines;
+export import Native.Loops;
 
 export namespace luna::native
 {
@@ -266,6 +266,7 @@ export namespace luna::native
     auto LocalDeclaration(Workspace& w, Id base, Id flags, Id alignment = 0, Id baseCv = 0,
                           Id* decision = nullptr) noexcept -> void
     {
+        if (flags || alignment || decision) w.Iteration = nullptr;
         do
         {
             Id cv = baseCv;
@@ -277,7 +278,11 @@ export namespace luna::native
                 return;
             }
             Id binding = Kind(w) == '[' && Plain(w, type) == Auto ? w.Position : 0;
-            if (binding) Group(w);
+            if (binding)
+            {
+                w.Iteration = nullptr;
+                Group(w);
+            }
             Id name = 0;
             if (CallbackDeclarator(w))
             {
@@ -389,6 +394,11 @@ export namespace luna::native
                 w.Names[local].Flags |= Immediate;
                 w.Names[local].Value = value;
             }
+            if (w.Iteration)
+            {
+                if (cv & 2) w.Iteration = nullptr;
+                else IterationValue(w, local, init);
+            }
             auto& plan = w.Leaf;
             if (plan.Count < 2 && !flags && !binding && !alignment && init && plan.Phase == plan.Count)
             {
@@ -433,6 +443,7 @@ export namespace luna::native
                 (w.Stream[w.Position + 1].Kind == '(' || w.Stream[w.Position + 1].Kind == '{'))
             {
                 Id name = Name(w);
+                w.Iteration = nullptr;
                 Id init = Construct(w, 0, symbol);
                 Id type = w.Tree[init].TypeId;
                 Id local = BindLocal(w, name, type, alignment);
@@ -453,6 +464,7 @@ export namespace luna::native
             do
             {
                 Id value = Expression(w, 1);
+                IterationValue(w, 0, value);
                 if (w.Leaf.Phase == LeafBody && !w.Leaf.Update) w.Leaf.Update = value;
                 else w.Leaf.Phase = LeafRejected;
                 Generate(w, value);
@@ -919,6 +931,12 @@ export namespace luna::native
             Simple(w);
         }
         Id condition = Condition(w);
+        if (w.Iteration)
+        {
+            w.Iteration->Guard = condition;
+            w.Iteration->GuardAt = w.Iteration->Count;
+            w.Iteration->Continue = w.Position + 1;
+        }
         if (w.Leaf.Phase == LeafBody && !w.Leaf.Guard && !w.Leaf.Update) w.Leaf.Guard = condition;
         else w.Leaf.Phase = LeafRejected;
         Need(w, ')');
@@ -927,6 +945,7 @@ export namespace luna::native
         Id alternate = LabelId(w);
         Branch(w, alternate, false);
         Body(w);
+        if (w.Iteration && At(w, "else")) w.Iteration = nullptr;
         if (w.Leaf.Guard && !w.Leaf.Update) w.Leaf.Phase = LeafRejected;
         if (Eat(w, "else"))
         {
@@ -1180,6 +1199,10 @@ export namespace luna::native
         w.ContinueCleanup = depth;
         Id savedBreak = w.BreakLabel;
         Id savedContinue = w.ContinueLabel;
+        LoopTrace trace{};
+        trace.Labels = w.LabelCount;
+        w.Iteration = counted && w.Optimization >= 2 && !w.FrameStates && !w.Active.Handle &&
+            !w.SiteCount && !label ? &trace : nullptr;
         Id top = LabelId(w);
         w.ContinueLabel = LabelId(w);
         w.BreakLabel = LabelId(w);
@@ -1190,11 +1213,13 @@ export namespace luna::native
             if (counted && w.Leaf.Phase == LeafEntry && w.Leaf.Count == 1) w.Leaf.Phase = LeafHeader;
             else w.Leaf.Phase = LeafRejected;
             if (counted && HeaderHas(w, ';')) Simple(w);
+            if (trace.Count != 1 || !trace.Locals[0]) w.Iteration = nullptr;
             w.BreakCleanup = w.CleanupCount;
             w.ContinueCleanup = w.CleanupCount;
             if (counted && !HeaderHas(w, ';') && HeaderHas(w, ':'))
             {
                 w.Leaf.Phase = LeafRejected;
+                w.Iteration = nullptr;
                 RangeLoop(w, top, label);
                 Cleanup(w, depth, true);
                 w.BreakCleanup = exitDepth;
@@ -1205,12 +1230,15 @@ export namespace luna::native
                 return;
             }
         }
+        trace.Begin = w.CodeSize;
+        trace.Fixups = w.Fixups;
         Here(w, top);
         if (!after)
         {
             if (!counted || Kind(w) != ';')
             {
                 Id test = counted ? Truth(w, Expression(w, 1)) : Condition(w);
+                trace.Test = test;
                 if (w.Leaf.Phase == LeafHeader && w.Leaf.Count == 2)
                 {
                     w.Leaf.Test = test;
@@ -1252,6 +1280,8 @@ export namespace luna::native
                     do
                     {
                         Id value = Expression(w, 1);
+                        if (trace.Step) w.Iteration = nullptr;
+                        trace.Step = value;
                         if (w.Leaf.Phase == LeafBody && w.Leaf.Update)
                         {
                             w.Leaf.Step = value;
@@ -1269,6 +1299,9 @@ export namespace luna::native
             Jump(w, top);
         }
         Here(w, w.BreakLabel);
+        if (w.Iteration == &trace && w.CleanupCount == depth && !w.Status)
+            OptimizeIteration(w, trace);
+        w.Iteration = nullptr;
         Cleanup(w, depth, true);
         w.BreakCleanup = exitDepth;
         w.ContinueCleanup = nextDepth;
@@ -1363,6 +1396,13 @@ export namespace luna::native
     auto Statement(Workspace& w, bool protectedBlock, Id label) noexcept -> void
     {
         if (w.Status) return;
+        bool simpleLoop = Kind(w) == '{' || (w.Iteration && w.Position == w.Iteration->Continue && At(w, "continue"));
+        if (w.Iteration && At(w, "if") && w.Stream[w.Position + 1].Kind == '(' && !w.Iteration->Guard)
+        {
+            Id next = w.Stream[w.Position + 1].Link + 1;
+            simpleLoop = Is(w, next, "continue") && w.Stream[next + 1].Kind == ';';
+        }
+        if (w.Iteration && (Kind(w) == '[' || (At(w, "if") && !simpleLoop))) w.Iteration = nullptr;
         while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '['
             && (Is(w, w.Position + 2, "likely") || Is(w, w.Position + 2, "unlikely")
             || Is(w, w.Position + 2, "fallthrough"))) Group(w);
@@ -1448,7 +1488,12 @@ export namespace luna::native
             }
         }
         else if (Eat(w, "static_assert")) StaticAssertion(w);
-        else Simple(w);
+        else
+        {
+            simpleLoop = true;
+            Simple(w);
+        }
+        if (!simpleLoop) w.Iteration = nullptr;
         if (w.Depth) Fail(w, "statement left unbalanced temporary storage");
     }
 }
