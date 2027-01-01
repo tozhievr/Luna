@@ -425,6 +425,36 @@ export namespace luna::native
         return Make(w, SequenceNode, Boolean, saveA, result);
     }
 
+    // Try both normal overloads and function templates in the associated
+    // namespaces. Keep speculative argument links out of the built-in operator.
+    auto FreeOperator(Workspace& w, Id op, Id left, Id right) noexcept -> Id
+    {
+        Id a = w.Tree[left].TypeId;
+        Id b = w.Tree[right].TypeId;
+        for (Id step = 1; step < 5; ++step)
+        {
+            Id symbol = BinaryCandidate(w, op, a, b, step);
+            if (w.Names[symbol].Kind != Routine && w.Names[symbol].Kind != GenericFunction) continue;
+            Id tail = w.Tree[left].Next;
+            w.Tree[left].Next = right;
+            Id candidate = Select(w, symbol, left, false);
+            if (!candidate && (op == Equal || op == Different))
+            {
+                Id generic = BestTemplate(w, symbol, left);
+                if (generic && !w.Patterns[w.Names[generic].Offset].Owner)
+                {
+                    Id match = Deduce(w, generic, left);
+                    if (match) candidate = Select(w, match, left, false);
+                }
+            }
+            if (candidate && !w.Routines[candidate].Owner)
+                return Call(w, w.Routines[candidate].SymbolId, 0, left);
+            w.Tree[left].Next = tail;
+            if (w.Status) break;
+        }
+        return 0;
+    }
+
     auto Combine(Workspace& w, Id op, Id left, Id right) noexcept -> Id
     {
         if (Precedence(op) == 1 && (ObjectQualifiers(w, left) & 1))
@@ -503,22 +533,17 @@ export namespace luna::native
                 }
             }
         }
-        // Probe non-member operators before converting the operands.
-        // Restore the expression list when a candidate is not viable.
-        Id a = w.Tree[left].TypeId;
-        Id b = w.Tree[right].TypeId;
-        if (Precedence(op) != 1 && (shape.Kind == RecordType || w.Shapes[b].Kind == RecordType))
+        if (Precedence(op) != 1 && (shape.Kind == RecordType ||
+            w.Shapes[w.Tree[right].TypeId].Kind == RecordType))
         {
-            for (Id step = 1; step < 5; ++step)
+            Id match = FreeOperator(w, op, left, right);
+            if (match || w.Status) return match;
+            if (op == Equal || op == Different)
             {
-                Id symbol = BinaryCandidate(w, op, a, b, step);
-                if (w.Names[symbol].Kind != Routine) continue;
-                Id tail = w.Tree[left].Next;
-                w.Tree[left].Next = right;
-                Id candidate = Select(w, symbol, left, false);
-                if (candidate && !w.Routines[candidate].Owner)
-                    return Call(w, symbol, 0, left);
-                w.Tree[left].Next = tail;
+                if (op == Different) match = FreeOperator(w, Equal, left, right);
+                if (!match && !w.Status) match = FreeOperator(w, Equal, right, left);
+                if (match && op == Different) return Make(w, NotNode, Boolean, Truth(w, match));
+                if (match || w.Status) return match;
             }
         }
         if (Precedence(op) != 1) left = Scalar(w, left);

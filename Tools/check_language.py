@@ -2145,6 +2145,30 @@ def check(folder, driver):
     rejects("import std.vocab; int main(){std::tuple<int,int> t(1,2);auto [a]=t;}")
     rejects("import std.vocab; int main(){std::tuple<int,int> t(1,2);const auto& [x,y]=t;x=4;}")
 
+    program("""
+        namespace sample {
+            template<class T> struct key { T value; };
+            template<class T> struct identity { using type = T; };
+            template<class T> using fixed = typename identity<T>::type;
+            template<class T> bool operator==(key<T> k, fixed<T> value) {
+                return k.value == value;
+            }
+        }
+        int main() {
+            sample::key<int> k{42};
+            return k == 42L && 42 == k && 43 != k && k != 44 ? 42 : 1;
+        }
+    """, status=42, revision=29)
+    program("""
+        import std.text;
+        int main() {
+            std::string_view a = "luna", b = "luna";
+            std::string s = "moon";
+            return a == b && a == "luna" && "luna" == a &&
+                   "moon" != a && s == "moon" && "moon" == s ? 42 : 1;
+        }
+    """, status=42, revision=26)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -2679,7 +2679,13 @@ export namespace luna::native
                 }
                 if (token.Kind == '<')
                 {
-                    if (!depth) head = Lookup(w, w.Names[symbol].Scope, w.Stream[pos - 1].Link);
+                    if (!depth)
+                    {
+                        Id file = w.File;
+                        w.File = w.Names[symbol].ModuleId;
+                        head = Lookup(w, w.Names[symbol].Scope, w.Stream[pos - 1].Link);
+                        w.File = file;
+                    }
                     ++depth;
                 }
                 if (token.Kind == '>' && depth) --depth;
@@ -2693,6 +2699,11 @@ export namespace luna::native
                         // The nested-name-specifier of T::member is a
                         // non-deduced context. Another parameter supplies T.
                         if (w.Stream[pos + 1].Kind == Qualify) continue;
+                        // The dependent qualified type on the right of
+                        // "using A = typename B<T>::type" is non-deduced,
+                        // even when the caller supplies A<C<T>>.
+                        if (depth && w.Names[head].Kind == GenericAlias &&
+                            Is(w, w.Patterns[w.Names[head].Offset].Body + 3, "typename")) continue;
                         if (pattern.Pack == i + 1)
                         {
                             // A nested use in an alias such as format_string<T...>
@@ -3838,6 +3849,19 @@ export namespace luna::native
 
     // Ordinary lookup and the namespaces of both operand types contribute
     // non-member operators. Hidden friends are stored in the record scope.
+    auto AssociatedScope(Workspace& w, Id type) noexcept -> Id
+    {
+        const auto& shape = w.Shapes[type];
+        Id scope = w.Regions[shape.Scope].Parent;
+        if (shape.Generic)
+        {
+            Id pattern = w.Instances[shape.Generic].PatternId;
+            scope = w.Names[w.Patterns[pattern].SymbolId].Scope;
+        }
+        while (scope && w.Regions[scope].Record) scope = w.Regions[scope].Parent;
+        return scope;
+    }
+
     auto BinaryCandidate(Workspace& w, Id op, Id left, Id right, Id step) noexcept -> Id
     {
         Id name = OperatorBase + op;
@@ -3845,12 +3869,7 @@ export namespace luna::native
         Id type = step & 1 ? right : left;
         if (type == left && (step & 1)) return 0;
         if (w.Shapes[type].Kind != RecordType) return 0;
-        Id scope = w.Shapes[type].Scope;
-        if (step >= 2)
-        {
-            do scope = w.Regions[scope].Parent;
-            while (scope && w.Regions[scope].Record);
-        }
+        Id scope = step >= 2 ? AssociatedScope(w, type) : w.Shapes[type].Scope;
         return Find(w, scope, name);
     }
 

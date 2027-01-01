@@ -119,13 +119,7 @@ export namespace luna::native
         Id member = MemberNamed(w, type, "get");
         if (member && (w.Names[member].Kind != GenericFunction ||
             !w.Patterns[w.Names[member].Offset].Owner)) member = 0;
-        Id scope = w.Names[declaration].Scope;
-        if (shape.Generic)
-        {
-            Id pattern = w.Instances[shape.Generic].PatternId;
-            scope = w.Names[w.Patterns[pattern].SymbolId].Scope;
-        }
-        Id accessor = member ? member : Named(w, scope, "get");
+        Id accessor = member ? member : Named(w, AssociatedScope(w, type), "get");
         if (!sizes || !accessor || w.Names[sizes].Kind != GenericRecord)
         {
             w.File = file;

@@ -27,7 +27,7 @@ int main()
     if (!token || !pair || !line || !other || end) return 1;
     if (end.error().error_code() != std::scan_error::end_of_range) return 2;
     if (raw.size() != 3 || raw[1] != '\r') return 3;
-    if (pair->range().compare("!") || line->range().compare(" bytes")) return 4;
+    if (pair->range() != "!" || line->range() != " bytes") return 4;
     auto [a, b] = pair->values();
     auto [x, y] = other->values();
     std::println("{} {} {} {} {}", token->value(), token->range(), a+b, line->value(), x-y);
