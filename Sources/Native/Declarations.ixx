@@ -1595,6 +1595,15 @@ export namespace luna::native
             }
             auto& parameter = parsed[fn.Count];
             ++fn.Count;
+            if (Kind(w) == Identifier && Is(w, w.Position + 1, "auto"))
+            {
+                Id constraint = Lookup(w, w.ScopeId, w.Stream[w.Position].Link);
+                if (w.Names[constraint].Kind == Concept)
+                {
+                    parameter.Constraint = constraint;
+                    ++w.Position;
+                }
+            }
             Id argument = TypeName(w);
             if (!argument) Fail(w, "unknown parameter type");
             if (Kind(w) == '(' && w.Stream[w.Position + 1].Kind == '*')

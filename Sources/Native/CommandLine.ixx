@@ -145,7 +145,7 @@ export namespace luna::native
         for (Id i = 1; i <= last && !w.Status; ++i)
         {
             const auto& fn = w.Routines[i];
-            if (!fn.Body || fn.Owner || fn.Origin) continue;
+            if (!fn.Body || fn.Owner || fn.Origin || Abbreviated(w, fn.SymbolId)) continue;
             Id file = w.Names[fn.SymbolId].ModuleId;
             if (file && w.Files[file].Length >= 4 &&
                 Same(w.Files[file].Path + w.Files[file].Length - 4, ".ixx", 4)) continue;

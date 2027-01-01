@@ -171,6 +171,15 @@ export namespace luna::native
             else if (w.Shapes[type].Kind == PointerType && w.Shapes[type].Base == Auto)
                 type = Decay(w, actual);
             if (!type) return Fail(w, "cannot deduce abbreviated parameter type");
+            Id constraint = w.Arguments[fn.First + i].Constraint;
+            if (constraint)
+            {
+                Word keys[GenericLimit]{};
+                keys[0] = Plain(w, type);
+                Id test = Instantiate(w, w.Names[constraint].Offset, keys);
+                if (!w.Names[test].Value)
+                    return Fail(w, "abbreviated parameter constraint is not satisfied");
+            }
             resolved[i] = type;
             value = w.Tree[value].Next;
         }

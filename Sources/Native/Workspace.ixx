@@ -146,6 +146,7 @@ export namespace luna::native
     struct Parameter
     {
         Id Name;
+        Id Constraint;
         Id TypeId;
         Id Init;
     };
