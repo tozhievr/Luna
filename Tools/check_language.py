@@ -1768,6 +1768,14 @@ def check(folder, driver):
     rejects("""struct x{constexpr int g(){return 1;}};struct y{};
         static_assert((y{}.*&x::g)()==1);""")
 
+    program("""struct x{int n;};struct p{x v;constexpr const x* operator->()const{return &v;}};
+        static_assert(p{{8}}->n==8);int main(){return p{{42}}->n;}""")
+    program("""struct x{int n;constexpr int value()const{return n;}};
+        constexpr int f(){x obj{42};auto p=&obj;return p->value();}
+        static_assert(f()==42);int main(){return f();}""")
+    rejects("""struct x{int n;};constexpr int f(){x* p=nullptr;return p->n;}
+        static_assert(f()==0);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

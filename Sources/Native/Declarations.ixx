@@ -1721,8 +1721,16 @@ export namespace luna::native
                 const auto& member = w.Names[field];
                 if (!member.Name || (!stored && member.Offset >= 8)) continue;
                 Id flags = (member.Flags & MutableMember) ? 0 : cv;
-                Id local = Declare(w, w.ScopeId, member.Name, Constant, member.TypeId, flags);
-                if (stored) w.Names[local].Value = w.Names[StoredField(w, receiver, field)].Value;
+                Id local = Declare(w, w.ScopeId, member.Name, stored ? ObjectAlias : Constant, member.TypeId, flags);
+                if (stored)
+                {
+                    // A pointer returned by a member must refer to the caller's
+                    // subobject, whose lifetime outlasts the method frame.
+                    Id target = StoredField(w, receiver, field);
+                    w.Names[local].Offset = target;
+                    w.Names[local].Flags = w.Names[target].Flags;
+                    w.Names[target].Flags |= flags;
+                }
                 else
                 {
                     Word bits = receiver >> (8 * member.Offset + member.BitShift);
@@ -1776,17 +1784,23 @@ export namespace luna::native
             if (!w.ConstantHandlers || (fn.Flags & NoThrow)) Fail(w, "uncaught constant exception");
         }
         else if (w.ConstantFlow) Fail(w, "invalid control transfer in constant function");
-        if (object && members && !(fn.Flags & ReadOnly))
+        if (members && StoredRecord(w, fn.Owner))
+        {
+            for (Id field = w.Shapes[fn.Owner].First; field && !w.Status; field = w.Names[field].Member)
+            {
+                if (!w.Names[field].Name) continue;
+                const auto& local = w.Names[members++];
+                w.Names[local.Offset].Flags = local.Flags;
+            }
+        }
+        else if (object && members && !(fn.Flags & ReadOnly))
         {
             if (w.Names[object].Flags & Immediate) Fail(w, "non-const call on a constant object");
-            bool stored = StoredRecord(w, fn.Owner);
             for (Id field = w.Shapes[fn.Owner].First; field && !w.Status; field = w.Names[field].Member)
             {
                 const auto& member = w.Names[field];
-                if (!member.Name || (!stored && member.Offset >= 8)) continue;
-                Word bits = w.Names[members++].Value;
-                if (stored) w.Names[StoredField(w, receiver, field)].Value = bits;
-                else receiver = PutConstantField(w, field, receiver, bits);
+                if (!member.Name || member.Offset >= 8) continue;
+                receiver = PutConstantField(w, field, receiver, w.Names[members++].Value);
             }
             w.Names[object].Value = receiver;
         }
@@ -3448,8 +3462,29 @@ export namespace luna::native
             Need(w, ']');
             return StaticElement(w, StaticTarget(w, value), index, resultType);
         }
-        while (Take(w, '.') && !w.Status)
+        while (!w.Status && (Kind(w) == '.' || Kind(w) == Arrow))
         {
+            if (Take(w, Arrow))
+            {
+                for (Id depth = 0; !w.Status && w.Shapes[type].Kind == RecordType; ++depth)
+                {
+                    if (depth == 64) return Limit(w, "recursive constant operator->");
+                    Id method = Find(w, w.Shapes[type].Scope, OperatorBase + Arrow);
+                    if (w.Names[method].Kind != Routine || !CheckAccess(w, method))
+                        return Fail(w, "missing constant operator->");
+                    if (w.Routines[w.Names[method].Offset].Count)
+                        return Fail(w, "operator-> must not take arguments");
+                    value = ConstInvoke(w, method, nullptr, 0, value, object);
+                    type = Plain(w, w.Names[method].TypeId);
+                    object = 0;
+                }
+                if (w.Shapes[type].Kind != PointerType) return Fail(w, "expected a constant pointer");
+                type = Unqualified(w, w.Shapes[type].Base);
+                object = ConstantLvalue(w, value, type);
+                if (!object || w.Names[object].Uninitialized) return Fail(w, "invalid constant object");
+                value = w.Names[object].Value;
+            }
+            else ++w.Position;
             Complete(w, type);
             const auto& shape = w.Shapes[type];
             if (shape.Kind != RecordType) return Fail(w, "expected constant object");
