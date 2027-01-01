@@ -62,6 +62,7 @@ export namespace luna::native
             const auto& name = w.Stream[label.Name];
             if (name.Length <= 8) CopyName(entry, w.Source + name.Begin, name.Length);
             else Little(entry + 4, SymbolName(w, plan, label.Name), 4);
+            // The value of an undefined external gives the common size.
             Little(entry + 8, SectionOffset(w, label.Section, label.Offset), 4);
             Little(entry + 12, label.Section, 2);
             if (label.Section == TextSection) Little(entry + 14, 32, 2);

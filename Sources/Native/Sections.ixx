@@ -78,7 +78,8 @@ export namespace luna::native
             if (!canonical) ++plan.Globals;
             else if (label.Section && w.Labels[canonical].Section)
                 Fail(w, "duplicate external definition");
-            if (!canonical || label.Section) canonical = i;
+            if (!canonical || label.Section || (label.CommonAlignment && !w.Labels[canonical].Section))
+                canonical = i;
         }
 
         for (Id i = 0; i < w.Fixups && !w.Status; ++i)

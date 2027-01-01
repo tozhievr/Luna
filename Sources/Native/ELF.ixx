@@ -77,8 +77,11 @@ export namespace luna::native
             auto& label = w.Labels[i];
             if (!label.Name || w.LinkNames[label.Name] != i) continue;
             label.Symbol = number++;
-            ElfSymbol(w, plan, label.Symbol, label.Name, label.Section == TextSection ? 18 : 16,
-                label.Section, label.Offset, 0);
+            if (label.CommonAlignment)
+                ElfSymbol(w, plan, label.Symbol, label.Name, 17, 0xfff2, label.CommonAlignment, label.Offset);
+            else
+                ElfSymbol(w, plan, label.Symbol, label.Name, label.Section == TextSection ? 18 : 16,
+                    label.Section, label.Offset, 0);
         }
         WriteRelocations(w, plan, false);
         plan.StringSize = plan.End - plan.Strings;

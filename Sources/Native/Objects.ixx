@@ -464,6 +464,18 @@ export namespace luna::native
                     dynamic = true;
             }
         }
+        // A zero-initialized inline object with C linkage denotes the same
+        // storage in every translation unit. A common symbol has no section,
+        // so all references bind by name, including in its defining object.
+        if ((w.Options & ObjectFile) && (symbol.Flags & External) && (symbol.Flags & Inline)
+            && empty && !dynamic && symbol.Init && !(symbol.Flags & Static))
+        {
+            if ((w.Options & WindowsHost) && alignment > 16)
+                return Fail(w, "COFF common data alignment exceeds 16 bytes");
+            w.Labels[label].CommonAlignment = alignment;
+            w.Labels[label].Offset = type.Size;
+            return label;
+        }
         if (empty || dynamic)
         {
             if (dynamic) w.Initializers[w.InitCount++] = id;

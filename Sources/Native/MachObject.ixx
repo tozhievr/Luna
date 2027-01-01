@@ -114,6 +114,15 @@ export namespace luna::native
                 label.Symbol = number++;
                 MachSymbol(w, plan, label.Symbol, label.Section,
                     SectionOffset(w, label.Section, label.Offset), w.Source + name.Begin, name.Length, true);
+                if (label.CommonAlignment)
+                {
+                    Byte* entry = w.Image + plan.Symbols + 16 * label.Symbol;
+                    Id power = 0;
+                    for (Id a = label.CommonAlignment; a > 1; a >>= 1) ++power;
+                    if (power > 15) return Fail(w, "Mach-O common data alignment exceeds 32768 bytes");
+                    entry[7] = static_cast<Byte>(power);
+                    Little(entry + 8, label.Offset, 8);
+                }
             }
             if (!pass) external = number;
         }

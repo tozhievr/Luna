@@ -285,6 +285,7 @@ export namespace luna::native
         Id Symbol;
         Id Section;
         Id Offset;
+        Id CommonAlignment;
     };
 
     struct Fixup
