@@ -2242,12 +2242,15 @@ export namespace luna::native
         Id file = w.File;
         w.Position = shape.Definition;
         shape.Definition = 0;
+        Id active = w.ActiveInstance;
+        if (shape.Generic) w.ActiveInstance = shape.Generic;
         w.File = declaration.ModuleId;
         w.ScopeId = shape.Scope;
         Need(w, '{');
         Declarations(w, type, declaration.Flags & Exported);
         Need(w, '}');
         shape.Size = shape.Size ? Align(shape.Size, shape.Align) : shape.Align;
+        w.ActiveInstance = active;
         w.ScopeId = scope;
         w.File = file;
         w.Position = position;
@@ -2345,7 +2348,9 @@ export namespace luna::native
         if (Kind(w) != '{') Fail(w, "expected record body");
         Group(w);
         w.ScopeId = parent;
-        if (!shape.Base) Complete(w, type);
+        // Naming a class template in a using-declaration does not require
+        // its members. Instantiate them on the first layout or lookup.
+        if (!shape.Base && !shape.Generic) Complete(w, type);
         if (Take(w, ';')) return 0;
         Id owner = w.Regions[parent].Record;
         if (w.Current && !owner && !w.Specializing) return type;
@@ -2969,6 +2974,13 @@ export namespace luna::native
             if (slot == pattern.Count)
             {
                 ++specificity;
+                const auto& parameters = w.Patterns[primary];
+                Id actual = parameters.Pack && i >= parameters.Pack ? parameters.Pack - 1 : i;
+                if (actual < parameters.Count && parameters.Types[actual])
+                {
+                    valid = ConstExpr(w, 2, true) == args[i];
+                    continue;
+                }
                 if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '<' &&
                     w.Stream[w.Position + 3].Kind == ',')
                 {
