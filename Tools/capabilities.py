@@ -37,6 +37,22 @@ CASES = {
 }
 
 
+# Keep rejection tests independent of the compiler being measured.
+# Revision-specific rules complement the shared invalid inputs.
+INVALID = {
+    'Чтение после завершения времени жизни',
+    'Препроцессор',
+    'Заведомо ложное утверждение',
+}
+REJECTED = {
+    26: INVALID | {'Явная восьмеричная запись', 'Указатель на отражение'},
+    29: INVALID | {
+        'Квалификатор && у присваивания по умолчанию',
+        'Выбрасывающий исключение operator delete',
+    },
+}
+
+
 def run(*args):
     return subprocess.run([COMPILER, *args], capture_output=True, text=True, timeout=60)
 

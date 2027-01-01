@@ -3,6 +3,7 @@ from pathlib import Path
 from signal import SIGILL
 from tempfile import TemporaryDirectory
 
+from .capabilities import CASES, REJECTED
 from .check_linux import ROOT, execute
 
 
@@ -528,7 +529,15 @@ def check(folder, driver):
     rejects('int _unknown(int x){return x;} int main(){return 42_unknown;}')
     rejects('constexpr auto operator""_k(unsigned long long n){return n;} static_assert(2 _k==2);')
 
-    print('Native language checks passed')
+    for revision, rejected in REJECTED.items():
+        assert rejected <= CASES.keys()
+        for name, source in CASES.items():
+            verify = rejects if name in rejected else accepts
+            try:
+                verify(source, revision)
+            except AssertionError as failure:
+                raise AssertionError(f'C++{revision} {name}') from failure
+    print(f'Native language checks passed, including {len(CASES) * len(REJECTED)} documentation cases')
 
 
 if __name__ == '__main__':

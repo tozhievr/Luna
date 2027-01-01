@@ -14,6 +14,14 @@ jobs:
           python3 Tools/host.py
           build/luna --version
           sh Tools/selfhost.sh
+      - name: C++26 and C++29 language, constant evaluation and System V varargs
+        run: |
+          python3 -m Tools.check_language
+          python3 -m Tools.check_varargs
+      - name: Compare lexer and parser results with the C++ seed
+        run: |
+          python3 -m Tools.check_lexer
+          python3 -m Tools.check_parser
       - name: Native modules and object files
         run: python3 -m Tools.check_lbmi
       - name: Native types and SDK runtime
