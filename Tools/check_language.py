@@ -338,6 +338,15 @@ def check(folder, driver):
     int main(){decltype(B{}+A{}) x=42;return x;}""", revision=26)
     rejects('using X=double; using Y=decltype(X{} % 2);')
 
+    program("""int count=0;
+    struct A {int n;~A(){++count;}};
+    int main(){
+        {const A& x=A{42}; if(count || x.n!=42) return 1;}
+        if(count!=1) return 2;
+        {const A& y={84};if(count!=1 || y.n!=84)return 3;}
+        return count+40;
+    }""")
+
     print('Native language checks passed')
 
 

@@ -810,7 +810,13 @@ export namespace luna::native
             ImplicitTransfer(w, type, init, false);
             return;
         }
-        if (!aggregate && list)
+        if (shape.Kind == ReferenceType && list && !w.Tree[init].TypeId &&
+            w.Shapes[shape.Base].Kind == RecordType)
+        {
+            w.Tree[init].TypeId = shape.Base;
+            w.Tree[init].Slot = FrameSpace(w, shape.Base);
+        }
+        if (!aggregate && list && !(shape.Kind == ReferenceType && w.Tree[init].TypeId))
         {
             init = w.Tree[init].Left;
             if (w.Tree[init].Next) Fail(w, "too many scalar initializers");
