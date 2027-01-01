@@ -77,6 +77,7 @@ export namespace luna::native
         Id Guide;
         Id MemberOf[GenericLimit];
         Id Templates[GenericLimit];
+        bool Packs[GenericLimit];
         Id Pack;
     };
 

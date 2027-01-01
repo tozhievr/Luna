@@ -4,7 +4,7 @@
     Author Email : tozhievr@gmail.com
 */
 
-export import Native.Reflection;
+export import Native.Packs;
 
 export namespace luna::native
 {
@@ -341,11 +341,11 @@ export namespace luna::native
                 else if (w.Names[symbol].Kind == PackArgument && w.Names[symbol].Member)
                 {
                     const auto& instance = w.Instances[w.Names[symbol].Member];
-                    const auto& pattern = w.Patterns[instance.PatternId];
-                    if (!pattern.Types[pattern.Pack - 1])
+                    const auto& binding = w.Names[symbol];
+                    if (!binding.TypeId)
                     {
                         Id position = PackPosition(w, symbol);
-                        if (position) type = static_cast<Id>(instance.Keys[pattern.Count + position - 1]);
+                        if (position) type = static_cast<Id>(instance.Keys[binding.Offset + position - 1]);
                     }
                 }
             }
@@ -2860,10 +2860,9 @@ export namespace luna::native
             if (binding.Member)
             {
                 const auto& instance = w.Instances[binding.Member];
-                const auto& pattern = w.Patterns[instance.PatternId];
-                if (!pattern.Types[pattern.Pack - 1]) return Fail(w, "expected a value pack");
-                if (resultType) *resultType = pattern.Types[pattern.Pack - 1];
-                return instance.Keys[pattern.Count + position - 1];
+                if (!binding.TypeId) return Fail(w, "expected a value pack");
+                if (resultType) *resultType = binding.TypeId;
+                return instance.Keys[binding.Offset + position - 1];
             }
             const auto& element = w.Names[binding.Offset + position - 1];
             if (element.Kind != Constant) return Fail(w, "pack element is not constant");
@@ -4384,7 +4383,11 @@ export namespace luna::native
                     }
                 }
             }
-            if (Take(w, Dots)) pattern.Pack = i + 1;
+            if (Take(w, Dots))
+            {
+                pattern.Pack = i + 1;
+                pattern.Packs[i] = true;
+            }
             if (Kind(w) == Identifier) pattern.Names[i] = Name(w);
             if (Take(w, '='))
             {
@@ -4639,8 +4642,7 @@ export namespace luna::native
     auto InstanceFor(Workspace& w, Id index, const Word* keys) noexcept -> Id
     {
         auto& pattern = w.Patterns[index];
-        Id length = pattern.Count;
-        if (pattern.Pack) length += static_cast<Id>(keys[pattern.Pack - 1]);
+        Id length = PackOffset(pattern, keys, pattern.Count);
         if (length > GenericLimit) return Limit(w, "template argument list too long");
         for (Id id = pattern.First; id; id = w.Instances[id].Next)
         {
@@ -4684,10 +4686,11 @@ export namespace luna::native
         {
             Id type = pattern.Types[i];
             if (type >= TypeLimit) type = static_cast<Id>(keys[type - TypeLimit]);
-            if (i + 1 == pattern.Pack)
+            if (pattern.Packs[i])
             {
-                Id arg = Declare(w, w.ScopeId, pattern.Names[i], PackArgument, 0, Exported);
+                Id arg = Declare(w, w.ScopeId, pattern.Names[i], PackArgument, type, Exported);
                 w.Names[arg].Member = instance;
+                w.Names[arg].Offset = PackOffset(pattern, keys, i);
                 w.Names[arg].Value = keys[i];
             }
             else if (w.Shapes[type].Kind == ReferenceType)
@@ -4793,6 +4796,75 @@ export namespace luna::native
         return result;
     }
 
+    auto MatchNestedPack(Workspace& w, const Pattern& pattern, Word* keys, Id type, Id at) noexcept -> bool
+    {
+        if (type > w.Types || !w.Shapes[type].Generic) return false;
+        const auto& instance = w.Instances[w.Shapes[type].Generic];
+        const auto& model = w.Patterns[instance.PatternId];
+        Id scope = Take(w, Qualify) ? 1 : 0;
+        while (w.Position < at && !w.Status)
+        {
+            Id key = Name(w);
+            Id id = scope ? Find(w, scope, key) : Lookup(w, w.ScopeId, key);
+            scope = Region(w, id);
+            if (!scope || !Take(w, Qualify)) return false;
+        }
+        Id name = Name(w);
+        Id slot = TemplateSlot(pattern, name);
+        Id nested = scope ? Find(w, scope, name) : Lookup(w, w.ScopeId, name);
+        bool alias = w.Names[nested].Kind == GenericAlias;
+        if (slot != pattern.Count && pattern.Templates[slot])
+        {
+            if (keys[slot] && keys[slot] != model.SymbolId) return false;
+            keys[slot] = model.SymbolId;
+        }
+        else if (!alias && (!nested || name != w.Names[model.SymbolId].Name ||
+                 w.Names[nested].Scope != w.Names[model.SymbolId].Scope)) return false;
+        Need(w, '<');
+        Id part = 0;
+        Word flat[GenericLimit]{};
+        Id size = 0;
+        for (Id i = 0; i < model.Count; ++i)
+        {
+            if (model.Packs[i])
+            {
+                Id offset = PackOffset(model, instance.Keys, i);
+                for (Id j = 0; j < instance.Keys[i]; ++j) flat[size++] = instance.Keys[offset + j];
+            }
+            else flat[size++] = instance.Keys[i];
+        }
+        do
+        {
+            Id parameter = TemplateSlot(pattern, Name(w));
+            if (parameter == pattern.Count) return false;
+            if (pattern.Packs[parameter] && Take(w, Dots))
+            {
+                if (alias)
+                {
+                    // A variadic alias may prepend fixed arguments. Verify
+                    // the alias by substituting the actual tail back into it.
+                    const auto& target = w.Patterns[w.Names[nested].Offset];
+                    if (target.Count != 1 || !target.Pack || !model.Pack || part) return false;
+                    part = model.Pack - 1;
+                    Word inputs[GenericLimit]{};
+                    inputs[0] = size - part;
+                    for (Id i = part; i < size; ++i) inputs[i - part + 1] = flat[i];
+                    Id applied = Instantiate(w, w.Names[nested].Offset, inputs);
+                    if (!applied || w.Names[applied].TypeId != type) return false;
+                }
+                if (!BindPack(w, pattern, keys, parameter, flat + part, size - part)) return false;
+                part = size;
+                break;
+            }
+            if (part == size || (keys[parameter] && keys[parameter] != flat[part])) return false;
+            keys[parameter] = flat[part++];
+        }
+        while (Take(w, ','));
+        if (Kind(w) == ShiftRight) w.HalfAngle = w.Position;
+        else if (!Take(w, '>')) return false;
+        return part == size;
+    }
+
     auto PatternMatch(Workspace& w, Id index, Id primary, Id count, const Word* args, Word* keys,
         Id& specificity) noexcept -> bool
     {
@@ -4822,8 +4894,14 @@ export namespace luna::native
                 valid = ConstAtom(w) == args[i];
                 continue;
             }
-            Id slot = 0;
-            while (slot < pattern.Count && pattern.Names[slot] != w.Stream[w.Position].Link) ++slot;
+            Id packed = PackedPattern(w);
+            if (packed)
+            {
+                ++specificity;
+                valid = MatchNestedPack(w, pattern, keys, type, packed);
+                continue;
+            }
+            Id slot = TemplateSlot(pattern, w.Stream[w.Position].Link);
             if (slot == pattern.Count)
             {
                 ++specificity;
@@ -5001,13 +5079,9 @@ export namespace luna::native
                 ++specificity;
                 continue;
             }
-            if (pattern.Pack == slot + 1 && Take(w, Dots))
+            if (pattern.Packs[slot] && Take(w, Dots))
             {
-                if (pattern.Count + count - i > GenericLimit)
-                    return Limit(w, "partial specialization arguments exceed storage");
-                keys[slot] = count - i;
-                for (Id j = i; j < count; ++j)
-                    keys[pattern.Count + j - i] = args[j];
+                valid = BindPack(w, pattern, keys, slot, args + i, count - i);
                 break;
             }
             Id cv = Qualifiers(w);
@@ -5176,7 +5250,7 @@ export namespace luna::native
                     {
                         w.Position += 2;
                         const auto& parent = w.Instances[w.Names[marker].Member];
-                        Id offset = w.Patterns[parent.PatternId].Count;
+                        Id offset = w.Names[marker].Offset;
                         for (Id j = 0; j < w.Names[marker].Value; ++j)
                         {
                             if (pattern.Count + n >= GenericLimit)

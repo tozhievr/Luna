@@ -595,6 +595,19 @@ def check(folder, driver):
     static_assert(Test<int,long>::n==3 && Test<>::n==1);
     static_assert(Refs<int,long>::n==2);""")
 
+    accepts("""template<int... N> struct Seq{};
+    template<class A,class B> struct Join;
+    template<int... A,int... B> struct Join<Seq<A...>,Seq<B...>>{
+        static constexpr int n=sizeof...(A)*10+sizeof...(B);
+        static constexpr int first=A...[0]+B...[0];
+    };
+    using X=Join<Seq<1,2>,Seq<3,4,5>>;
+    static_assert(X::n==23 && X::first==4);""")
+
+    accepts("""import std.utility;
+    using Seq = std::make_index_sequence<8>;
+    static_assert(std::is_same_v<Seq,std::index_sequence<0,1,2,3,4,5,6,7>>);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

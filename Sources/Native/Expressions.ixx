@@ -1082,9 +1082,8 @@ export namespace luna::native
             if (item.Member)
             {
                 const auto& instance = w.Instances[item.Member];
-                const auto& pattern = w.Patterns[instance.PatternId];
-                if (!pattern.Types[pattern.Pack - 1]) return Fail(w, "expected a value pack");
-                return Value(w, pattern.Types[pattern.Pack - 1], instance.Keys[pattern.Count + position - 1]);
+                if (!item.TypeId) return Fail(w, "expected a value pack");
+                return Value(w, item.TypeId, instance.Keys[item.Offset + position - 1]);
             }
             return Variable(w, item.Offset + position - 1);
         }
