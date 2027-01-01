@@ -4,6 +4,7 @@
 */
 
 export import Native.Version;
+export import Native.Cpu;
 export import Native.Host;
 export import Native.ArchiveWriter;
 export import Native.Linkage;
@@ -29,15 +30,11 @@ export namespace luna::native
         bool Publisher;
     };
 
-    auto EqualOption(const char* value, const char* key) noexcept -> bool
-    {
-        Id n = Length(value);
-        return Length(key) == n && Same(value, key, n);
-    }
-
     auto Usage(Workspace& w) noexcept -> int
     {
-        Say(w, "usage: luna [--target=linux|windows|macos|nextos] [-O0..-O3] [-march=x86-64|-march=x86-64-v3|-march=x86-64-v4] [-fno-vectorize] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp|module.cppm ...]] [-o output]\n");
+        Say(w, "usage: luna [--target=linux|windows|macos|nextos] [-O0..-O3] [-march=auto|native|x86-64|x86-64-v2|x86-64-v3|x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp|module.cppm ...]] [-o output]\n");
+        Say(w, "       luna [--print-target-features] [-m[no-]sse2|-msse3|-mssse3|-msse4.1|-msse4.2|-mavx|-mavx2|-mavx512f|-mfma]\n");
+        Say(w, "            [-mprefer-vector-width=128|256|512|none] [-f[no-]vectorize] [-ffp-contract=off|on]\n");
         Say(w, "       luna [--std=26|29] [--stdlib-dir=dir|--stdlib=none] [--color=never] --check module.ixx\n");
         Say(w, "       luna --target=nextos [--entry=name] [--vela-package=id] [--vela-page=4096|16384] [--vela-publisher=hex] main.cpp [-o app.vela]\n");
         Say(w, "       luna [--check|--emit=exe] -e source [-o output]\n");
@@ -89,6 +86,8 @@ export namespace luna::native
         job.Target = host;
         w.DirectLeaves = true;
         w.Optimization = 3;
+        w.Contract = true;
+        CpuOptions cpu{};
         for (int i = 1; i < argc; ++i)
         {
             const char* option = argv[i];
@@ -97,9 +96,13 @@ export namespace luna::native
                 && option[2] >= '0' && option[2] <= '3') w.Optimization = option[2] - '0';
             else if (EqualOption(option, "-fno-vectorize")) w.NoVectorize = true;
             else if (EqualOption(option, "-fvectorize")) w.NoVectorize = false;
-            else if (EqualOption(option, "-march=x86-64")) w.VectorBits = 0;
-            else if (EqualOption(option, "-march=x86-64-v3")) w.VectorBits = 256;
-            else if (EqualOption(option, "-march=x86-64-v4")) w.VectorBits = 512;
+            else if (EqualOption(option, "-ffp-contract=off")) w.Contract = false;
+            else if (EqualOption(option, "-ffp-contract=on")) w.Contract = true;
+            else if (EqualOption(option, "--print-target-features")) cpu.Print = true;
+            else if (n > 2 && option[0] == '-' && option[1] == 'm')
+            {
+                if (!CpuFlag(cpu, option, n)) return MissingOption(w, option);
+            }
             else if (EqualOption(option, "--target=linux")) job.Target = 0;
             else if (EqualOption(option, "--target=windows") || EqualOption(option, "--target=win64")) job.Target = 1;
             else if (EqualOption(option, "--target=macos") || EqualOption(option, "--target=darwin")) job.Target = 2;
@@ -184,6 +187,14 @@ export namespace luna::native
             else job.Inputs[job.Count++] = option;
         }
         if (host != 0 && job.Target != host) return Usage(w);
+        if (!SelectCpu(w, cpu, job.Target == host))
+        {
+            Say(w, "unsupported architecture for target: ");
+            Say(w, cpu.Architecture);
+            Say(w, "\n");
+            return 64;
+        }
+        if (cpu.Print) return PrintCpu(w, cpu, job.Target);
         if (!job.NoLibrary && job.Library && !LibraryRoots(job)) return Usage(w);
         if (job.Executable && (job.Check || job.Object || archives.Emit)) return Usage(w);
         if (job.Expression && (job.Count || !job.Expression[0])) return Usage(w);

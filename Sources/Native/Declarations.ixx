@@ -4781,7 +4781,7 @@ export namespace luna::native
         if (Eat(w, "requires")) return Requirements(w);
         if (Eat(w, "__STDCPP_DEFAULT_NEW_ALIGNMENT__")) return 16;
         Id target = TargetQuery(w);
-        if (target) return target;
+        if (target != 0xffffffffu) return target;
         Id order = AtomicOrder(w);
         if (order < 6) return order;
         if (At(w, "__luna_field") || At(w, "__luna_fields") ||

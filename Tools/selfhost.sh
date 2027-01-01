@@ -7,7 +7,7 @@ mkdir -p build
 sh Tools/version.sh
 stage=$(mktemp -d build/bootstrap.XXXXXXXX)
 trap 'rm -f "$stage/one" "$stage/two" "$stage/three"; rmdir "$stage"' EXIT
-set -- -O3 -I Sources -I SDK/NextOS/ABI/Sources -I SDK/NextOS/Contracts/Sources Sources/Driver/Linux/Main.cpp
+set -- -O3 -march=x86-64 -I Sources -I SDK/NextOS/ABI/Sources -I SDK/NextOS/Contracts/Sources Sources/Driver/Linux/Main.cpp
 "$seed" "$@" -o "$stage/one"
 "$stage/one" "$@" -o "$stage/two"
 "$stage/two" "$@" -o "$stage/three"

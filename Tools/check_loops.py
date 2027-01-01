@@ -178,7 +178,7 @@ def check(folder, driver, architecture):
     for level, scalar in [(0, False), (1, False), (2, False), (3, False), (3, True)]:
         path = folder / f'loops{level}-{int(scalar)}'
         obj = path.with_suffix('.o')
-        options = [f'-march={architecture}'] if architecture else []
+        options = [f'-march={architecture or "x86-64"}']
         if scalar:
             options.append('-fno-vectorize')
         execute(folder, driver, '-c', f'-O{level}', *options, source, '-o', obj)

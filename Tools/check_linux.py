@@ -54,7 +54,7 @@ def check(root):
     info = execute(root, compiler, '--version')
     assert info.stdout + info.stderr == f'Luna Native {version} / Linux x86-64 / ELF64\n'.encode()
     for stage in ('one', 'two', 'three'):
-        execute(root, compiler, '-I', 'Sources', '-I', 'SDK/NextOS/ABI/Sources',
+        execute(root, compiler, '-march=x86-64', '-I', 'Sources', '-I', 'SDK/NextOS/ABI/Sources',
                 '-I', 'SDK/NextOS/Contracts/Sources', 'Sources/Driver/Linux/Main.cpp', '-o', stage)
         compiler = root / stage
         check_image(compiler)

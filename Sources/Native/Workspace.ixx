@@ -5,6 +5,7 @@
 */
 
 export import pal.nextos.process;
+export import Native.Features;
 
 export namespace luna::native
 {
@@ -554,8 +555,10 @@ export namespace luna::native
         Id Options;
         bool DirectLeaves;
         Id Optimization;
+        Id Features;
         Id VectorBits;
         bool NoVectorize;
+        bool Contract;
         LeafPlan Leaf;
         LoopTrace* Iteration;
         Id SavedRegisters;

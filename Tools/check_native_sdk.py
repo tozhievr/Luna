@@ -278,7 +278,7 @@ def check(folder, driver, all_modules):
         run('--target=' + target, '--check', 'Types.cpp')
         if target == 'linux':
             program('Types.cpp', 42)
-    for level, bits in [([], 128), (['-march=x86-64-v3'], 256), (['-march=x86-64-v4'], 512)]:
+    for level, bits in [(['-march=x86-64'], 128), (['-march=x86-64-v3'], 256), (['-march=x86-64-v4'], 512)]:
         (folder / 'Vector.cpp').write_text(f'static_assert(__luna_vector_bits() == {bits});')
         run(*level, '--check', 'Vector.cpp')
     methods = ''.join(f'virtual int f{i}(){{return {i};}}' for i in range(521))
