@@ -808,6 +808,29 @@ def check(folder, driver):
     """, status=42)
     rejects("struct a{int f(){return 1;}}; int main(){int (a::*f)(int)=&a::f;}")
 
+    program("""
+        int live = 0;
+        struct object { object(){ ++live; } ~object(){ --live; } };
+        int main() {
+            int i = 0;
+            object outer;
+        again:
+            object nested;
+            if (++i < 4) goto again;
+            { object third; goto done; }
+            return 1;
+        done:
+            return live == 2 && i == 4 ? 42 : 2;
+        }
+    """, status=42)
+    program("int main(){goto end; int n; end: n=42; return n;}", status=42)
+    accepts("int main(){goto finish; finish:}")
+    rejects("int main(){goto missing;}")
+    rejects("int main(){same: ; same: return 0;}")
+    rejects("int main(){goto exit; int x=1; exit: return x;}")
+    rejects("int main(){goto exit; {constexpr int x=1; exit: return x;}}")
+    rejects("int main(){goto label; try{label: ;}catch(...){}}")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

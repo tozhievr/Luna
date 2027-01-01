@@ -128,6 +128,7 @@ export namespace luna::native
     struct Scope
     {
         Id Parent;
+        Id Barrier;
         Id Record;
         Id FirstUsing;
         Id FirstFriend;
@@ -310,6 +311,17 @@ export namespace luna::native
         Id Phase;
     };
 
+    struct NamedJump
+    {
+        Id Name;
+        Id TokenId;
+        Id Label;
+        Id Barrier;
+        Id First;
+        Id Depth;
+        bool Definition;
+    };
+
     struct CastTarget
     {
         Id Source;
@@ -376,6 +388,12 @@ export namespace luna::native
         Id Gate;
         Id Pending;
         Id Compiled;
+        Id JumpCount;
+        Id JumpObjects;
+        Id Barriers;
+        Id BarrierParents[SymbolLimit];
+        Id JumpCleanups[65536];
+        NamedJump Jumps[8192];
         Id CaseCount;
         Id CaseBase;
         Id SwitchType;

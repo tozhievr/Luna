@@ -185,6 +185,10 @@ export namespace luna::native
         w.Nodes = 0;
         w.Depth = 0;
         w.CleanupCount = 0;
+        w.JumpCount = 0;
+        w.JumpObjects = 0;
+        w.Barriers = 0;
+        w.Regions[w.ScopeId].Barrier = 0;
         w.ActiveHandler = 0;
         w.CaughtHandler = 0;
         w.HandlerCount = 0;
@@ -281,6 +285,7 @@ export namespace luna::native
             Epilogue(w);
         }
         else Emit(w, 0x0b0f, 2); // unreachable if all paths return
+        if (w.JumpCount) ResolveJumps(w);
         EndLifetimes(w);
         fn.CodeEnd = w.CodeSize;
         if (w.SiteCount) ExceptionTable(w, fn);

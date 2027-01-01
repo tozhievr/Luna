@@ -8,9 +8,94 @@ export import Native.Coroutines;
 
 export namespace luna::native
 {
-    auto BindLocal(Workspace& w, Id name, Id type, Id alignment = 0) noexcept -> Id
+    // A named jump may leave scopes, but may not enter a protected block
+    // or skip a declaration with non-vacuous initialization. Track the path
+    // independently of cleanup depth, since scalars can also block entry.
+    auto JumpBarrier(Workspace& w) noexcept -> void
+    {
+        if (w.Barriers + 1 >= SymbolLimit)
+        {
+            Limit(w, "too many protected initializations");
+            return;
+        }
+        auto& block = w.Regions[w.ScopeId];
+        w.BarrierParents[++w.Barriers] = block.Barrier;
+        block.Barrier = w.Barriers;
+    }
+
+    auto NamedTarget(Workspace& w, bool definition) noexcept -> void
+    {
+        if (w.JumpCount == 8192 || (!definition && w.JumpObjects + w.CleanupCount > 65536))
+        {
+            Limit(w, "too many named jumps");
+            return;
+        }
+        auto& site = w.Jumps[w.JumpCount++];
+        site.TokenId = w.Position;
+        site.Name = Name(w);
+        site.Label = LabelId(w);
+        site.Barrier = w.Regions[w.ScopeId].Barrier;
+        site.Depth = w.CleanupCount;
+        site.Definition = definition;
+        w.Leaf.Phase = LeafRejected;
+        if (definition)
+        {
+            Need(w, ':');
+            Here(w, site.Label);
+        }
+        else
+        {
+            Need(w, ';');
+            site.First = w.JumpObjects;
+            for (Id i = 0; i < w.CleanupCount; ++i) w.JumpCleanups[w.JumpObjects++] = w.Cleanups[i];
+            Jump(w, site.Label);
+        }
+    }
+
+    // Emit out-of-line exits once all forward destinations are known.
+    auto ResolveJumps(Workspace& w) noexcept -> void
+    {
+        Id position = w.Position;
+        for (Id i = 0; i < w.JumpCount && !w.Status; ++i)
+        {
+            const auto& site = w.Jumps[i];
+            w.Position = site.TokenId;
+            Id found = w.JumpCount;
+            for (Id j = 0; j < w.JumpCount; ++j)
+            {
+                const auto& candidate = w.Jumps[j];
+                if (!candidate.Definition || candidate.Name != site.Name) continue;
+                if (found != w.JumpCount) Fail(w, "duplicate statement label");
+                found = j;
+            }
+            if (site.Definition || w.Status) continue;
+            if (found == w.JumpCount)
+            {
+                Fail(w, "undeclared statement label");
+                break;
+            }
+            const auto& target = w.Jumps[found];
+            Id barrier = site.Barrier;
+            while (barrier && barrier != target.Barrier) barrier = w.BarrierParents[barrier];
+            if (barrier != target.Barrier || site.Depth < target.Depth)
+            {
+                Fail(w, "goto enters a protected scope or bypasses initialization");
+                break;
+            }
+            Here(w, site.Label);
+            for (Id j = 0; j < site.Depth; ++j) w.Cleanups[j] = w.JumpCleanups[site.First + j];
+            w.CleanupCount = site.Depth;
+            Cleanup(w, target.Depth, false);
+            w.CleanupCount = 0;
+            Jump(w, target.Label);
+        }
+        w.Position = position;
+    }
+
+    auto BindLocal(Workspace& w, Id name, Id type, Id alignment = 0, bool initialized = true) noexcept -> Id
     {
         if (name && Find(w, w.ScopeId, name)) return Fail(w, "duplicate local declaration");
+        if (initialized || NeedsInitialization(w, type) || Nontrivial(w, type)) JumpBarrier(w);
         Id id = Declare(w, w.ScopeId, name, Local, type, 0);
         w.Names[id].Offset = FrameSpace(w, type, alignment);
         return id;
@@ -124,6 +209,7 @@ export namespace luna::native
             if ((flags & Immediate) && type != Auto && type <= ULong && Take(w, '='))
             {
                 Word number = ConstExpr(w, 2);
+                JumpBarrier(w);
                 Id constant = Declare(w, w.ScopeId, name, Constant, type, 0);
                 w.Names[constant].Value = Truncate(w, number, type);
                 continue;
@@ -199,7 +285,7 @@ export namespace luna::native
                 if (w.Position != resume) Fail(w, "invalid constexpr initializer");
                 w.Position = resume;
             }
-            Id local = BindLocal(w, name, type, alignment);
+            Id local = BindLocal(w, name, type, alignment, init != 0);
             w.Names[local].PointedCv = base == Auto ? PointedQualifiers(w, init) : pointedCv;
             w.Names[local].ObjectCv = cv | ((flags & Immediate) ? 1 : 0);
             if (folded)
@@ -277,7 +363,7 @@ export namespace luna::native
         Need(w, ';');
     }
 
-    auto Statement(Workspace& w) noexcept -> void;
+    auto Statement(Workspace& w, bool protectedBlock = false) noexcept -> void;
 
     // One cleanup routine per non-trivial payload. This code follows an
     // unconditional exceptional transfer, outside normal control flow.
@@ -412,7 +498,7 @@ export namespace luna::native
         handler.Depth = w.CleanupCount;
         handler.Spill = 0;
         if (Kind(w) != '{') Fail(w, "try requires a block");
-        Statement(w);
+        Statement(w, true);
         w.ActiveHandler = parent;
         Jump(w, end);
         Here(w, handler.Label);
@@ -500,7 +586,7 @@ export namespace luna::native
             if (Kind(w) != '{') Fail(w, "catch requires a block");
             Id previous = w.CaughtHandler;
             w.CaughtHandler = id;
-            Statement(w);
+            Statement(w, true);
             w.CaughtHandler = previous;
             Cleanup(w, handler.Depth, true);
             w.ScopeId = scope;
@@ -1055,7 +1141,7 @@ export namespace luna::native
         Here(w, label);
     }
 
-    auto Statement(Workspace& w) noexcept -> void
+    auto Statement(Workspace& w, bool protectedBlock) noexcept -> void
     {
         if (w.Status) return;
         while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '['
@@ -1069,11 +1155,18 @@ export namespace luna::native
         {
             Id outer = w.ScopeId;
             w.ScopeId = NewScope(w, outer);
+            if (protectedBlock) JumpBarrier(w);
             Id depth = w.CleanupCount;
             while (Kind(w) && Kind(w) != '}') Statement(w);
             Cleanup(w, depth, true);
             Need(w, '}');
             w.ScopeId = outer;
+        }
+        else if (Eat(w, "goto")) NamedTarget(w, false);
+        else if (Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == ':' && !At(w, "default"))
+        {
+            NamedTarget(w, true);
+            if (Kind(w) != '}') Statement(w);
         }
         else if (Eat(w, "try")) Try(w);
         else if (Eat(w, "throw")) Throw(w);

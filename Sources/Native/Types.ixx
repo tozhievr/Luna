@@ -106,6 +106,7 @@ export namespace luna::native
         Id scope = ++w.Scopes;
         auto& region = w.Regions[scope];
         region.Parent = parent;
+        region.Barrier = w.Regions[parent].Barrier;
         region.Record = 0;
         region.Owner = 0;
         region.FirstUsing = 0;
