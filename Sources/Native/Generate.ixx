@@ -1610,9 +1610,15 @@ export namespace luna::native
         }
         else if (op == Population || op == PopulationWide)
         {
-            // Clear the lowest set bit per iteration, without requiring
-            // the optional POPCNT extension on the target processor.
             Generate(w, node.Left);
+            if (w.Optimization && (w.Features & CpuPopcnt))
+            {
+                One(w, 0xf3);
+                if (op == PopulationWide) One(w, 0x48);
+                Emit(w, 0xc0b80f, 3);
+                return;
+            }
+            // Clear the lowest set bit per iteration on baseline x86-64.
             if (op == PopulationWide) One(w, 0x48);
             Emit(w, 0xc289, 2);       // mov edx,eax
             Emit(w, 0xc031, 2);       // xor eax,eax
@@ -1660,10 +1666,12 @@ export namespace luna::native
             if (op == SwapWide) One(w, 0x48);
             Emit(w, 0xc80f, 2);
         }
-        else if (op == CountZeros)
+        else if (op == CountZeros || op == CountZeros32)
         {
             Generate(w, node.Left);
-            Emit(w, 0xc0bc0f48, 4); // bsf rax,rax
+            if (w.Optimization && (w.Features & CpuBmi)) One(w, 0xf3); // tzcnt
+            if (op == CountZeros) One(w, 0x48);
+            Emit(w, 0xc0bc0f, 3); // bsf
         }
         else if (op == Fence || op == SignalFence)
         {

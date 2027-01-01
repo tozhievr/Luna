@@ -16,6 +16,7 @@ export namespace luna::native
     constexpr Id AbsInt = 1096;
     constexpr Id Population = 1097;
     constexpr Id PopulationWide = 1098;
+    constexpr Id CountZeros32 = 1099;
     constexpr Id CountZeros = 1100;
     constexpr Id Fence = 1101;
     constexpr Id AtomicLoad = 1102;
@@ -45,13 +46,16 @@ export namespace luna::native
         if (Kind(w) != Identifier || w.Source[w.Stream[w.Position].Begin] != '_') return 0;
         if (Eat(w, "__builtin_popcount")) return Population;
         if (Eat(w, "__builtin_popcountll")) return PopulationWide;
+        if (Eat(w, "__builtin_popcountl")) return w.Shapes[CULong].Size == 8 ? PopulationWide : Population;
         if (Eat(w, "__builtin_clz")) return Leading;
         if (Eat(w, "__builtin_clzll")) return LeadingWide;
         if (Eat(w, "__builtin_abs")) return AbsInt;
         if (Eat(w, "__builtin_bitreverse32")) return Reverse;
         if (Eat(w, "__builtin_bswap32")) return SwapBytes;
         if (Eat(w, "__builtin_bswap64")) return SwapWide;
-        if (Eat(w, "__builtin_ctzll") || Eat(w, "__builtin_ctz")) return CountZeros;
+        if (Eat(w, "__builtin_ctzll")) return CountZeros;
+        if (Eat(w, "__builtin_ctzl")) return w.Shapes[CULong].Size == 8 ? CountZeros : CountZeros32;
+        if (Eat(w, "__builtin_ctz")) return CountZeros32;
         if (Eat(w, "__atomic_thread_fence")) return Fence;
         if (Eat(w, "__atomic_signal_fence")) return SignalFence;
         if (Eat(w, "__atomic_compare_exchange")) return ComparePointer;

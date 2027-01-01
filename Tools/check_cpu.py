@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 from pathlib import Path
 from shutil import which
+import subprocess
 from tempfile import TemporaryDirectory
 
 from .check_linux import ROOT, execute
@@ -66,6 +67,17 @@ def check(folder, driver, sdk):
                          for name in ('sse2', 'sse3', 'ssse3', 'sse4.1', 'sse4.2', 'avx', 'fma', 'avx2',
                                       'avx512f', 'avx512bw', 'avx512vl', 'avx512dq', 'avx512vnni'))
         execute(folder, driver, *flags, f'--stdlib-dir={sdk}', '--check', '-e', 'import pal.config;' + checks)
+    bits = ('extern "C" int count(unsigned long long x){return __builtin_popcountll(x)'
+            '+__builtin_ctzll(x)+__builtin_popcount(x)+__builtin_ctz(x);}'
+            'int main(){return count(0x80000000000000f0ull)==17?42:1;}')
+    for flags, popcnt, tzcnt in (([base], False, False), ([v2], True, False), ([v3], True, True),
+                                  ([v3, '-O0'], False, False), ([v3, '-mno-popcnt'], False, True)):
+        execute(folder, driver, *flags, '-c', '-e', bits, '-o', 'count.o')
+        assembly = subprocess.check_output(['llvm-objdump', '-d', folder / 'count.o'], text=True)
+        assert ('popcnt' in assembly) == popcnt and ('tzcnt' in assembly) == tzcnt
+        if (not popcnt or 'popcnt' in available) and (not tzcnt or 'bmi' in available):
+            execute(folder, driver, *flags, '-e', bits, '-o', 'count')
+            execute(folder, folder / 'count', status=42)
     print('Target profiles, feature overrides, optimization levels and PAL passed')
 
 
