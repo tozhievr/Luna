@@ -161,9 +161,15 @@ export namespace luna::native
         return Direct(w, IndirectNode, w.Shapes[type].Base, pointer);
     }
 
+    constexpr Id ExplicitAddress = 8;
+
     auto AddressOf(Workspace& w, Id operand) noexcept -> Id
     {
-        if (w.Tree[operand].Op == FunctionNode) return operand;
+        if (w.Tree[operand].Op == FunctionNode)
+        {
+            w.Tree[operand].Flags |= ExplicitAddress;
+            return operand;
+        }
         if (w.Tree[operand].Op == MemberNode && w.Names[w.Tree[operand].Right].BitWidth)
             return Fail(w, "cannot take the address of a bit-field");
         Id type = w.Tree[operand].TypeId;

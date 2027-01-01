@@ -480,6 +480,7 @@ export namespace luna::native
     {
         while (Take(w, '*'))
         {
+            if (w.Shapes[type].Kind == ReferenceType) return Fail(w, "pointer to a reference");
             if (objectCv && pointedCv) *pointedCv = *objectCv;
             type = PointerTo(w, type);
             Id cv = Qualifiers(w);
@@ -494,6 +495,8 @@ export namespace luna::native
             if (objectCv) *objectCv = cv;
             if (preserve) type = WithQualifiers(w, type, cv);
         }
+        if (Unqualified(w, type) == VoidType && (Kind(w) == '&' || Kind(w) == Both))
+            return Fail(w, "reference to void");
         if (Take(w, '&')) type = ReferenceTo(w, type);
         else if (Take(w, Both)) type = ReferenceTo(w, type, true);
         const auto& object = w.Shapes[Plain(w, type)];
@@ -2922,6 +2925,16 @@ export namespace luna::native
         return result;
     }
 
+    auto TypeExtent(Workspace& w, Id type, bool size) noexcept -> Id
+    {
+        type = Unqualified(w, Plain(w, type));
+        Complete(w, type);
+        const auto& shape = w.Shapes[type];
+        if (!type || type == VoidType || !shape.Size)
+            return Fail(w, "size or alignment requires a complete object type");
+        return size ? shape.Size : shape.Align;
+    }
+
     auto ConstAtom(Workspace& w, Id* resultType) noexcept -> Word
     {
         if (resultType) *resultType = Int;
@@ -3256,10 +3269,21 @@ export namespace luna::native
             }
             Id dereferences = 0;
             while (Take(w, '*')) ++dereferences;
-            type = TypeName(w);
+            if (Take(w, '&'))
+            {
+                Id target = Qualified(w);
+                if (!target) return Fail(w, "expected a named object or function");
+                type = PointerTo(w, w.Names[target].TypeId);
+            }
+            else
+            {
+                type = TypeName(w);
+                if (type && Kind(w) == '[') type = Dimensions(w, type);
+            }
             if (!type)
             {
                 Id symbol = Qualified(w);
+                if (w.Names[symbol].Kind == Routine) return Fail(w, "size of a function");
                 if (w.Names[symbol].Kind == PackArgument && !w.Names[symbol].Member)
                 {
                     Id position = PackPosition(w, symbol);
@@ -3294,10 +3318,7 @@ export namespace luna::native
                 }
             }
             if (parens) Need(w, ')');
-            if (!type) return Fail(w, "unknown type in constant size");
-            Complete(w, Plain(w, type));
-            if (size) return w.Shapes[Plain(w, type)].Size;
-            return w.Shapes[Plain(w, type)].Align;
+            return TypeExtent(w, type, size);
         }
         if (Eat(w, "__builtin_offsetof"))
         {
@@ -3477,9 +3498,11 @@ export namespace luna::native
         while (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == '[') Group(w);
         if (!Take(w, '[')) return type;
         Complete(w, type);
-        Word count = 0;
-        if (Kind(w) != ']') count = ConstExpr(w, 2);
-        if (!Need(w, ']') || count > 0x7fffffffull) return Fail(w, "invalid array dimension");
+        if (w.Shapes[type].Kind == ReferenceType) return Fail(w, "array of references");
+        bool inferred = Kind(w) == ']';
+        Word count = inferred ? 0 : ConstExpr(w, 2);
+        if (!Need(w, ']') || (!inferred && !count) || count > 0x7fffffffull)
+            return Fail(w, "invalid array dimension");
         return ArrayOf(w, Dimensions(w, type), static_cast<Id>(count));
     }
 

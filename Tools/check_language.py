@@ -1238,6 +1238,14 @@ def check(folder, driver):
     rejects('int f(int x, int x);')
     rejects('void f(void x);')
 
+    program("""int f(){return 1;}
+        static_assert(sizeof(&f)==8 && sizeof(int[3])==12);
+        int main(){int a[]={1,2,3}; return sizeof(a)+sizeof(&f)+sizeof(int[5])+2;}""")
+    for invalid in ('using t=int&; t a[3];', 'using t=int&; using p=t*;', 'using t=void&;',
+                    'int a[0];', 'auto n=sizeof(void);', 'class A; auto n=alignof(A);',
+                    'int f(); auto n=sizeof(f);', 'int f(); static_assert(sizeof(f));'):
+        rejects(invalid)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

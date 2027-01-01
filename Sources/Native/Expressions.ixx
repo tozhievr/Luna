@@ -1079,16 +1079,16 @@ export namespace luna::native
             bool parens = Take(w, '(');
             Id type = 0;
             if (parens) type = TypeName(w);
+            if (type && Kind(w) == '[') type = Dimensions(w, type);
             if (!type)
             {
                 Id expr = parens ? Expression(w, 1) : Unary(w);
+                if (w.Tree[expr].Op == FunctionNode && !(w.Tree[expr].Flags & ExplicitAddress))
+                    return Fail(w, "size of a function");
                 type = w.Tree[expr].TypeId;
             }
             if (parens) Need(w, ')');
-            if (!type) return Fail(w, "unknown type for size or alignment");
-            Complete(w, Plain(w, type));
-            const auto& shape = w.Shapes[Plain(w, type)];
-            return Value(w, ULong, size ? shape.Size : shape.Align);
+            return Value(w, ULong, TypeExtent(w, type, size));
         }
         if (Eat(w, "dynamic_cast")) return DynamicCast(w);
         if (Eat(w, "static_cast") || Eat(w, "reinterpret_cast") || Eat(w, "const_cast"))
