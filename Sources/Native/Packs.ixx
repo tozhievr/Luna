@@ -14,7 +14,11 @@ export namespace luna::native
     {
         Id offset = pattern.Count;
         for (Id i = 0; i < slot; ++i)
-            if (pattern.Packs[i]) offset += static_cast<Id>(keys[i]);
+        {
+            if (!pattern.Packs[i]) continue;
+            if (keys[i] > KeyLimit - offset) return KeyLimit + 1;
+            offset += static_cast<Id>(keys[i]);
+        }
         return offset;
     }
 
@@ -23,6 +27,7 @@ export namespace luna::native
     {
         Id offset = PackOffset(pattern, keys, slot);
         Id end = PackOffset(pattern, keys, pattern.Count);
+        if (end > KeyLimit) return Limit(w, "partial specialization arguments exceed storage");
         if (keys[slot])
         {
             if (keys[slot] != count) return false;
@@ -30,7 +35,7 @@ export namespace luna::native
                 if (values[i] != keys[offset + i]) return false;
             return true;
         }
-        if (count > GenericLimit || end > GenericLimit - count)
+        if (count > KeyLimit || end > KeyLimit - count)
             return Limit(w, "partial specialization arguments exceed storage");
         for (Id i = end; i > offset; --i) keys[i + count - 1] = keys[i - 1];
         keys[slot] = count;

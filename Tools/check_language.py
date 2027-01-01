@@ -1130,6 +1130,20 @@ def check(folder, driver):
     rejects('void change(int const p[4]){p[0]=42;}')
     rejects('struct S{int n=1;void set() const{n=42;}};int f(){const S s;s.set();return s.n;}')
 
+    for size in (0, 1, 48, 64, 127, 256):
+        numbers = ','.join(map(str, range(size)))
+        accepts('template<int... values> constexpr int count=sizeof...(values);'
+                f'static_assert(count<{numbers}> == {size});'
+                'static_assert(count<1,2,3> == 3);'
+                f'static_assert(count<{numbers}> == {size});')
+    many = ','.join('int' for _ in range(256))
+    accepts('template<class... T> struct List{};'
+            'template<class T> constexpr int length=0;'
+            'template<class... T> constexpr int length<List<T...>> = sizeof...(T);'
+            f'static_assert(length<List<{many}>> == 256);')
+    rejects('template<int... I> constexpr int n=sizeof...(I);'
+            f'static_assert(n<{",".join(map(str, range(512)))}> != 0);')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

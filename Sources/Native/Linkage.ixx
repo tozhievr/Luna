@@ -39,7 +39,7 @@ export namespace luna::native
         const auto& origin = w.Names[fn.Origin];
         const auto& instance = w.Instances[fn.InstanceId];
         const auto& pattern = w.Patterns[instance.PatternId];
-        Id count = PackOffset(pattern, instance.Keys, pattern.Count);
+        Id count = instance.KeyCount;
         Id definition = 0;
         for (Id id = w.Buckets[Hash(origin.Scope, origin.Name)]; id; id = w.Names[id].Next)
         {
@@ -55,7 +55,7 @@ export namespace luna::native
                 const auto& candidate = w.Instances[k];
                 const auto& entry = w.Names[candidate.Result];
                 if (entry.Kind != Routine || !w.Routines[entry.Offset].ExplicitDefinition ||
-                    PackOffset(primary, candidate.Keys, primary.Count) != count ||
+                    candidate.KeyCount != count ||
                     !SameParameters(w, w.Names[fn.SymbolId].Offset, entry.Offset)) continue;
                 Id i = 0;
                 while (i < count && instance.Keys[i] == candidate.Keys[i]) ++i;

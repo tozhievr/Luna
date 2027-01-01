@@ -549,6 +549,7 @@ export namespace luna::native
             const auto& generic = w.Instances[instance];
             Id name = w.Names[w.Patterns[generic.PatternId].SymbolId].Name;
             if (!Is(w, name, "initializer_list")) continue;
+            if (!generic.KeyCount) continue;
             Id element = static_cast<Id>(generic.Keys[0]);
             Id count = 0;
             Id node = first;

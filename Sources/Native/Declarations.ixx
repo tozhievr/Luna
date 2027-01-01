@@ -22,7 +22,8 @@ export namespace luna::native
     constexpr Id ConversionBase = OperatorBase + 4096;
     constexpr Id LiteralBase = ConversionBase + TypeLimit;
     auto Complete(Workspace& w, Id type) noexcept -> void;
-    auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe = false) noexcept -> Id;
+    auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe = false,
+        Id capacity = GenericLimit) noexcept -> Id;
     struct ReflectedArguments
     {
         Id Values[GenericLimit];
@@ -1412,6 +1413,7 @@ export namespace luna::native
             Id i = 0;
             while (i < pattern.Count && w.Stream[pos].Kind == Identifier)
             {
+                if (i >= w.Instances[instance].KeyCount) return false;
                 for (Id j = 0; j < pattern.Count; ++j)
                     if (w.Stream[pos].Link == pattern.Names[j])
                         keys[j] = w.Instances[instance].Keys[i];
@@ -1787,7 +1789,8 @@ export namespace luna::native
                             if (w.Shapes[record].Kind == PointerType) record = w.Shapes[record].Base;
                             Id instance = w.Shapes[record].Generic;
                             if (!instance) return Fail(w, "expected a template instance");
-                            if (argument >= GenericLimit) return Fail(w, "invalid nested template argument");
+                            if (argument >= w.Instances[instance].KeyCount)
+                                return Fail(w, "invalid nested template argument");
                             actual = w.Instances[instance].Keys[argument];
                         }
                         if (keys[i] && keys[i] != actual) return Fail(w, "inconsistent template arguments");
@@ -2620,6 +2623,7 @@ export namespace luna::native
         }
         const auto& instance = w.Instances[w.Shapes[type].Generic];
         const auto& model = w.Names[w.Patterns[instance.PatternId].SymbolId];
+        if (!instance.KeyCount) return Fail(w, "expected an initializer list");
         Id element = static_cast<Id>(instance.Keys[0]);
         if (!Is(w, model.Name, "initializer_list") || !Is(w, w.Regions[model.Scope].Owner, "std") ||
             !element || element > w.Types || !w.Shapes[element].Size || w.Shapes[element].Size > 8 ||
@@ -5391,21 +5395,26 @@ export namespace luna::native
         if (record) Take(w, ';');
     }
 
-    auto InstanceFor(Workspace& w, Id index, const Word* keys) noexcept -> Id
+    auto InstanceFor(Workspace& w, Id index, const Word* keys, Id capacity) noexcept -> Id
     {
         auto& pattern = w.Patterns[index];
         Id length = PackOffset(pattern, keys, pattern.Count);
-        if (length > GenericLimit) return Limit(w, "template argument list too long");
+        if (length > capacity) return Limit(w, "template argument list too long");
         for (Id id = pattern.First; id; id = w.Instances[id].Next)
         {
             const auto& item = w.Instances[id];
+            if (item.KeyCount != length) continue;
             Id i = 0;
             while (i < length && keys[i] == item.Keys[i]) ++i;
             if (i == length) return id;
         }
         if (w.InstanceCount + 1 >= InstanceLimit) return Limit(w, "template instance storage exhausted");
+        if (length > KeyStorage - w.UsedKeys) return Limit(w, "template key storage exhausted");
         Id instance = ++w.InstanceCount;
         auto& item = w.Instances[instance];
+        item.Keys = w.ArgumentKeys + w.UsedKeys;
+        item.KeyCount = length;
+        w.UsedKeys += length;
         item.PatternId = index;
         item.Next = pattern.First;
         pattern.First = instance;
@@ -5415,9 +5424,10 @@ export namespace luna::native
 
     // A specialization gets a private lexical parent containing only its
     // template arguments. Siblings never mutate each other's type bindings.
-    auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe) noexcept -> Id
+    auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe, Id capacity) noexcept -> Id
     {
-        Id instance = InstanceFor(w, index, keys);
+        Id instance = InstanceFor(w, index, keys, capacity);
+        if (!instance) return 0;
         auto& item = w.Instances[instance];
         if (item.Result) return item.Result;
         const auto& pattern = w.Patterns[index];
@@ -5577,7 +5587,7 @@ export namespace luna::native
                  w.Names[nested].Scope != w.Names[model.SymbolId].Scope)) return false;
         Need(w, '<');
         Id part = 0;
-        Word flat[GenericLimit]{};
+        Word flat[KeyLimit]{};
         Id size = 0;
         for (Id i = 0; i < model.Count; ++i)
         {
@@ -5601,10 +5611,11 @@ export namespace luna::native
                     const auto& target = w.Patterns[w.Names[nested].Offset];
                     if (target.Count != 1 || !target.Pack || !model.Pack || part) return false;
                     part = model.Pack - 1;
-                    Word inputs[GenericLimit]{};
+                    if (part > size || size - part >= KeyLimit) return false;
+                    Word inputs[KeyLimit]{};
                     inputs[0] = size - part;
                     for (Id i = part; i < size; ++i) inputs[i - part + 1] = flat[i];
-                    Id applied = Instantiate(w, w.Names[nested].Offset, inputs);
+                    Id applied = Instantiate(w, w.Names[nested].Offset, inputs, false, KeyLimit);
                     if (!applied || w.Names[applied].TypeId != type) return false;
                 }
                 if (!BindPack(w, pattern, keys, parameter, flat + part, size - part)) return false;
@@ -5923,7 +5934,7 @@ export namespace luna::native
         {
             // Unsatisfied constraints remove this specialization before
             // ranking. Do not instantiate its class body during the probe.
-            valid = Instantiate(w, index, keys, true) != 0;
+            valid = Instantiate(w, index, keys, true, KeyLimit) != 0;
             if (valid) ++specificity;
         }
         for (Id i = 0; i < pattern.Count && valid && !w.Status; ++i)
@@ -5966,7 +5977,8 @@ export namespace luna::native
         return true;
     }
 
-    auto Specialize(Workspace& w, Id symbol, Id supplied, const ReflectedArguments* reflected) noexcept -> Id
+    auto ReadSpecialization(Workspace& w, Id symbol, Id supplied, const ReflectedArguments* reflected,
+        SpecializationFrame& frame) noexcept -> Id
     {
         const auto& entry = w.Names[symbol];
         Id index = 0;
@@ -5982,7 +5994,8 @@ export namespace luna::native
         }
         if (!index) return Fail(w, "missing primary template");
         const auto& pattern = w.Patterns[index];
-        Word keys[GenericLimit]{};
+        Word* keys = frame.Keys;
+        for (Id i = 0; i < pattern.Count; ++i) keys[i] = 0;
         bool probe = reflected && reflected->Probe;
         if (!reflected) Need(w, '<');
         else if (reflected->Count > pattern.Count && !pattern.Pack)
@@ -5992,7 +6005,7 @@ export namespace luna::native
             if (reflected && pattern.Pack == i + 1)
             {
                 Id length = reflected->Count > i ? reflected->Count - i : 0;
-                if (pattern.Count + length > GenericLimit) return Limit(w, "template argument pack too large");
+                if (pattern.Count + length > KeyLimit) return Limit(w, "template argument pack too large");
                 keys[i] = length;
                 for (Id j = 0; j < length; ++j)
                     if (!ReflectedKey(w, pattern, i, reflected->Values[i + j], keys[pattern.Count + j]))
@@ -6024,7 +6037,7 @@ export namespace luna::native
                         Id half = w.HalfAngle;
                         for (Id j = 0; j < w.Names[pack].Value && !w.Status; ++j)
                         {
-                            if (pattern.Count + n >= GenericLimit)
+                            if (pattern.Count + n >= KeyLimit)
                                 return Limit(w, "template argument pack too large");
                             w.Expansion = j + 1;
                             w.Position = start;
@@ -6041,7 +6054,7 @@ export namespace luna::native
                     {
                         // An absent dependent member is a failed match in
                         // an immediate context (e.g. void_t<typename T::x>).
-                        if (pattern.Count + n >= GenericLimit)
+                        if (pattern.Count + n >= KeyLimit)
                             return Limit(w, "template argument pack too large");
                         Id member = TypeName(w, true);
                         if (!member) return 0;
@@ -6055,14 +6068,14 @@ export namespace luna::native
                         Id offset = w.Names[marker].Offset;
                         for (Id j = 0; j < w.Names[marker].Value; ++j)
                         {
-                            if (pattern.Count + n >= GenericLimit)
+                            if (pattern.Count + n >= KeyLimit)
                                 return Limit(w, "template argument pack too large");
                             keys[pattern.Count + n++] = parent.Keys[offset + j];
                         }
                     }
                     else
                     {
-                        if (pattern.Count + n >= GenericLimit)
+                        if (pattern.Count + n >= KeyLimit)
                             return Limit(w, "template argument pack too large");
                         Word value = pattern.Templates[i] ? Qualified(w)
                             : pattern.Types[i] ? ValueKey(w, pattern.Types[i]) : TypeName(w);
@@ -6094,13 +6107,13 @@ export namespace luna::native
                         if (!model.Pack) return Fail(w, "expected a variadic specialization");
                         Id start = PackOffset(model, applied.Keys, model.Pack - 1);
                         n = static_cast<Id>(applied.Keys[model.Pack - 1]);
-                        if (n + pattern.Count > GenericLimit) return Limit(w, "too many inferred template arguments");
+                        if (n + pattern.Count > KeyLimit) return Limit(w, "too many inferred template arguments");
                         for (Id j = 0; j < n; ++j) keys[pattern.Count + j] = applied.Keys[start + j];
                         supplied = 0;
                     }
                     while (at < end && supplied)
                     {
-                        if (pattern.Count + n >= GenericLimit)
+                        if (pattern.Count + n >= KeyLimit)
                             return Limit(w, "too many inferred template arguments");
                         Id item = w.Tree[supplied].TypeId;
                         if (w.Stream[at + 1].Kind == Both && Stable(w, supplied))
@@ -6226,7 +6239,7 @@ export namespace luna::native
         }
         Id best = 0;
         Id rank = 0;
-        Word selected[GenericLimit]{};
+        Word* selected = frame.Selected;
         // A dependent alias may be defined in a lower-level module.
         // Include partial specializations exported with an argument type.
         Id bucket = w.Buckets[Hash(entry.Scope, entry.Name)];
@@ -6247,8 +6260,9 @@ export namespace luna::native
                 }
                 if (!associated) continue;
             }
-            Word deduced[GenericLimit]{};
-            Word flat[GenericLimit]{};
+            Word* deduced = frame.Deduced;
+            Word* flat = frame.Flat;
+            for (Id j = 0; j < w.Patterns[item.Offset].Count; ++j) deduced[j] = 0;
             Id count = pattern.Count;
             for (Id j = 0; j < count; ++j) flat[j] = keys[j];
             if (pattern.Pack)
@@ -6265,11 +6279,23 @@ export namespace luna::native
             {
                 best = item.Offset;
                 rank = specificity;
-                for (Id j = 0; j < GenericLimit; ++j) selected[j] = deduced[j];
+                const auto& match = w.Patterns[best];
+                Id length = PackOffset(match, deduced, match.Count);
+                if (length > KeyLimit) return Limit(w, "template argument list too long");
+                for (Id j = 0; j < length; ++j) selected[j] = deduced[j];
             }
         }
-        if (best) return Instantiate(w, best, selected, probe);
-        return Instantiate(w, index, keys, probe);
+        if (best) return Instantiate(w, best, selected, probe, KeyLimit);
+        return Instantiate(w, index, keys, probe, KeyLimit);
+    }
+
+    auto Specialize(Workspace& w, Id symbol, Id supplied, const ReflectedArguments* reflected) noexcept -> Id
+    {
+        if (w.SpecializationDepth == SpecializationLimit) return Limit(w, "template argument nesting too deep");
+        auto& frame = w.Specializations[w.SpecializationDepth++];
+        Id result = ReadSpecialization(w, symbol, supplied, reflected, frame);
+        --w.SpecializationDepth;
+        return result;
     }
 
     auto ObjectMethod(Workspace& w, Id type, Id id) noexcept -> Id

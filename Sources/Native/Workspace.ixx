@@ -62,6 +62,9 @@ export namespace luna::native
     constexpr Id PatternLimit = 4096;
     constexpr Id InstanceLimit = 16384;
     constexpr Id GenericLimit = 48;
+    constexpr Id KeyLimit = GenericLimit + 256;
+    constexpr Id KeyStorage = InstanceLimit * GenericLimit;
+    constexpr Id SpecializationLimit = 128;
 
     struct Pattern
     {
@@ -85,9 +88,20 @@ export namespace luna::native
         Id Pack;
     };
 
+    // Store only the keys that belong to each instance. Temporary buffers
+    // are shared by nesting depth and never become part of an instance.
+    struct SpecializationFrame
+    {
+        Word Keys[KeyLimit];
+        Word Deduced[KeyLimit];
+        Word Selected[KeyLimit];
+        Word Flat[KeyLimit];
+    };
+
     struct Instance
     {
-        Word Keys[GenericLimit];
+        Word* Keys;
+        Id KeyCount;
         Id PatternId;
         Id Result;
         Id Next;
@@ -494,6 +508,10 @@ export namespace luna::native
         Id Substituting;
         Pattern Patterns[PatternLimit];
         Instance Instances[InstanceLimit];
+        Id UsedKeys;
+        Word ArgumentKeys[KeyStorage];
+        Id SpecializationDepth;
+        SpecializationFrame Specializations[SpecializationLimit];
         char Source[SourceLimit];
         Token Stream[TokenLimit];
         Id Intern[InternerSize];
