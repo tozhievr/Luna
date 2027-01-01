@@ -1231,8 +1231,8 @@ export namespace light::driver
                     auto target = by_name.find(th.target);
                     if (target == by_name.end())
                     {
-                        continue;  // pure/deleted/destructor stubs are handled
-                                   // below
+                        // An external target must be supplied by the linker.
+                        continue;
                     }
                     auto const& ti = infos[target->second];
                     cg::Func*   tf = mod->add_function(
@@ -1290,32 +1290,9 @@ export namespace light::driver
                     }
                 }
             }
-            // Symbols the images reference but nothing defines (pure/deleted
-            // virtual stubs, destructors that the VM never lowers as
-            // functions): a bodyless function keeps the link closed; they must
-            // never run.
-            for (auto const& r : mod->relocs)
-            {
-                auto& target = mod->symbols[r.target];
-                if (target.defined || target.kind == cg::SymKind::Data)
-                {
-                    continue;
-                }
-                auto      name = std::string(mod->symbol_name(r.target));
-                cg::Func* stub = mod->add_function(
-                    name,
-                    cg::Type::Void,
-                    std::span<cg::Type const>{},
-                    false,
-                    cg::Binding::Weak
-                );
-                if (stub == nullptr)
-                {
-                    continue;
-                }
-                cg::Builder sb(*mod, *stub);
-                sb.ret();
-            }
+            // Keep references to undefined functions unresolved. A later
+            // translation unit may supply the definition. The linker must
+            // diagnose a missing definition instead of calling a dummy body.
             // Bake vtable pointers into statically allocated polymorphic
             // globals (e.g. `static heap_resource instance;`).
             for (std::size_t gi = 0; gi < sema_globals.size(); ++gi)
@@ -4857,19 +4834,6 @@ export namespace light::driver
             {
                 return b.fconst(type, 0.0);
             };
-            auto emit_default_ret = [&]()
-            {
-                if (info.ret_type == cg::Type::Void)
-                {
-                    b.ret();
-                }
-                else
-                {
-                    cg::ValueId z = b.iconst(cg::Type::I64, 0);
-                    b.ret(detail::narrow_from_i64(b, z, info.ret_type));
-                }
-            };
-
             bool                       terminated = false;
             std::vector<std::uint32_t> tag_source(
                 vmf.registers,
@@ -6029,8 +5993,16 @@ export namespace light::driver
                     }
                     case vm::Op::Fence:
                     {
-                        b.fence();
-                        break;
+                        // The analysis VM uses one marker for both compiler
+                        // ordering and hardware fences. It has no scope or
+                        // order from which to derive an x86 instruction.
+                        cg::diag_error_code(
+                            diag,
+                            cg::DiagCode::BackendUnsupportedLowering,
+                            "untyped VM fence in '{}', compile with Luna Native",
+                            info.name
+                        );
+                        return nullptr;
                     }
                     case vm::Op::AtomicXchg:
                     case vm::Op::AtomicXAdd:
@@ -6672,21 +6644,16 @@ export namespace light::driver
                         break;
                     }
                     case vm::Op::NonConstant:
-                    {
-                        if (pc + 1 < n)
-                        {
-                            b.fence();
-                            break;
-                        }
-                        emit_default_ret();
-                        terminated = true;
-                        break;
-                    }
                     case vm::Op::Unsupported:
                     {
-                        emit_default_ret();
-                        terminated = true;
-                        break;
+                        cg::diag_error_code(
+                            diag,
+                            cg::DiagCode::BackendUnsupportedLowering,
+                            "cannot lower VM operation at {} in '{}'",
+                            pc,
+                            info.name
+                        );
+                        return nullptr;
                     }
                     case vm::Op::BeginTry:
                     {
@@ -7062,7 +7029,7 @@ export namespace light::driver
                         b.condbr(has_handler, do_throw_bb, do_abort_bb);
                         b.block = do_abort_bb;
                         (void)b.call(eh_abort_sym, cg::Type::Void, {});
-                        emit_default_ret();
+                        b.unreachable();
                         b.block               = do_throw_bb;
                         cg::ValueId new_depth = b.binary(
                             cg::Op::Sub,
@@ -7167,7 +7134,7 @@ export namespace light::driver
                             b.iconst(cg::Type::I32, 1)
                         };
                         (void)b.call(eh_longjmp_sym, cg::Type::Void, lj_args);
-                        emit_default_ret();
+                        b.unreachable();
                         terminated = true;
                         break;
                     }
@@ -7380,7 +7347,20 @@ export namespace light::driver
             }
             if (!terminated)
             {
-                emit_default_ret();
+                if (info.ret_type == cg::Type::Void)
+                    b.ret();
+                else if (info.name == "main")
+                    b.ret(b.iconst(info.ret_type, 0));
+                else
+                {
+                    cg::diag_error_code(
+                        diag,
+                        cg::DiagCode::BackendInvalidIr,
+                        "missing return in '{}'",
+                        info.name
+                    );
+                    return nullptr;
+                }
             }
             if (stats != nullptr)
             {
