@@ -68,28 +68,37 @@ export namespace luna::native
         if (w.Names[fn.SymbolId].TypeId != Int || (fn.Flags & MsAbi))
             return Fail(w, "invalid main signature");
         w.CodeSize = DarwinHeader;
+        w.StaticCleanup = true;
         w.InitLabel = LabelId(w);
         DarwinRuntime(w);
         for (Id i = 1; i <= w.Symbols && !w.Status; ++i)
         {
-            if (RuntimeScalar(w, w.Names[i])) GlobalLabel(w, i);
+            if (RootGlobal(w, w.Names[i])) GlobalLabel(w, i);
         }
+        Id mainLabel = Schedule(w, mainId);
+        if (!FinishProgram(w)) return false;
         w.Entry = w.CodeSize;
+        Emit(w, 0xf0e48348, 4); // and rsp,-16 before init, main and cleanup
         One(w, 0x57);
         One(w, 0x56);
-        Emit(w, 0x08ec8348, 4);
         One(w, 0xe8);
         Relative(w, w.InitLabel);
-        Emit(w, 0x08c48348, 4);
         One(w, 0x5e);
         One(w, 0x5f);
         One(w, 0xe8);
-        Relative(w, Schedule(w, mainId));
-        Emit(w, 0xc789, 2);
+        Relative(w, mainLabel);
+        if (w.FiniLabel)
+        {
+            Emit(w, 0xc389, 2); // keep status in ebx across cleanup
+            One(w, 0xe8);
+            Relative(w, w.FiniLabel);
+            Emit(w, 0xdf89, 2);
+        }
+        else Emit(w, 0xc789, 2);
         One(w, 0xb8);
         Emit(w, 0x2000001, 4);
         Emit(w, 0x0b0f050f, 4);
-        return FinishProgram(w);
+        return !w.Status;
     }
 
     auto WindowsExit(Workspace& w) noexcept -> void
@@ -144,48 +153,65 @@ export namespace luna::native
         if (w.Names[fn.SymbolId].TypeId != Int || !(fn.Flags & MsAbi))
             return Fail(w, "invalid main signature");
         w.CodeSize = WindowsHeader;
+        w.StaticCleanup = true;
         w.InitLabel = LabelId(w);
         Id halt = LabelId(w);
         Here(w, halt);
         WindowsExit(w);
         for (Id i = 1; i <= w.Symbols && !w.Status; ++i)
         {
-            if (RuntimeScalar(w, w.Names[i])) GlobalLabel(w, i);
+            if (RootGlobal(w, w.Names[i])) GlobalLabel(w, i);
         }
         Id prepare = HostEntry(w, "luna_host_init", 0);
         Id argcId = HostEntry(w, "luna_host_argc", 0);
         Id argvId = HostEntry(w, "luna_host_argv", 0);
         Id exitId = HostEntry(w, "luna_host_exit", 1);
+        if (prepare) prepare = Schedule(w, prepare);
+        if (argcId && argvId && fn.Count)
+        {
+            argcId = Schedule(w, argcId);
+            argvId = Schedule(w, argvId);
+        }
+        if (exitId) exitId = Schedule(w, exitId);
+        Id mainLabel = Schedule(w, mainId);
+        if (!FinishProgram(w)) return false;
         w.Entry = w.CodeSize;
         Emit(w, 0xf0e48348, 4); // and rsp, -16
         Emit(w, 0x20ec8348, 4); // sub rsp, 32
         if (prepare)
         {
             One(w, 0xe8);
-            Relative(w, Schedule(w, prepare));
+            Relative(w, prepare);
         }
         One(w, 0xe8);
         Relative(w, w.InitLabel);
         if (fn.Count && argcId && argvId)
         {
             One(w, 0xe8);
-            Relative(w, Schedule(w, argcId));
+            Relative(w, argcId);
             Emit(w, 0xc18948, 3);
             One(w, 0xe8);
-            Relative(w, Schedule(w, argvId));
+            Relative(w, argvId);
             Emit(w, 0xc28948, 3);
         }
         One(w, 0xe8);
-        Relative(w, Schedule(w, mainId));
-        Emit(w, 0xc189, 2);
+        Relative(w, mainLabel);
+        if (w.FiniLabel)
+        {
+            Emit(w, 0xc389, 2); // keep status in ebx across cleanup
+            One(w, 0xe8);
+            Relative(w, w.FiniLabel);
+            Emit(w, 0xd989, 2);
+        }
+        else Emit(w, 0xc189, 2);
         if (exitId)
         {
             One(w, 0xe8);
-            Relative(w, Schedule(w, exitId));
+            Relative(w, exitId);
         }
         One(w, 0xe8);
         Relative(w, halt);
         Emit(w, 0xfeeb, 2);
-        return FinishProgram(w);
+        return !w.Status;
     }
 }
