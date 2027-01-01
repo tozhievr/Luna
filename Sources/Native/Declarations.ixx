@@ -187,20 +187,51 @@ export namespace luna::native
     auto RequiredBinary(Workspace& w, Id op, Id left, Id right) noexcept -> Id;
     auto Unevaluated(Workspace& w, Id minimum) noexcept -> Id;
 
+    auto Splice(Workspace& w) noexcept -> bool
+    {
+        return Kind(w) == '[' && w.Stream[w.Position + 1].Kind == ':';
+    }
+
+    auto SpliceValue(Workspace& w) noexcept -> Word
+    {
+        Need(w, '[');
+        Need(w, ':');
+        Id kind = 0;
+        Word value = ConstExpr(w, 2, false, &kind);
+        Need(w, ':');
+        Need(w, ']');
+        if (kind != ReflectionInfo || !value) return Fail(w, "expected a reflection in splice");
+        return value;
+    }
+
+    auto SpliceName(Workspace& w, Id owner = 0) noexcept -> Id
+    {
+        Word value = SpliceValue(w);
+        if (value <= ReflectedName || value - ReflectedName > w.Symbols)
+            return Fail(w, "expected a declaration in splice");
+        Id symbol = static_cast<Id>(value - ReflectedName);
+        const auto& item = w.Names[symbol];
+        if (owner && w.Regions[item.Scope].Record != Unqualified(w, owner))
+            return Fail(w, "spliced member does not belong to this class");
+        if (!CheckAccess(w, symbol)) return 0;
+        return symbol;
+    }
+
     auto BaseType(Workspace& w, bool preserve = false, Id* objectCv = nullptr) noexcept -> Id
     {
         Id start = w.Position;
         Id cv = Qualifiers(w);
         Id type = 0;
-        if (Kind(w) == '[' && w.Stream[w.Position + 1].Kind == ':')
+        if (Splice(w)) type = ReflectedType(w, SpliceValue(w));
+        else if (At(w, "template") && w.Stream[w.Position + 1].Kind == '[')
         {
-            w.Position += 2;
-            Id kind = 0;
-            Word identity = ConstExpr(w, 2, false, &kind);
-            Need(w, ':');
-            Need(w, ']');
-            type = kind == ReflectionInfo ? ReflectedType(w, identity) : 0;
-            if (!type) return Fail(w, "type splice requires a reflected type");
+            ++w.Position;
+            Id target = SpliceName(w);
+            if (!TemplateName(w.Names[target].Kind) || Kind(w) != '<')
+                return Fail(w, "expected a reflected template");
+            Id symbol = Specialize(w, target);
+            if (w.Names[symbol].Kind != Alias) return Fail(w, "expected a type specialization");
+            type = w.Names[symbol].TypeId;
         }
         else if (Eat(w, "decltype"))
         {
@@ -1375,7 +1406,7 @@ export namespace luna::native
 
     // Walk an aggregate initializer by its declared shape. The initializer
     // belongs to its own module, while index expressions belong to the user.
-    auto ConstMember(Workspace& w, Id symbol) noexcept -> Word
+    auto ConstMember(Workspace& w, Id symbol, Id* resultType) noexcept -> Word
     {
         const auto& item = w.Names[symbol];
         Id pos = item.Init;
@@ -1395,7 +1426,21 @@ export namespace luna::native
             else
             {
                 Need(w, '.');
-                Id target = Find(w, shape.Scope, Name(w));
+                Id target = 0;
+                if (Splice(w))
+                {
+                    Word reflection = SpliceValue(w);
+                    if (reflection == ReflectedBase + type && shape.Base)
+                    {
+                        type = shape.Base;
+                        if (pos && w.Stream[pos].Kind == '{') ++pos;
+                        continue;
+                    }
+                    target = ReflectedSymbol(w, reflection);
+                }
+                else target = Find(w, shape.Scope, Name(w));
+                if (!CheckAccess(w, target)) return 0;
+                if (shape.Base) ++index;
                 Id id = shape.First;
                 while (id && id != target)
                 {
@@ -1420,6 +1465,7 @@ export namespace luna::native
             pos = Kind(w) == '}' ? 0 : w.Position;
             w.Position = resume;
         }
+        if (resultType) *resultType = type;
         if (!pos) return 0;
         if (type == item.TypeId) return Fail(w, "expected a scalar constant");
         Id resume = w.Position;
@@ -1803,7 +1849,9 @@ export namespace luna::native
             const auto& shape = w.Shapes[type];
             if (shape.Kind != RecordType || shape.Size > 8)
                 return Fail(w, "expected small constant object");
-            const auto& field = w.Names[Find(w, shape.Scope, Name(w))];
+            Id member = Splice(w) ? SpliceName(w, type) : Find(w, shape.Scope, Name(w));
+            if (!CheckAccess(w, member)) return 0;
+            const auto& field = w.Names[member];
             if (field.Kind != Field || field.Offset >= 8)
                 return Fail(w, "expected a constant data member");
             type = field.TypeId;
@@ -2362,7 +2410,7 @@ export namespace luna::native
             Word operand = ConstAtom(w, &source);
             return ConstantCast(w, operand, source, type);
         }
-        Id id = Qualified(w);
+        Id id = Splice(w) ? SpliceName(w) : Qualified(w);
         if (MetaFunction(w, id) && Kind(w) == '(') return MetaCall(w, id, resultType);
         if (!id && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '(')
         {
@@ -2404,7 +2452,7 @@ export namespace luna::native
             return element.Value;
         }
         if (w.Names[id].Kind == Global && (w.Names[id].Flags & Immediate))
-            return ConstMember(w, id);
+            return ConstMember(w, id, resultType);
         if (w.Names[id].Kind == GenericFunction && Kind(w) == '(')
         {
             Id saved = w.Position++;
@@ -3242,7 +3290,18 @@ export namespace luna::native
                 item.Value = ConstantCast(w, value, source, type);
                 if (braces) Need(w, '}');
             }
-            else SkipValue(w);
+            else
+            {
+                if (Splice(w))
+                {
+                    Id start = w.Position;
+                    Word value = SpliceValue(w);
+                    if (ReflectedType(w, value) && Kind(w) != '{' && Kind(w) != '(')
+                        Fail(w, "a type splice needs an initializer in an expression");
+                    w.Position = start;
+                }
+                SkipValue(w);
+            }
         }
     }
 

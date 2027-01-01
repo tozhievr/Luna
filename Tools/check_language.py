@@ -473,6 +473,19 @@ def check(folder, driver):
     """)
     rejects('import std.meta; void f(); constexpr auto r=std::meta::parameters_of(^^f)[0];')
 
+    program("""template<class T> struct Box { T n; };
+    constexpr auto t=^^Box;
+    using S=template [:t:]<int>;
+    constexpr auto field=^^S::n;
+    constexpr int add(int x){return x+2;}
+    constexpr S a{40};
+    static_assert([:^^add:](a.[:field:])==42);
+    int main(){S s{40};return [:^^add:](s.[:field:]);}""")
+    accepts("""enum class E { x=42 }; constexpr int i=42;
+    static_assert(int([:^^E::x:])==[:^^i:]);""")
+    rejects('struct X{int n;}; struct Y{int n;}; int main(){X x;return x.[:^^Y::n:];}')
+    rejects('int x=[:^^int:];')
+
     print('Native language checks passed')
 
 

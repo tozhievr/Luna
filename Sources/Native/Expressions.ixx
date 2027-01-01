@@ -767,7 +767,7 @@ export namespace luna::native
             if (single) return Value(w, Float, nan ? 0x7fc00000u : 0x7f800000u);
             return Value(w, Double, nan ? 0x7ff8000000000000ull : 0x7ff0000000000000ull);
         }
-        if (op == '[')
+        if (op == '[' && !Splice(w))
         {
             Id lambda = Closure(w);
             Id symbol = w.Tree[lambda].Right;
@@ -1038,7 +1038,7 @@ export namespace luna::native
             return Variable(w, member);
         }
         Id point = w.Position;
-        Id symbol = Qualified(w);
+        Id symbol = Splice(w) ? SpliceName(w) : Qualified(w);
         if (!symbol)
         {
             Id type = BaseType(w);
@@ -1177,9 +1177,9 @@ export namespace luna::native
                 }
                 Eat(w, "template");
                 Id point = w.Position;
-                Id name = Name(w);
                 Complete(w, type);
-                Id symbol = Find(w, w.Shapes[type].Scope, name);
+                Id symbol = Splice(w) ? SpliceName(w, type) : Find(w, w.Shapes[type].Scope, Name(w));
+                Id name = w.Names[symbol].Name;
                 if (w.Names[symbol].Kind == GenericFunction && Kind(w) == '<')
                 {
                     base = ExplicitFunction(w, symbol, pointer);
