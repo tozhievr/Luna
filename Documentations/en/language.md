@@ -8,6 +8,37 @@ A program is a graph of named modules. Use `import` for a dependency, `export` f
 
 Luna has no preprocessing phase. It rejects directives, header imports and attempts to splice physical lines with a backslash. A wrapper or code generator must preserve these rules. Use `import std.traits;` for type traits and `import std.meta;` for reflection. The SDK lives in `SDK/Luna`.
 
+## Input and output
+
+Save this example as `Scan.cpp`. Use `import std.text;` for `std::print`, `std::println` and typed input. This program prints `42!`. The exclamation mark is the unconsumed suffix.
+
+```cpp
+import std.text;
+
+int main()
+{
+    auto row = std::scan<int, int>("19 23!", "{} {}");
+    if (!row) return 1;
+    auto [a, b] = row->values();
+    std::println("{}{}", a + b, row->range());
+}
+```
+
+```sh
+build/luna --stdlib-dir=SDK/Luna Scan.cpp -o build/scan
+build/scan
+```
+
+Luna implements part of the [P1729R5 proposal](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p1729r5.html). `std::scan` reads text supplied by the caller. Check the result before using `value()` for one field, `values()` for a tuple or `range()` for the suffix. On failure inspect `error().error_code()`. Keep the source alive while using views into it.
+
+Luna also provides `std::input()` for a line, `std::input<int, int>()` for two fields from standard input and `std::prompt<int, int>("coordinates? ", "{},{}")` for a prompt and a custom format. Run `python3 -m Tools.check_text` to test both language profiles.
+
+## Target instructions
+
+Run `luna -O3 --print-target-features` to inspect the selected features. The default `-march=auto` checks the local CPU and OS state when compiling for the host. Cross builds default to x86-64 with SSE2. Use `-march=x86-64` for a portable binary. `-march=native` requires the host target.
+
+`-O2` and `-O3` vectorize supported loops. `-fno-vectorize` disables this pass. `-mprefer-vector-width=128`, `256` or `512` limits its width. `-ffp-contract=off` prevents implicit contraction of a multiply and an add. An explicit `std::fma` still performs one rounding. Use `-mno-avx512f` or `-mno-fma` to disable individual instruction sets.
+
 ## What the tests cover
 
 - Functions, overloaded operators, templates, packs, concepts, lambdas, structured bindings and coroutines.

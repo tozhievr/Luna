@@ -40,7 +40,9 @@ Luna — язык только современного C++. Модули, ко�
 - Самособираемый драйвер Native для Linux ELF64, Windows PE32+ и macOS Mach-O
 - [Модули и LBMI](Documentations/ru/modules.md) — `luna --emit=bmi`, `--check`, `--emit=obj`
 - Современный C++26/29: модули, шаблоны, концепты, классы, `constexpr`
-- Файловые модули, `export import` и небольшой платформенный SDK
+- Отдельные реализации модулей и `export import`
+- [Типизированный ввод и вывод](Documentations/ru/language.md#ввод-и-вывод) через `import std.text;`
+- [Выбор инструкций x86-64](Documentations/ru/language.md#инструкции-процессора) через `luna -O3 --print-target-features`
 - PAL стандартной библиотеки для Windows, Linux, macOS и NextOS
 - Кросс-сборка с Linux через `--target=windows`, `--target=macos` и `--target=nextos`
 - Замеры Native x86-64 рядом с Clang

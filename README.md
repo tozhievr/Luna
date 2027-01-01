@@ -40,7 +40,9 @@ See [VERSION](VERSION) for the source version. Run `luna --version` to check an 
 - Self-hosted Native driver for Linux ELF64, Windows PE32+ and macOS Mach-O
 - [Modules and LBMI](Documentations/en/modules.md) — `luna --emit=bmi`, `--check`, `--emit=obj`
 - Contemporary C++26/29: modules, templates, concepts, classes, `constexpr`
-- File modules, `export import`, and a small platform SDK
+- Separate module implementations and `export import`
+- [Typed input and output](Documentations/en/language.md#input-and-output) with `import std.text;`
+- [Automatic x86-64 feature selection](Documentations/en/language.md#target-instructions) with `luna -O3 --print-target-features`
 - PAL for the standard library on Windows, Linux, macOS and NextOS
 - Cross compilation from Linux with `--target=windows`, `--target=macos` and `--target=nextos`
 - Measured against Clang on the Native x86-64 path

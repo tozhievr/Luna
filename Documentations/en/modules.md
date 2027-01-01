@@ -38,9 +38,36 @@ luna --std=29 -fmodule-file=Numbers=Numbers.bmi Main.cpp -o demo
 
 Exit status 0 means the call returned 42. To produce a relocatable object, use `--emit=obj -o Main.o`. On Linux, `--runtime=linux` includes local syscall wrappers in the object. For ELF64 and COFF objects, `--npabi` adds a `.npabi.info` section.
 
+## A separate implementation
+
+Keep the declaration in `Numbers.ixx` and put the definition in `Implementation.cpp`. Use the same `Main.cpp` as above.
+
+```cpp
+export module Numbers;
+export int twice(int x);
+```
+
+```cpp
+module Numbers;
+
+int twice(int x)
+{
+    return x * 2;
+}
+```
+
+The implementation imports its primary interface implicitly. It can use non-exported module declarations. `static` names stay local to the file. An implementation cannot export names or accompany a private module fragment. Pass all units in one invocation, in any order, or replace the interface source with its LBMI mapping.
+
+```sh
+luna --std=29 Implementation.cpp Main.cpp Numbers.ixx -o demo
+luna --std=29 --emit=bmi Numbers.ixx -o Numbers.bmi
+luna --std=29 -fmodule-file=Numbers=Numbers.bmi Implementation.cpp Main.cpp -o demo
+./demo
+```
+
 ## Lookup and compatibility
 
-- `-I dir` and `-fmodule-path=dir` add file module search roots. In the source tree, use `-I SDK/Linux` for `import Luna.IO;` and `-I SDK/Luna` for the standard library.
+- `-I dir` and `-fmodule-path=dir` add file module search roots. In the source tree, use `-I SDK/Linux` for `import Luna.IO;` and `--stdlib-dir=SDK/Luna` for the standard library.
 - `--std=26` selects the default LBMI profile. Use `--std=29` throughout the build for the C++29 profile. Profile and platform checks do not imply complete standard coverage.
 - Native writes LBMI v3. Full archives include interface source text and dependencies. Treat them as source distributions. With `--bmi-thin`, external archives are referenced by name and SHA-256. Place dependencies beside the parent as `Name.bmi` files or map them explicitly with `-fmodule-file`.
 - Native validates the format and digest of LBMI v2 and v3 inputs. Declaration-only archives can supply executable scalar functions in the supported x86-64 subset of LMIR v1. Clang PCM and LBMI are separate formats.
