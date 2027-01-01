@@ -164,6 +164,7 @@ unary-expression : new-expression
 unary-expression : delete-expression
 unary-expression : reflect-expression
 unary-expression : type-trait-name LeftParen type-trait-argument-list RightParen
+unary-expression : @builtin_offsetof LeftParen type-id Comma @id RightParen
 unary-expression : @builtin_bit_cast LeftParen type-id Comma assignment-expression RightParen
 unary-expression : @builtin_va_arg LeftParen assignment-expression Comma type-id RightParen
 type-trait-name : @is_trivially_copyable

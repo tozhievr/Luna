@@ -4,6 +4,9 @@
 9translation-unit|module; int x; export module M; module :private; int y;
 9translation-unit|module;
 9translation-unit|int a; module B;
+9translation-unit|struct Point { int x; int y; }; int n = __builtin_offsetof(Point, y);
+6expression|__builtin_offsetof(Record, field)
+9expression|__builtin_offsetof(Record,)
 9translation-unit|namespace N { struct X { int v; }; }
 9translation-unit|template<class T> concept Add = requires(T x) { x + x; };
 9translation-unit|template<class T> struct X { auto f() { return []<class U>(U u){return u;}; } };
