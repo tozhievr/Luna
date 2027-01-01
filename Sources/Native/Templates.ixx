@@ -18,6 +18,7 @@ export namespace luna::native
         Id pos = pattern.Arguments + 1;
         Id end = w.Stream[pattern.Arguments].Link;
         Id score = 1;
+        Id inferred[GenericLimit]{};
         if (pattern.Owner && Is(w, pos, "this"))
         {
             while (pos < end && w.Stream[pos].Kind != ',') ++pos;
@@ -65,7 +66,16 @@ export namespace luna::native
             bool parameter = false;
             for (Id i = 0; i < pattern.Count; ++i)
             {
-                if (pattern.Names[i] == key) parameter = true;
+                if (pattern.Names[i] != key) continue;
+                parameter = true;
+                // Reject conflicts before scoring a template. Otherwise an
+                // invalid candidate can hide an applicable sibling overload.
+                if (pattern.Types[i] || binding || token == '(' || token == '<' || token == Qualify)
+                    continue;
+                Id deduced = Decay(w, type);
+                if (token == '*') deduced = w.Shapes[deduced].Base;
+                if (inferred[i] && inferred[i] != deduced) return 0;
+                inferred[i] = deduced;
             }
             // A fixed-array reference is more specific than a forwarding
             // reference and preserves the extent used by non-type arguments.
