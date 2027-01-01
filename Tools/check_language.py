@@ -442,6 +442,19 @@ def check(folder, driver):
     static_assert(is_abstract_type(^^Abstract) && !is_standard_layout_type(^^Abstract));
     static_assert(is_standard_layout_type(^^int) && !is_standard_layout_type(^^int&));""")
 
+    accepts("""import std.meta; using namespace std::meta;
+    namespace ns { template<class T> struct Box { T value; }; }
+    namespace alias = ns;
+    struct S { int a=42; mutable int b; virtual long f() const noexcept; };
+    static_assert(is_namespace_alias(^^alias) && dealias(^^alias)==^^ns);
+    static_assert(template_of(^^ns::Box<int>) == ^^ns::Box);
+    static_assert(parent_of(^^S::a)==^^S && parent_of(^^S)==^^::);
+    static_assert(is_mutable_member(^^S::b) && has_default_member_initializer(^^S::a));
+    static_assert(is_const(^^S::f) && is_virtual(^^S::f) && is_noexcept(^^S::f));
+    static_assert(return_type_of(^^S::f) == ^^long && type_of(^^S::b) == ^^int);
+    static_assert(!is_structural_type(^^S) && is_structural_type(^^ns::Box<int>));""")
+    rejects('import std.meta; struct S{}; constexpr auto r=std::meta::template_of(^^S);')
+
     print('Native language checks passed')
 
 

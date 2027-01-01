@@ -213,4 +213,119 @@ export namespace luna::native
         }
         return !inherited || !data;
     }
+
+    auto ReflectedSymbol(Workspace& w, Word info) noexcept -> Id
+    {
+        if (info > ReflectedName && info - ReflectedName <= w.Symbols)
+            return static_cast<Id>(info - ReflectedName);
+        return w.Shapes[Unqualified(w, ReflectedType(w, info))].Declaration;
+    }
+
+    auto ReflectScope(Workspace& w, Id scope) noexcept -> Id
+    {
+        if (scope == 1) return 1;
+        const auto& region = w.Regions[scope];
+        if (region.Record) return ReflectType(w, region.Record);
+        if (!region.Owner || !region.Parent) return 0;
+        return ReflectDeclaration(w, Find(w, region.Parent, region.Owner));
+    }
+
+    auto StructuralType(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& shape = w.Shapes[Unqualified(w, type)];
+        if (shape.Kind == ArrayType) return StructuralType(w, shape.Base);
+        if (shape.Kind == ReferenceType) return !RValueReference(w, type);
+        if (shape.Kind != RecordType) return shape.Kind != FunctionType && shape.Kind != VoidType;
+        if (!shape.Size || shape.DispatchCount) return false;
+        if (shape.Base && (!shape.PublicBase || !StructuralType(w, shape.Base))) return false;
+        for (Id id = shape.First; id; id = w.Names[id].Member)
+        {
+            const auto& member = w.Names[id];
+            if (member.Flags & (MutableMember | PrivateMember | ProtectedMember)) return false;
+            if (!StructuralType(w, member.TypeId)) return false;
+        }
+        return true;
+    }
+
+    auto MetaDeclaration(Workspace& w, Id name, Word info, Id type, bool& handled) noexcept -> Word
+    {
+        Id id = ReflectedSymbol(w, info);
+        const auto& item = w.Names[id];
+        Id kind = item.Kind;
+        Id owner = w.Regions[item.Scope].Record;
+        bool member = w.Shapes[owner].Kind == RecordType;
+        bool method = kind == Routine;
+        bool enumerator = kind == Constant && w.Shapes[owner].Kind == EnumType;
+        bool variable = kind == Global || kind == Local || (kind == Constant && !enumerator);
+        bool generic = kind == GenericAlias || kind == GenericRecord || kind == GenericValue ||
+                       kind == GenericFunction || kind == Concept;
+        Id flags = method ? w.Routines[item.Offset].Flags : item.Flags;
+        Id genericId = w.Shapes[Unqualified(w, type)].Generic;
+        handled = true;
+        if (Is(w, name, "is_namespace_alias")) return kind == Namespace && item.Previous;
+        if (Is(w, name, "is_namespace")) return info == 1 || kind == Namespace;
+        if (Is(w, name, "is_variable")) return variable;
+        if (Is(w, name, "is_function")) return method;
+        if (Is(w, name, "is_template")) return generic;
+        if (Is(w, name, "is_class_template")) return kind == GenericRecord;
+        if (Is(w, name, "is_function_template")) return kind == GenericFunction;
+        if (Is(w, name, "is_variable_template")) return kind == GenericValue;
+        if (Is(w, name, "is_alias_template")) return kind == GenericAlias;
+        if (Is(w, name, "is_concept")) return kind == Concept;
+        if (Is(w, name, "is_enumerator")) return enumerator;
+        if (Is(w, name, "is_nonstatic_data_member")) return kind == Field;
+        if (Is(w, name, "is_static_member")) return member && (flags & Static);
+        if (Is(w, name, "is_mutable_member")) return kind == Field && (flags & MutableMember);
+        if (Is(w, name, "is_class_member")) return member;
+        if (Is(w, name, "is_namespace_member")) return !owner && ReflectScope(w, item.Scope);
+        if (Is(w, name, "is_constructor")) return method && (flags & Constructor);
+        if (Is(w, name, "is_destructor")) return method && (flags & Destructor);
+        if (Is(w, name, "is_conversion_function")) return method && item.Name > TokenLimit + 4096;
+        if (Is(w, name, "is_operator_function"))
+            return method && item.Name > TokenLimit && item.Name <= TokenLimit + 4096 &&
+                   !(flags & (Constructor | Destructor));
+        if (Is(w, name, "is_virtual")) return method && (flags & Virtual);
+        if (Is(w, name, "is_pure_virtual")) return method && (flags & Pure);
+        if (Is(w, name, "is_override")) return method && (flags & Override);
+        if (Is(w, name, "is_final")) return (flags & FinalMember) != 0;
+        if (Is(w, name, "is_deleted")) return method && (flags & Deleted);
+        if (Is(w, name, "is_defaulted")) return method && (flags & Defaulted);
+        if (Is(w, name, "is_explicit")) return method && (flags & ExplicitMember);
+        if (Is(w, name, "is_noexcept")) return method && (flags & NoThrow);
+        if (Is(w, name, "is_vararg_function")) return method && (flags & Variadic);
+        if (Is(w, name, "is_const")) return (flags & ReadOnly) != 0;
+        if (Is(w, name, "is_volatile")) return (flags & VolatileMember) != 0;
+        if (Is(w, name, "is_public")) return member && !(flags & (PrivateMember | ProtectedMember));
+        if (Is(w, name, "is_private")) return member && (flags & PrivateMember);
+        if (Is(w, name, "is_protected")) return member && (flags & ProtectedMember);
+        if (Is(w, name, "has_default_member_initializer")) return kind == Field && item.Init;
+        if (Is(w, name, "has_identifier")) return item.Name && item.Name < TokenLimit;
+        if (Is(w, name, "has_template_arguments")) return genericId != 0;
+        if (Is(w, name, "has_parent")) return ReflectScope(w, item.Scope) != 0;
+        if (Is(w, name, "parent_of"))
+        {
+            Id parent = ReflectScope(w, item.Scope);
+            if (!parent) return Fail(w, "reflection has no parent");
+            return parent;
+        }
+        if (Is(w, name, "template_of"))
+        {
+            if (!genericId) return Fail(w, "expected a template specialization");
+            return ReflectDeclaration(w, w.Patterns[w.Instances[genericId].PatternId].SymbolId);
+        }
+        if (Is(w, name, "return_type_of"))
+        {
+            if (!method) return Fail(w, "expected a reflected function");
+            return ReflectType(w, item.TypeId);
+        }
+        if (Is(w, name, "type_of") && (kind == Field || enumerator || variable))
+            return ReflectType(w, item.TypeId);
+        if (Is(w, name, "dealias") && kind == Namespace)
+        {
+            while (w.Names[id].Previous) id = w.Names[id].Previous;
+            return ReflectedName + id;
+        }
+        handled = false;
+        return 0;
+    }
 }

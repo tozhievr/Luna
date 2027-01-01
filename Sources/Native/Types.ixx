@@ -70,6 +70,10 @@ export namespace luna::native
     constexpr Id Inline = 256;
     constexpr Id PrivateMember = 8388608;
     constexpr Id ProtectedMember = 16777216;
+    constexpr Id FinalMember = 33554432;
+    constexpr Id ExplicitMember = 67108864;
+    constexpr Id MutableMember = 134217728;
+    constexpr Id VolatileMember = 268435456;
     constexpr Id Variadic = 4194304;
     constexpr Id NoUniqueAddress = 2097152;
     constexpr Id ConstInit = 1048576;

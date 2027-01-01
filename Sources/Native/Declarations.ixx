@@ -40,7 +40,7 @@ export namespace luna::native
         scope.FirstFriend = grant;
     }
 
-    auto CheckAccess(Workspace& w, Id symbol) noexcept -> bool
+    auto CanAccess(Workspace& w, Id symbol) noexcept -> bool
     {
         const auto& member = w.Names[symbol];
         if (!(member.Flags & (PrivateMember | ProtectedMember))) return true;
@@ -57,7 +57,12 @@ export namespace luna::native
                 for (Id base = w.Shapes[record].Base; base; base = w.Shapes[base].Base)
                     if (base == owner.Record) return true;
         }
-        return Fail(w, "member is inaccessible in this context");
+        return false;
+    }
+
+    auto CheckAccess(Workspace& w, Id symbol) noexcept -> bool
+    {
+        return CanAccess(w, symbol) || Fail(w, "member is inaccessible in this context");
     }
 
     auto Qualified(Workspace& w, bool baseMember = false) noexcept -> Id
@@ -1902,12 +1907,16 @@ export namespace luna::native
         Id type = ReflectedType(w, info);
         if (Is(w, name, "is_type")) return type != 0;
         if (Is(w, name, "is_type_alias")) return type && info > ReflectedName;
+        bool handled = false;
+        Word value = MetaDeclaration(w, name, info, type, handled);
+        if (handled) return value;
         if (function.TypeId == ReflectionInfo)
             return ReflectType(w, MetaTransform(w, name, type));
         if (!type) return Fail(w, "expected a reflected type");
         Id plain = Unqualified(w, type);
         Complete(w, plain);
         const auto& shape = w.Shapes[plain];
+        if (Is(w, name, "is_structural_type")) return StructuralType(w, type);
         if (Is(w, name, "is_standard_layout_type")) return StandardLayout(w, type);
         if (Is(w, name, "is_trivially_copyable_type"))
             return shape.Kind != FunctionType && TrivialCopy(w, plain);
@@ -2479,9 +2488,10 @@ export namespace luna::native
             else if (Eat(w, "virtual")) flags |= Virtual;
             else if (Eat(w, "explicit"))
             {
+                if (Kind(w) != '(' || !Is(w, w.Position + 1, "false")) flags |= ExplicitMember;
                 if (Kind(w) == '(') Group(w);
             }
-            else if (Eat(w, "mutable")) continue;
+            else if (Eat(w, "mutable")) flags |= MutableMember;
             else if (Eat(w, "inline")) flags |= Inline;
             else if (Eat(w, "constexpr") || Eat(w, "consteval")) flags |= Immediate;
             else if (Eat(w, "constinit")) flags |= ConstInit;
@@ -2966,7 +2976,9 @@ export namespace luna::native
             Eat(w, "mutable");
             if (Eat(w, "constexpr") || Eat(w, "consteval")) flags |= Immediate;
         }
-        if (Eat(w, "const")) flags |= ReadOnly;
+        Id memberCv = Qualifiers(w);
+        if (memberCv & 1) flags |= ReadOnly;
+        if (memberCv & 2) flags |= VolatileMember;
         bool rvalueOnly = !Take(w, '&') && Take(w, Both);
         if (Eat(w, "noexcept"))
         {
@@ -3019,7 +3031,7 @@ export namespace luna::native
             Group(w);
         }
         if (Eat(w, "override")) flags |= Override;
-        Eat(w, "final");
+        if (Eat(w, "final")) flags |= FinalMember;
         if (w.Options & MsAbiHost) flags |= MsAbi;
         flags |= fn.Flags & Variadic;
         fn.Flags = flags;
@@ -3509,7 +3521,7 @@ export namespace luna::native
                 instance.Result = symbol;
             }
         }
-        Eat(w, "final");
+        if (Eat(w, "final")) w.Names[symbol].Flags |= FinalMember;
         Id definition = w.Position;
         if (shape.Generic && Kind(w) == ':')
         {
@@ -3566,6 +3578,7 @@ export namespace luna::native
             if (w.Names[target].Kind != Namespace) Fail(w, "namespace alias requires a namespace");
             Id alias = Declare(w, parent, key, Namespace, 0, flags);
             w.Names[alias].Offset = w.Names[target].Offset;
+            w.Names[alias].Previous = target;
             Need(w, ';');
             return;
         }

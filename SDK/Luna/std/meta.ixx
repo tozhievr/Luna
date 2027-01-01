@@ -48,6 +48,8 @@ export namespace std::meta
     consteval bool is_enumerator(info);
     consteval bool is_nonstatic_data_member(info);
     consteval bool is_static_member(info);
+    consteval bool is_mutable_member(info);
+    consteval bool is_vararg_function(info);
     consteval bool is_class_member(info);
     consteval bool is_namespace_member(info);
     consteval bool is_constructor(info);
@@ -109,9 +111,11 @@ export namespace std::meta
     consteval bool is_abstract_type(info);
     consteval bool is_aggregate_type(info);
     consteval bool is_complete_type(info);
+    consteval bool is_structural_type(info);
     consteval bool has_virtual_destructor(info);
 
     consteval info type_of(info);
+    consteval info return_type_of(info);
     consteval info dealias(info);
     consteval info parent_of(info);
     consteval info template_of(info);
