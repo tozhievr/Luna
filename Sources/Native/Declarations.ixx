@@ -746,8 +746,9 @@ export namespace luna::native
         {
             Id start = w.Position;
             Id entity = Qualified(w);
-            bool call = Kind(w) == '(' && (w.Names[entity].Kind == Routine ||
-                w.Names[entity].Kind == GenericFunction);
+            bool call = (Kind(w) == '(' && (w.Names[entity].Kind == Routine ||
+                w.Names[entity].Kind == GenericFunction || w.Shapes[w.Names[entity].TypeId].Kind == RecordType))
+                || (Kind(w) == '[' && !entity);
             w.Position = start;
             if (call) ConstExpr(w, 2);
             else ConstUpdate(w);
@@ -1537,7 +1538,10 @@ export namespace luna::native
         w.ConstantFunction = item.Offset;
         w.ConstantReturn = 0;
         if (!ConstBlock(w, value, fuel) && item.TypeId != VoidType)
-            Fail(w, "constant function is missing a return");
+        {
+            if ((fn.Flags & ClosureBody) && item.TypeId == Auto) w.ConstantReturn = VoidType;
+            else Fail(w, "constant function is missing a return");
+        }
         if (w.ConstantFlow == ConstThrow)
         {
             if (!w.ConstantHandlers || (fn.Flags & NoThrow)) Fail(w, "uncaught constant exception");
@@ -3031,6 +3035,13 @@ export namespace luna::native
 
     auto ConstField(Workspace& w, Id type, Word value, Id* resultType) noexcept -> Word
     {
+        while (w.Shapes[type].Kind == RecordType && Kind(w) == '(')
+        {
+            Id method = Find(w, w.Shapes[type].Scope, OperatorBase + '(');
+            if (!method) return Fail(w, "object has no call operator");
+            value = ConstCall(w, method, value);
+            type = w.Names[method].TypeId;
+        }
         if (MetaSpan(w, type)) return MetaSubscript(w, type, value, resultType);
         if ((w.Shapes[type].Kind == ArrayType || w.Shapes[type].Kind == PointerType) &&
             PointerObject(w, value) && Take(w, '['))
@@ -3621,6 +3632,90 @@ export namespace luna::native
         return size ? shape.Size : shape.Align;
     }
 
+    auto Signature(Workspace& w, Id owner, Id name, Id type, Id flags) noexcept -> void;
+
+    // Evaluate the captures in the enclosing scope, from left to right.
+    // The call operator has its own persistent scope, so a mutable closure
+    // keeps changes between calls and an alias updates the original object.
+    auto ConstCapture(Workspace& w, Id scope, Id name, Id source, bool reference, Id flags) noexcept -> Id
+    {
+        const auto& variable = w.Names[source];
+        if (variable.Kind != Constant || variable.Uninitialized)
+            return Fail(w, "expected initialized capture");
+        Id symbol = Declare(w, scope, name, reference ? ObjectAlias : Constant, variable.TypeId, flags);
+        w.Names[symbol].Offset = reference ? source : 0;
+        w.Names[symbol].Value = variable.Value;
+        return symbol;
+    }
+
+    auto ConstClosure(Workspace& w, Id* resultType) noexcept -> Word
+    {
+        Id outer = w.ScopeId;
+        Id type = NewType(w, RecordType, 1, 1);
+        Id scope = NewScope(w, outer);
+        w.Shapes[type].Scope = scope;
+        w.Regions[scope].Record = type;
+        w.Regions[scope].ClosureScope = true;
+        Need(w, '[');
+        bool refs = Kind(w) == '&' && w.Stream[w.Position + 1].Kind != Identifier;
+        bool all = refs || Kind(w) == '=';
+        if (all) ++w.Position;
+        Id begin = w.Symbols + 1;
+        bool comma = all;
+        while (Kind(w) && Kind(w) != ']')
+        {
+            if (comma && !Need(w, ',')) return 0;
+            comma = true;
+            bool reference = Take(w, '&');
+            Id name = Name(w);
+            bool init = Take(w, '=');
+            if (Find(w, scope, name) && !(init && Is(w, name, "_")))
+                return Fail(w, "duplicate lambda capture");
+            if (!init && all && refs == reference) return Fail(w, "capture repeats capture default");
+            if (init && !reference)
+            {
+                Id field = 0;
+                Word value = ConstExpr(w, 2, false, &field);
+                Id capture = Declare(w, scope, name, Constant, field, 0);
+                w.Names[capture].Value = value;
+            }
+            else
+            {
+                Id source = init ? Qualified(w) : Lookup(w, outer, name);
+                ConstCapture(w, scope, name, source, reference, 0);
+            }
+        }
+        Need(w, ']');
+        Id last = w.Symbols;
+        w.ScopeId = scope;
+        Signature(w, type, OperatorBase + '(', Auto, ClosureBody | Immediate);
+        w.ScopeId = outer;
+        Id symbol = Find(w, scope, OperatorBase + '(');
+        const auto& fn = w.Routines[w.Names[symbol].Offset];
+        if (!fn.Body) return Fail(w, "missing constant lambda body");
+        Id flags = (fn.Flags & ReadOnly) ? Immediate : 0;
+        for (Id i = begin; i <= last; ++i)
+            if (w.Names[i].Scope == scope && w.Names[i].Kind == Constant) w.Names[i].Flags |= flags;
+        if (all)
+        {
+            for (Id i = fn.Body + 1; i < fn.End && !w.Status; ++i)
+            {
+                Id prev = w.Stream[i - 1].Kind;
+                if (w.Stream[i].Kind != Identifier || prev == '.' || prev == Arrow || prev == Qualify) continue;
+                Id name = w.Stream[i].Link;
+                if (Find(w, scope, name)) continue;
+                bool parameter = false;
+                for (Id j = 0; j < fn.Count; ++j)
+                    if (w.Arguments[fn.First + j].Name == name) parameter = true;
+                if (parameter) continue;
+                Id source = Lookup(w, outer, name);
+                if (w.Names[source].Kind == Constant && !(w.Names[source].Flags & Immediate))
+                    ConstCapture(w, scope, name, source, refs, flags);
+            }
+        }
+        return ConstField(w, type, 0, resultType);
+    }
+
     auto ConstAtom(Workspace& w, Id* resultType) noexcept -> Word
     {
         if (resultType) *resultType = Int;
@@ -3645,23 +3740,7 @@ export namespace luna::native
             }
             return ConstField(w, type, pointer, resultType);
         }
-        if (kind == '[' && w.Stream[w.Position + 1].Kind == ']')
-        {
-            w.Position += 2;
-            if (Take(w, '(')) Need(w, ')');
-            Eat(w, "constexpr");
-            Eat(w, "noexcept");
-            if (Take(w, Arrow)) TypeName(w);
-            if (Kind(w) != '{') return Fail(w, "missing constant lambda body");
-            Id end = w.Stream[w.Position].Link;
-            Word value = 0;
-            Id fuel = 100000;
-            if (!ConstBlock(w, value, fuel)) return Fail(w, "constant lambda must return a value");
-            w.Position = end + 1;
-            Need(w, '(');
-            Need(w, ')');
-            return value;
-        }
+        if (kind == '[' && !Splice(w)) return ConstClosure(w, resultType);
         if (kind == Literal || kind == Character)
         {
             Word bits = Number(w, type);
@@ -5345,7 +5424,7 @@ export namespace luna::native
                 Id source = Int;
                 Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
                 if (type == Auto && (Floating(source) || source == ReflectionInfo || MetaSpan(w, source) ||
-                    w.Shapes[source].Kind == MemberPointerType ||
+                    w.Shapes[source].Kind == MemberPointerType || w.Shapes[source].Kind == RecordType ||
                     w.Shapes[source].Kind == PointerType)) item.TypeId = source;
                 if (!CheckConstantCast(w, type, value)) return;
                 item.Value = ConstantCast(w, value, source, type);

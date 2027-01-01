@@ -1523,6 +1523,18 @@ def check(folder, driver):
         int main(){return f<41>();}""")
     rejects('consteval int bad(){static_assert(false,"bad"); return 0;} constexpr int x=bad();')
 
+    program("""consteval int fold(char a,char b){
+            auto code=[](char x){return x>='a'? x-'a'+10 : x-'0';};
+            return code(a)*4+code(b);
+        } int main(){return fold('a','2');}""")
+    accepts("""constexpr int f(int v){auto g=[n=v]() mutable{return ++n;};
+        int a=g();[&v=v,&g]{v+=g();}();return a+v;} static_assert(f(1)==6);""")
+    accepts("""constexpr int f(int n){[&]{n+=7;}();return [=]{return n*3;}();}
+        static_assert(f(3)==30);""")
+    accepts("""constexpr int f(){int i=0;return [a=++i,b=++i]{return 10*a+b;}();}
+        static_assert(f()==12);""")
+    rejects("constexpr int f(){int n=0;return [n]{return ++n;}();}static_assert(f()==1);")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
