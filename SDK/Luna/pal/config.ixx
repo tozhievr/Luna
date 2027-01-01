@@ -234,6 +234,8 @@ export namespace luna::pal::config
     // Native emits instructions directly and cannot expand GNU asm templates.
     inline constexpr bool has_inline_asm = false;
     inline constexpr u32 isa_mask = __luna_isa_mask();
+    inline constexpr u32 integer_vector_bits = __luna_vector_bits();
+    inline constexpr u32 real_vector_bits = __luna_real_vector_bits();
     inline constexpr bool has_sse2 = (isa_mask & static_cast<u32>(isa_feature::sse2)) != 0u;
     inline constexpr bool has_sse3 = (isa_mask & static_cast<u32>(isa_feature::sse3)) != 0u;
     inline constexpr bool has_ssse3 = (isa_mask & static_cast<u32>(isa_feature::ssse3)) != 0u;

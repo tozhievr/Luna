@@ -631,6 +631,13 @@ export namespace luna::native
         Byte Data[DataLimit];
     };
 
+    auto VectorWidth(const Workspace& w, bool real) noexcept -> Id
+    {
+        if (w.NoVectorize || w.Optimization < 2) return 0;
+        if (real) return w.RealBits;
+        return w.VectorBits ? w.VectorBits : 128;
+    }
+
     auto Align(Id value, Id alignment) noexcept -> Id
     {
         return (value + alignment - 1) & (0u - alignment);

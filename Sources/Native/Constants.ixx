@@ -29,11 +29,12 @@ export namespace luna::native
             Need(w, ')');
             return w.Features;
         }
-        if (Eat(w, "__luna_vector_bits"))
+        bool real = Eat(w, "__luna_real_vector_bits");
+        if (real || Eat(w, "__luna_vector_bits"))
         {
             Need(w, '(');
             Need(w, ')');
-            return w.VectorBits ? w.VectorBits : 128;
+            return VectorWidth(w, real);
         }
         bool platform = Eat(w, "__luna_platform_type");
         if (!platform && !Eat(w, "__luna_architecture_type")) return 0xffffffffu;

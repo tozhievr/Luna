@@ -118,6 +118,9 @@ export namespace luna::native
         }
         bool disable = n > 5 && Same(option, "-mno-", 5);
         const char* name = option + (disable ? 5 : 2);
+        if (EqualOption(name, "sse41")) name = "sse4.1";
+        if (EqualOption(name, "sse42")) name = "sse4.2";
+        if (EqualOption(name, "avx512")) name = "avx512f";
         Id feature = 1;
         while (feature <= CpuAvx512Vl && !EqualOption(name, CpuName(feature))) feature <<= 1;
         if (feature > CpuAvx512Vl) return false;
@@ -163,9 +166,9 @@ export namespace luna::native
         Say(w, " -O");
         Decimal(w, w.Optimization);
         Say(w, " vector=");
-        Decimal(w, w.NoVectorize || w.Optimization < 2 ? 0 : w.VectorBits ? w.VectorBits : 128);
+        Decimal(w, VectorWidth(w, false));
         Say(w, " fp-vector=");
-        Decimal(w, w.NoVectorize || w.Optimization < 2 ? 0 : w.RealBits);
+        Decimal(w, VectorWidth(w, true));
         Say(w, " contract=");
         bool fuse = (w.Features & CpuFma) && w.Optimization >= 2 && w.Contract;
         Say(w, !fuse ? "off" : w.FastContract ? "fast" : "on");

@@ -59,6 +59,19 @@ def check(folder, driver, sdk):
     for size in (128, 256, 512):
         assert report(v4, f'-mprefer-vector-width={size}')[0] == size
         assert report(base, f'-mprefer-vector-width={size}')[0] == 128
+    assert report(base, '-msse41') == report(base, '-msse4.1')
+    assert report(base, '-msse42') == report(base, '-msse4.2')
+    assert report(base, '-mavx512') == report(base, '-mavx512f')
+    archive = folder / 'Target.ixx'
+    archive.write_text('export import pal.config; export constexpr int width = __luna_vector_bits();')
+    execute(folder, driver, v4, f'--stdlib-dir={sdk}', '--emit=bmi', archive, '-o', 'Target.bmi')
+    for flags, integer, real in (([base], 128, 128), ([base, '-mavx'], 128, 256),
+                                 ([v3], 256, 256), ([v4], 512, 512), ([v4, '-O0'], 0, 0),
+                                 ([v4, '-fno-vectorize'], 0, 0), ([v4, '-mprefer-vector-width=128'], 128, 128)):
+        execute(folder, driver, *flags, '-fmodule-file=Target=Target.bmi', '--check', '-e',
+                f'import Target; static_assert(width == {integer});'
+                f'static_assert(luna::pal::config::integer_vector_bits == {integer});'
+                f'static_assert(luna::pal::config::real_vector_bits == {real});')
     for flags in ([], [base], [base, '-mno-sse2'], [v2], [v3, '-mno-fma'],
                   [base, '-mavx512f'], [v4, '-mprefer-vector-width=128']):
         _, _, features = report(*flags)
