@@ -182,8 +182,10 @@ export namespace luna::native
         for (Id i = 1; i <= shape.DispatchCount && !w.Status; ++i)
         {
             Id method = VirtualMethod(w, type, i);
-            if (!method || (w.Routines[method].Flags & Pure))
-                return Fail(w, "cannot instantiate abstract class");
+            if (!method) return Fail(w, "missing virtual method");
+            // An abstract base can still run its own constructor. Its
+            // pure slots have no target until the derived object is live.
+            if (w.Routines[method].Flags & Pure) continue;
             RelocateAddress(w, w.Data + offset + (i - 1) * 8, Schedule(w, method));
         }
         return shape.VTable;

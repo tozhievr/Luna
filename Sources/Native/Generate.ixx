@@ -864,8 +864,13 @@ export namespace luna::native
         Id declared = shape.Kind == RecordType && next ? Find(w, shape.Scope, OperatorBase + '{') : 0;
         bool construct = shape.Constructor != 0 || (shape.Inherited && next) ||
                          (w.Names[declared].Kind == GenericFunction && w.Names[declared].Scope == shape.Scope);
-        if (shape.DispatchCount && !base)
+        if (shape.DispatchCount)
         {
+            if (!base && AbstractClass(w, type))
+            {
+                Fail(w, "cannot instantiate abstract class");
+                return;
+            }
             Emit(w, 0x243c8b48, 4);
             StaticAddress(w, DispatchTable(w, type));
             Store(w, ULong);
@@ -902,6 +907,12 @@ export namespace luna::native
             {
                 Emit(w, 0x24048b48, 4);
                 Initialize(w, shape.Base, next, false, true);
+                if (shape.DispatchCount)
+                {
+                    Emit(w, 0x243c8b48, 4);
+                    StaticAddress(w, DispatchTable(w, type));
+                    Store(w, ULong);
+                }
                 if (next) next = w.Tree[next].Next;
             }
             Id receiver = 0;

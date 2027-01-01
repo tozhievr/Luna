@@ -746,6 +746,19 @@ def check(folder, driver):
         return 42;
     }""")
 
+    program("""int seen=0;
+    struct A {int n;virtual int f(){return 5;} A():n(f()){} virtual ~A(){seen=f();}};
+    struct B:A {int f()override{return 6;}};
+    int main(){
+        {B v;if(v.n!=5 || v.f()!=6)return 1;}
+        return seen==5 ? 42 : 2;
+    }""")
+    program("""struct Base{virtual int f()=0;};
+    struct Derived:Base{int f()override{return 42;}};
+    int main(){Derived d;Base* p=&d;return p->f();}""")
+    rejects('struct A{virtual int f()=0;};A a;')
+    rejects('struct A{virtual int f()=0;};int main(){A a;return 42;}')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

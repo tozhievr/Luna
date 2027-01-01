@@ -2377,6 +2377,16 @@ export namespace luna::native
 
     auto VirtualMethod(Workspace& w, Id type, Id slot) noexcept -> Id;
 
+    auto AbstractClass(Workspace& w, Id type) noexcept -> bool
+    {
+        for (Id slot = 1; slot <= w.Shapes[type].DispatchCount; ++slot)
+        {
+            Id method = VirtualMethod(w, type, slot);
+            if (!method || (w.Routines[method].Flags & Pure)) return true;
+        }
+        return false;
+    }
+
     auto MetaContext(Workspace& w) noexcept -> Id
     {
         Id id = Qualified(w);
@@ -2442,12 +2452,7 @@ export namespace luna::native
         if (Is(w, name, "is_standard_layout_type")) return StandardLayout(w, type);
         if (Is(w, name, "is_trivially_copyable_type"))
             return shape.Kind != FunctionType && TrivialCopy(w, plain);
-        if (Is(w, name, "is_abstract_type"))
-        {
-            for (Id slot = 1; slot <= shape.DispatchCount; ++slot)
-                if (w.Routines[VirtualMethod(w, plain, slot)].Flags & Pure) return true;
-            return false;
-        }
+        if (Is(w, name, "is_abstract_type")) return AbstractClass(w, plain);
         if (Is(w, name, "size_of") || Is(w, name, "alignment_of") || Is(w, name, "bit_size_of"))
         {
             Id target = Unqualified(w, Plain(w, type));
@@ -3994,6 +3999,9 @@ export namespace luna::native
             }
             type = Dimensions(w, type);
             bool field = owner && !(flags & Static);
+            if (!(flags & External) && w.Shapes[type].DispatchCount) Complete(w, type);
+            if (!(flags & External) && AbstractClass(w, type))
+                Fail(w, "cannot instantiate abstract class");
             if (!field && w.Shapes[type].Kind == ReferenceType && Take(w, '='))
             {
                 Id target = Qualified(w);

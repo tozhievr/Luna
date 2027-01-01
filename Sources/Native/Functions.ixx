@@ -85,6 +85,17 @@ export namespace luna::native
 
     // Evaluate the member initializers in declaration order. A later
     // initializer may read members already initialized by this constructor.
+    auto SetDispatch(Workspace& w, Id owner) noexcept -> void
+    {
+        if (!w.Shapes[owner].DispatchCount) return;
+        Generate(w, Variable(w, w.Self));
+        Emit(w, 0xc78948, 3); // mov rdi,rax
+        StaticAddress(w, DispatchTable(w, owner));
+        Store(w, ULong);
+    }
+
+    // Evaluate the member initializers in declaration order. A later
+    // initializer may read members already initialized by this constructor.
     auto InitializeMembers(Workspace& w, const Function& fn) noexcept -> void
     {
         Id saved = w.Position;
@@ -96,6 +107,7 @@ export namespace luna::native
             Initialize(w, record.Base, init, false, true);
             w.ConstructedBase = true;
             FinishExpression(w);
+            SetDispatch(w, fn.Owner);
         }
         for (Id id = record.First; id && !w.Status; id = w.Names[id].Member)
         {
@@ -255,6 +267,7 @@ export namespace luna::native
         w.ParameterScope = w.ScopeId;
         Contracts(w, false);
         if (fn.Flags & Constructor) InitializeMembers(w, fn);
+        if (fn.Flags & Destructor) SetDispatch(w, fn.Owner);
         if (bitcode.Bound[index]) CompileBitcode(w, bitcode.Routines[bitcode.Bound[index]]);
         else if (fn.Body) Statement(w);
         if (w.Status) return;
