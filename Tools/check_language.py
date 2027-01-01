@@ -80,6 +80,30 @@ def check(folder, driver):
     }""")
     rejects('template<class...T> constexpr int sum(T... x){return (x + ...);} static_assert(sum()==0);')
 
+    program("""consteval int total(){
+        int n = 0;
+        template for (auto x : {10, 11, 21}) { n += x; }
+        return n;
+    }
+    template<class... T> constexpr int widths(T... xs) {
+        int n=0;
+        template for(auto x : {xs...}) { n+=sizeof(x); }
+        return n;
+    }
+    static_assert(total()==42);
+    static_assert(widths(1,'x') == sizeof(int)+1);
+    static_assert(widths()==0);
+    int main(){
+        int n=0;
+        template for(auto i : {7, 11, 13, 18, 0, 1}){
+            if(i==7) continue;
+            if(!i) break;
+            n+=i;
+        }
+        return n==42 && widths(1,'x')==5 ? n : 1;
+    }""")
+    rejects('int main(){int n=1;template for(auto i : {n...}) {} return 42;}')
+
     print('Native language checks passed')
 
 

@@ -516,6 +516,53 @@ export namespace luna::native
         FinishExpression(w);
     }
 
+    auto ExpansionLoop(Workspace& w) noexcept -> void
+    {
+        ExpansionList list{};
+        if (!ReadExpansion(w, list)) return;
+        w.Leaf.Phase = LeafRejected;
+        Id saved = w.Expansion;
+        Id outer = w.ScopeId;
+        Id depth = w.CleanupCount;
+        Id exitDepth = w.BreakCleanup;
+        Id nextDepth = w.ContinueCleanup;
+        Id exit = w.BreakLabel;
+        Id next = w.ContinueLabel;
+        w.BreakLabel = LabelId(w);
+        w.BreakCleanup = depth;
+        w.ContinueCleanup = depth;
+        for (Id i = 0; i < list.Count && !w.Status; ++i)
+        {
+            w.Expansion = list.Position[i];
+            w.Position = list.First[i];
+            Id value = Expression(w, 1);
+            if (w.Position != list.Limit[i]) Fail(w, "invalid template for element");
+            w.Expansion = saved;
+            w.ScopeId = NewScope(w, outer);
+            w.ContinueLabel = LabelId(w);
+            Id type = list.TypeId;
+            if (Plain(w, type) == Auto)
+            {
+                Id element = w.Tree[value].TypeId;
+                type = type == Auto ? Decay(w, element) : ReferenceTo(w, element);
+            }
+            Id local = BindLocal(w, list.Name, type);
+            InitializeLocal(w, local, value);
+            Track(w, local);
+            w.Position = list.Body;
+            Body(w);
+            Cleanup(w, depth, true);
+            Here(w, w.ContinueLabel);
+            w.ScopeId = outer;
+        }
+        Here(w, w.BreakLabel);
+        w.BreakCleanup = exitDepth;
+        w.ContinueCleanup = nextDepth;
+        w.BreakLabel = exit;
+        w.ContinueLabel = next;
+        w.Position = list.After;
+    }
+
     auto RangeLoop(Workspace& w, Id top) noexcept -> void
     {
         Id declared = TypeName(w);
@@ -845,6 +892,7 @@ export namespace luna::native
         else if (Eat(w, "if")) Conditional(w);
         else if (Eat(w, "while")) Loop(w, false, false);
         else if (Eat(w, "for")) Loop(w, true, false);
+        else if (Eat(w, "template")) ExpansionLoop(w);
         else if (Eat(w, "do")) Loop(w, false, true);
         else if (At(w, "break") || At(w, "continue"))
         {

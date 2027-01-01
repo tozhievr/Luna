@@ -408,6 +408,80 @@ export namespace luna::native
     auto ConstBlock(Workspace& w, Word& result, Id& fuel) noexcept -> bool;
     auto SkipValue(Workspace& w) noexcept -> void;
 
+    struct ExpansionList
+    {
+        Id TypeId;
+        Id Name;
+        Id Body;
+        Id After;
+        Id Count;
+        Id First[GenericLimit];
+        Id Limit[GenericLimit];
+        Id Position[GenericLimit];
+    };
+
+    auto ReadExpansion(Workspace& w, ExpansionList& list) noexcept -> bool
+    {
+        if (!Eat(w, "for")) return Fail(w, "expected for after template");
+        Need(w, '(');
+        list.TypeId = TypeName(w);
+        if (!list.TypeId) return Fail(w, "expected a range element type");
+        list.Name = Name(w);
+        Need(w, ':');
+        Need(w, '{');
+        while (!w.Status && Kind(w) && Kind(w) != '}')
+        {
+            Id first = w.Position;
+            while (Kind(w) && Kind(w) != ',' && Kind(w) != '}') Group(w);
+            bool expand = w.Stream[w.Position - 1].Kind == Dots;
+            Id limit = w.Position - (expand ? 1 : 0);
+            if (first >= limit) return Fail(w, "empty range element");
+            Id pack = expand ? PackIn(w, first, limit) : 0;
+            Id count = expand ? static_cast<Id>(w.Names[pack].Value) : 1;
+            for (Id i = 0; i < count; ++i)
+            {
+                if (list.Count == GenericLimit) return Limit(w, "expansion list too large");
+                list.First[list.Count] = first;
+                list.Limit[list.Count] = limit;
+                list.Position[list.Count++] = expand ? i + 1 : w.Expansion;
+            }
+            if (!Take(w, ',')) break;
+        }
+        Need(w, '}');
+        Need(w, ')');
+        list.Body = w.Position;
+        Discard(w);
+        list.After = w.Position;
+        return !w.Status;
+    }
+
+    auto ConstExpansion(Workspace& w, Word& result, Id& fuel) noexcept -> bool
+    {
+        ExpansionList list{};
+        if (!ReadExpansion(w, list)) return false;
+        Id outer = w.ScopeId;
+        Id saved = w.Expansion;
+        bool returned = false;
+        for (Id i = 0; i < list.Count && !w.Status && !returned; ++i)
+        {
+            w.Expansion = list.Position[i];
+            w.Position = list.First[i];
+            Id type = 0;
+            Word value = ConstExpr(w, 2, false, &type);
+            if (w.Position != list.Limit[i]) Fail(w, "invalid template for element");
+            w.Expansion = saved;
+            w.ScopeId = NewScope(w, outer);
+            Id target = list.TypeId == Auto ? type : list.TypeId;
+            Id local = Declare(w, w.ScopeId, list.Name, Constant, target, 0);
+            w.Names[local].Value = ConstantCast(w, value, type, target);
+            w.Position = list.Body;
+            returned = ConstBlock(w, result, fuel);
+            w.ScopeId = outer;
+        }
+        w.Position = list.After;
+        return returned;
+    }
+
     auto ConstRange(Workspace& w, Id end, Word& result, Id& fuel) noexcept -> bool
     {
         Id elementType = TypeName(w);
@@ -516,6 +590,14 @@ export namespace luna::native
                         w.ScopeId = outer;
                         return true;
                     }
+                }
+            }
+            else if (Eat(w, "template"))
+            {
+                if (ConstExpansion(w, result, fuel))
+                {
+                    w.ScopeId = outer;
+                    return true;
                 }
             }
             else if (Eat(w, "for"))
