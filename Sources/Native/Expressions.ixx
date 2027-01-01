@@ -966,7 +966,12 @@ export namespace luna::native
             Id first = w.Position;
             Id element = 0;
             Id size = StringLength(w, &element);
-            return Direct(w, StringNode, ArrayOf(w, element, size), first, w.Position);
+            Id text = Direct(w, StringNode, ArrayOf(w, element, size), first, w.Position);
+            Id pointer = PointerTo(w, element);
+            Id literal = LiteralSuffix(w, pointer);
+            if (!literal) return text;
+            w.Tree[text].Next = Value(w, ULong, size - 1);
+            return Call(w, literal, 0, text);
         }
         if (Eat(w, "true")) return Value(w, Boolean, 1);
         if (Eat(w, "false")) return Value(w, Boolean, 0);

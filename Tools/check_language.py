@@ -1502,6 +1502,13 @@ def check(folder, driver):
         static_assert(buffer("0123456789").bytes[9]=='9');
         static_assert(buffer("xyz").bytes[3]==0);""")
 
+    program(r"""constexpr auto operator""_length(const char*,decltype(sizeof(0)) n){return n;}
+        constexpr char text[7]=R"tag(a)"b)tag";
+        static_assert(text[1]==')' && text[2]=='"' && text[6]==0);
+        static_assert("a\0b"_length==3);
+        int main(){return 39+"x\0y"_length;}""")
+    rejects('constexpr char t[]="aa"; static_assert(t[3]==0);')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

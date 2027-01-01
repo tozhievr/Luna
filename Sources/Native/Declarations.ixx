@@ -421,7 +421,9 @@ export namespace luna::native
             const auto& entry = w.Names[id];
             if (entry.Name != key || entry.Scope != w.Names[first].Scope || entry.Kind != Routine) continue;
             const auto& fn = w.Routines[entry.Offset];
-            if (fn.Count == 1 && w.Arguments[fn.First].TypeId == type && !(fn.Flags & Deleted)) return id;
+            Id arity = token.Kind == String ? 2 : 1;
+            if (fn.Count != arity || (fn.Flags & Deleted) || w.Arguments[fn.First].TypeId != type) continue;
+            if (arity == 1 || MachineType(w, w.Arguments[fn.First + 1].TypeId) == ULong) return id;
         }
         return Fail(w, "no matching literal operator");
     }
@@ -2449,6 +2451,22 @@ export namespace luna::native
                 if (shape.Kind != ArrayType || index >= shape.Count)
                     return Fail(w, "constant array index out of bounds");
                 type = shape.Base;
+                Id text = w.Stream[pos].Kind == '{' ? pos + 1 : pos;
+                if (w.Stream[text].Kind == String && CharacterArray(type))
+                {
+                    Id resume = w.Position;
+                    w.Position = text;
+                    Id element = 0;
+                    Id count = StringLength(w, &element);
+                    Id first = StaticWords(w, count);
+                    if (w.Status) return 0;
+                    StringUnits(w, text, w.Position, element, nullptr, w.StaticData + first);
+                    Word value = index < count ? w.StaticData[first + index] : 0;
+                    w.StaticWords = first;
+                    w.Position = resume;
+                    if (resultType) *resultType = type;
+                    return Truncate(w, value, type);
+                }
             }
             else
             {
@@ -3601,8 +3619,15 @@ export namespace luna::native
             if (w.Status) return 0;
             StringUnits(w, start, w.Position, element, nullptr, w.StaticData + first);
             type = PointerTo(w, element);
-            if (resultType) *resultType = type;
-            return ConstField(w, type, StaticPointer(w, element, first, count), resultType);
+            Word pointer = StaticPointer(w, element, first, count);
+            Id literal = LiteralSuffix(w, type);
+            if (literal)
+            {
+                Word args[2] = {pointer, count - 1};
+                Word value = ConstInvoke(w, literal, args, 2);
+                return ConstField(w, w.Names[literal].TypeId, value, resultType);
+            }
+            return ConstField(w, type, pointer, resultType);
         }
         if (kind == '[' && w.Stream[w.Position + 1].Kind == ']')
         {
