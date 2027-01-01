@@ -31,7 +31,9 @@ export namespace luna::native
         Emit(w, 0, 4);
         BeginLifetimes(w);
         Id init = 0;
-        if (!EmptyInitializer(w, item.Init)) init = Expression(w, 1);
+        if (item.Init && w.Stream[item.Init - 1].Kind != '=' && Take(w, '('))
+            init = Make(w, ListNode, 0, Arguments(w, ')'));
+        else if (!EmptyInitializer(w, item.Init)) init = Expression(w, 1);
         StaticAddress(w, item.Label);
         Initialize(w, item.TypeId, init, false);
         if (w.Depth) Fail(w, "unbalanced static initializer");

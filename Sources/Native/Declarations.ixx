@@ -2152,6 +2152,23 @@ export namespace luna::native
         w.ScopeId = outer;
     }
 
+    auto DirectInitializer(Workspace& w) noexcept -> bool
+    {
+        Id start = w.Position++;
+        Id kind = Kind(w);
+        bool value = kind == Literal || kind == String || kind == Character ||
+            kind == '&' || kind == '-' || kind == '+' || kind == '{' ||
+            At(w, "true") || At(w, "false") || At(w, "nullptr");
+        if (!value && kind == Identifier)
+        {
+            Id symbol = Qualified(w);
+            Id category = w.Names[symbol].Kind;
+            value = category == Constant || category == Global || category == Routine;
+        }
+        w.Position = start;
+        return value;
+    }
+
     auto Declarators(Workspace& w, Id owner, Id flags, Id alignment) noexcept -> void
     {
         if (!owner && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == Qualify
@@ -2218,8 +2235,11 @@ export namespace luna::native
             }
             if (Kind(w) == '(')
             {
-                Signature(w, owner, name, type, flags);
-                return;
+                if (owner || w.Shapes[type].Kind != RecordType || !DirectInitializer(w))
+                {
+                    Signature(w, owner, name, type, flags);
+                    return;
+                }
             }
             type = Dimensions(w, type);
             bool field = owner && !(flags & Static);
@@ -2238,7 +2258,7 @@ export namespace luna::native
             auto& item = w.Names[symbol];
             item.Alignment = alignment;
             if (field) Member(w, owner, symbol, alignment);
-            if (Take(w, '=') || Kind(w) == '{')
+            if (Take(w, '=') || Kind(w) == '{' || Kind(w) == '(')
             {
                 item.Init = w.Position;
                 InferBound(w, type);
