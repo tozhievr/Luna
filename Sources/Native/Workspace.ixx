@@ -388,6 +388,7 @@ export namespace luna::native
         Id ActiveInstance;
         Id Expansion;
         Id Specializing;
+        Id Substituting;
         Pattern Patterns[PatternLimit];
         Instance Instances[InstanceLimit];
         char Source[SourceLimit];

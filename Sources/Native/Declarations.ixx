@@ -78,6 +78,7 @@ export namespace luna::native
             bool space = w.Names[id].Kind == Namespace;
             if (w.Names[id].Kind == Alias) Complete(w, w.Names[id].TypeId);
             Id scope = Region(w, id);
+            Eat(w, "template");
             if (!scope || Kind(w) != Identifier)
             {
                 id = 0;
@@ -3103,7 +3104,9 @@ export namespace luna::native
                         Declare(w, w.ScopeId, pattern.Names[j], Alias, static_cast<Id>(keys[j]), 0);
                     }
                 }
-                Id concrete = TypeName(w);
+                ++w.Substituting;
+                Id concrete = TypeName(w, true);
+                --w.Substituting;
                 w.ScopeId = outer;
                 if (Take(w, '['))
                 {
@@ -3259,7 +3262,17 @@ export namespace luna::native
                     if (i || n) Need(w, ',');
                     Id marker = Kind(w) == Identifier
                         ? Lookup(w, w.ScopeId, w.Stream[w.Position].Link) : 0;
-                    if (pattern.Types[i] && (At(w, "sizeof") || At(w, "alignof"))
+                    if (!pattern.Types[i] && At(w, "typename") && w.Substituting)
+                    {
+                        // An absent dependent member is a failed match in
+                        // an immediate context (e.g. void_t<typename T::x>).
+                        if (pattern.Count + n >= GenericLimit)
+                            return Limit(w, "template argument pack too large");
+                        Id member = TypeName(w, true);
+                        if (!member) return 0;
+                        keys[pattern.Count + n++] = member;
+                    }
+                    else if (pattern.Types[i] && (At(w, "sizeof") || At(w, "alignof"))
                         && w.Stream[w.Position + 1].Kind == '('
                         && w.Stream[w.Stream[w.Position + 1].Link + 1].Kind == Dots)
                     {
