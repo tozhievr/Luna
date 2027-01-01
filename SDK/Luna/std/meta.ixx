@@ -201,4 +201,8 @@ export namespace std::meta
 export namespace std
 {
     consteval meta::info_span define_static_array(meta::info_span values);
+    consteval const char* define_static_string(const char* value);
+
+    template <typename t>
+    consteval const t* define_static_object(t value);
 }

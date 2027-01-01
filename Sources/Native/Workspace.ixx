@@ -312,6 +312,14 @@ export namespace luna::native
         Id Phase;
     };
 
+    struct StaticObject
+    {
+        Id TypeId;
+        Id First;
+        Id Count;
+        Id Label;
+    };
+
     struct NamedJump
     {
         Id Name;
@@ -459,6 +467,10 @@ export namespace luna::native
         Id Recursion;
         Id ConstantReturn;
         Id ConstantFunction;
+        Id StaticCount;
+        Id StaticWords;
+        StaticObject StaticObjects[TypeLimit];
+        Word StaticData[SymbolLimit];
         Id ReflectionCount;
         Id Reflections[SymbolLimit];
         Id InitializationDepth;

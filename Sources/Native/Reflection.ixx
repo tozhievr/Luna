@@ -113,16 +113,27 @@ export namespace luna::native
     auto MetaFunction(Workspace& w, Id id) noexcept -> bool
     {
         const auto& item = w.Names[id];
-        if (item.Kind == GenericFunction)
-        {
-            if (!Is(w, item.Name, "reflect_constant") && !Is(w, item.Name, "extract")) return false;
-        }
-        else if (item.Kind != Routine || w.Routines[item.Offset].Body) return false;
         const auto& scope = w.Regions[item.Scope];
+        if (item.Kind != GenericFunction && (item.Kind != Routine || w.Routines[item.Offset].Body)) return false;
+        if (scope.Parent == 1 && Is(w, scope.Owner, "std"))
+            return Is(w, item.Name, "define_static_array") || Is(w, item.Name, "define_static_string") ||
+                Is(w, item.Name, "define_static_object");
+        if (item.Kind == GenericFunction && !Is(w, item.Name, "reflect_constant") &&
+            !Is(w, item.Name, "extract")) return false;
         const auto& parent = w.Regions[scope.Parent];
-        if (scope.Parent == 1 && Is(w, scope.Owner, "std") && Is(w, item.Name, "define_static_array"))
-            return true;
         return parent.Parent == 1 && Is(w, parent.Owner, "std") && Is(w, scope.Owner, "meta");
+    }
+
+    auto IdentifierText(Workspace& w, Id name) noexcept -> Word
+    {
+        if (!name || name >= TokenLimit) return Fail(w, "reflection has no identifier");
+        const auto& word = w.Stream[name];
+        Id first = StaticWords(w, word.Length + 1);
+        for (Id i = 0; i < word.Length && !w.Status; ++i)
+            w.StaticData[first + i] = static_cast<Byte>(w.Source[word.Begin + i]);
+        if (w.Status) return 0;
+        w.StaticData[first + word.Length] = 0;
+        return StaticPointer(w, Char, first, word.Length + 1);
     }
 
     auto MetaTransform(Workspace& w, Id name, Id type) noexcept -> Id

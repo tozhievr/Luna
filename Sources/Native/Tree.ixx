@@ -47,6 +47,7 @@ export namespace luna::native
     constexpr Id HostCallNode = 1067;
     constexpr Id DynamicCastNode = 1068;
     constexpr Id BoundMethodNode = 1069;
+    constexpr Id StaticObjectNode = 1070;
     constexpr Id MoveBytesNode = 1055;
     constexpr Id AwaitNode = 1053;
     constexpr Id NoopNode = 1054;
@@ -107,6 +108,8 @@ export namespace luna::native
 
     auto Value(Workspace& w, Id type, Word value) noexcept -> Id
     {
+        if (w.Shapes[type].Kind == PointerType && StaticTarget(w, value))
+            return Make(w, StaticObjectNode, type, StaticTarget(w, value));
         Id id = Make(w, ImmediateNode, type);
         w.Tree[id].Value = Truncate(w, value, type);
         return id;
@@ -190,7 +193,7 @@ export namespace luna::native
         if (item.Kind == Constant)
         {
             const auto& shape = w.Shapes[item.TypeId];
-            if (shape.Kind == PointerType && shape.Base == ReflectionInfo && item.Value)
+            if (shape.Kind == PointerType && shape.Base == ReflectionInfo && item.Value && !StaticTarget(w, item.Value))
             {
                 if (item.Value > w.Symbols || w.Names[item.Value].TypeId != ReflectionInfo)
                     return Fail(w, "invalid reflection constant pointer");

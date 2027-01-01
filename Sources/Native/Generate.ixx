@@ -1174,6 +1174,7 @@ export namespace luna::native
         Id op = node.Op;
         if (op == AwaitNode) Suspend(w, w.Awaits[node.Left]);
         else if (op == NoopNode) NoopHandle(w);
+        else if (op == StaticObjectNode) StaticAddress(w, StaticObjectLabel(w, node.Left));
         else if (op == ImmediateNode) LoadValue(w, node.Value);
         else if (op == FunctionNode)
         {

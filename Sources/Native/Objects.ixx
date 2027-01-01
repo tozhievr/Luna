@@ -113,6 +113,20 @@ export namespace luna::native
         return false;
     }
 
+    auto StaticObjectLabel(Workspace& w, Id id) noexcept -> Id
+    {
+        auto& object = w.StaticObjects[id];
+        if (object.Label) return object.Label;
+        const auto& type = w.Shapes[object.TypeId];
+        Id start = ConstantBytes(w, type.Size * object.Count, type.Align);
+        if (w.Status) return 0;
+        for (Id i = 0; i < object.Count; ++i)
+            Little(w.Data + start + i * type.Size, w.StaticData[object.First + i], type.Size);
+        object.Label = LabelId(w);
+        Bind(w, object.Label, ConstSection, start);
+        return object.Label;
+    }
+
     auto StringData(Workspace& w, Id first, Id last) noexcept -> Id
     {
         Id start = w.ReadOnlySize;
@@ -277,6 +291,8 @@ export namespace luna::native
             const auto& item = w.Names[id];
             if (item.Kind == Routine) target = Schedule(w, item.Offset);
             else if (item.Kind == Global) target = GlobalLabel(w, id);
+            else if (item.Kind == Constant && StaticTarget(w, item.Value))
+                target = StaticObjectLabel(w, StaticTarget(w, item.Value));
             else
             {
                 Fail(w, "expected a static address");

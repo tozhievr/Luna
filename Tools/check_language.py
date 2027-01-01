@@ -959,6 +959,32 @@ def check(folder, driver):
         int main(){ return sum<20, 22>(); }
     """)
 
+    program("""
+        import std.meta;
+        using namespace std::meta;
+        struct zebra { int number; };
+        constexpr const char* s = std::define_static_string("he" "llo");
+        constexpr auto field = identifier_of(^^zebra::number);
+        constexpr auto p = std::define_static_object(81);
+        static_assert(s[1]=='e' && s[5]==0 && *p==81);
+        static_assert(identifier_of(^^zebra)=="zebra" && field=="number");
+        int main() {
+            if (s[4] != 'o' || field[2] != 'm') return 1;
+            return *p - 39;
+        }
+    """)
+    rejects('import std.meta; constexpr auto s=std::define_static_string("a"); static_assert(s[2]);')
+    rejects("import std.meta; static_assert(std::define_static_object(42)[1]);")
+
+    program("""
+        import std.meta;
+        constexpr auto p = std::define_static_object(^^int);
+        static_assert(*p == ^^int);
+        constexpr auto name = std::define_static_string("alpha");
+        const char* saved = name;
+        int main() { return *p == ^^int && saved == name && saved[4] == 'a' ? 42 : 0; }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

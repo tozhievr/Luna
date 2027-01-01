@@ -47,6 +47,53 @@ export namespace luna::native
         return 16;
     }
 
+    // Constant evaluation uses symbolic pointers. Their targets acquire
+    // an address in the read-only section only if runtime code needs one.
+    constexpr Word StaticPointerTag = 0x5354415400000000ull;
+
+    auto StaticTarget(Workspace& w, Word pointer) noexcept -> Id
+    {
+        Word id = pointer - StaticPointerTag;
+        return id && id <= w.StaticCount ? static_cast<Id>(id) : 0;
+    }
+
+    auto StaticWords(Workspace& w, Id count) noexcept -> Id
+    {
+        if (count > SymbolLimit - w.StaticWords) return Limit(w, "constant data storage exhausted");
+        Id first = w.StaticWords;
+        w.StaticWords += count;
+        return first;
+    }
+
+    auto StaticPointer(Workspace& w, Id type, Id first, Id count) noexcept -> Word
+    {
+        if (w.Status) return 0;
+        for (Id i = 1; i <= w.StaticCount; ++i)
+        {
+            const auto& item = w.StaticObjects[i];
+            if (item.TypeId != type || item.Count != count) continue;
+            Id n = 0;
+            while (n < count && w.StaticData[first + n] == w.StaticData[item.First + n]) ++n;
+            if (n != count) continue;
+            if (first + count == w.StaticWords) w.StaticWords = first;
+            return StaticPointerTag + i;
+        }
+        if (w.StaticCount + 1 >= TypeLimit) return Limit(w, "too many static objects");
+        auto& item = w.StaticObjects[++w.StaticCount];
+        item.TypeId = type;
+        item.First = first;
+        item.Count = count;
+        return StaticPointerTag + w.StaticCount;
+    }
+
+    auto StaticElement(Workspace& w, Id id, Word index, Id* resultType) noexcept -> Word
+    {
+        const auto& item = w.StaticObjects[id];
+        if (!id || index >= item.Count) return Fail(w, "constant object index out of bounds");
+        if (resultType) *resultType = item.TypeId;
+        return w.StaticData[item.First + static_cast<Id>(index)];
+    }
+
     auto Escape(Workspace& w, Id& index, Id end) noexcept -> Byte
     {
         Byte c = w.Source[index++];

@@ -2332,6 +2332,12 @@ export namespace luna::native
     auto ConstField(Workspace& w, Id type, Word value, Id* resultType) noexcept -> Word
     {
         if (MetaSpan(w, type)) return MetaSubscript(w, type, value, resultType);
+        if (w.Shapes[type].Kind == PointerType && StaticTarget(w, value) && Take(w, '['))
+        {
+            Word index = ConstExpr(w, 2);
+            Need(w, ']');
+            return StaticElement(w, StaticTarget(w, value), index, resultType);
+        }
         while (Take(w, '.') && !w.Status)
         {
             Complete(w, type);
@@ -2485,6 +2491,18 @@ export namespace luna::native
             return w.Names[constant].Value;
         }
         if (!target) target = Unqualified(w, type);
+        if (Is(w, name, "define_static_object"))
+        {
+            if (!target || !w.Shapes[target].Size || w.Shapes[target].Size > 8 ||
+                w.Shapes[target].Kind == PointerType || w.Shapes[target].Kind == ReferenceType)
+                return Fail(w, "expected a small static object");
+            Id first = StaticWords(w, 1);
+            if (w.Status) return 0;
+            w.StaticData[first] = ConstantCast(w, value, type, target);
+            Id pointer = PointerTo(w, target);
+            if (resultType) *resultType = pointer;
+            return ConstField(w, pointer, StaticPointer(w, target, first, 1), resultType);
+        }
         if (!target || target == Auto || target == VoidType || w.Shapes[target].Size > 8 ||
             !StructuralType(w, target) || w.Shapes[target].Kind == ReferenceType)
             return Fail(w, "unsupported reflected constant type");
@@ -2538,6 +2556,13 @@ export namespace luna::native
         Need(w, '(');
         Id argument = 0;
         Word info = ConstExpr(w, 2, false, &argument);
+        if (Is(w, name, "define_static_string"))
+        {
+            Need(w, ')');
+            if (argument != PointerTo(w, Char) || !StaticTarget(w, info))
+                return Fail(w, "expected a constant string");
+            return ConstField(w, argument, info, resultType);
+        }
         if (Is(w, name, "substitute") || Is(w, name, "can_substitute"))
         {
             if (argument != ReflectionInfo) return Fail(w, "expected a reflection");
@@ -2560,6 +2585,12 @@ export namespace luna::native
             Complete(w, type);
             Word range = MetaRange(w, name, info, type, access);
             return MetaSubscript(w, function.TypeId, range, resultType);
+        }
+        if (Is(w, name, "identifier_of"))
+        {
+            Id identifier = info > ReflectedParameter && info - ReflectedParameter <= w.Parameters ?
+                w.Arguments[info - ReflectedParameter].Name : w.Names[ReflectedSymbol(w, info)].Name;
+            return ConstField(w, function.TypeId, IdentifierText(w, identifier), resultType);
         }
         if (Is(w, name, "is_accessible")) return MetaAccess(w, ReflectedSymbol(w, info), access);
         if (Is(w, name, "offset_of"))
@@ -2645,6 +2676,28 @@ export namespace luna::native
         if (resultType) *resultType = Int;
         Id kind = Kind(w);
         Id type = 0;
+        if (kind == String)
+        {
+            Id first = w.StaticWords;
+            while (Take(w, String))
+            {
+                const auto& token = w.Stream[w.Position - 1];
+                Id i = token.Begin + 1;
+                Id end = token.Begin + token.Length - 1;
+                while (i < end && !w.Status)
+                {
+                    Id offset = StaticWords(w, 1);
+                    if (w.Status) return 0;
+                    w.StaticData[offset] = token.Link ? static_cast<Byte>(w.Source[i++]) : Escape(w, i, end);
+                }
+            }
+            Id last = StaticWords(w, 1);
+            if (w.Status) return 0;
+            w.StaticData[last] = 0;
+            type = PointerTo(w, Char);
+            if (resultType) *resultType = type;
+            return ConstField(w, type, StaticPointer(w, Char, first, last + 1 - first), resultType);
+        }
         if (kind == '[' && w.Stream[w.Position + 1].Kind == ']')
         {
             w.Position += 2;
@@ -2704,6 +2757,8 @@ export namespace luna::native
         {
             Id pointer = 0;
             Word target = ConstAtom(w, &pointer);
+            if (w.Shapes[pointer].Kind == PointerType && StaticTarget(w, target))
+                return StaticElement(w, StaticTarget(w, target), 0, resultType);
             if (!archives.Draft || pointer != PointerTo(w, ReflectionInfo) || !target ||
                 target > w.Symbols || w.Names[target].Kind != Constant ||
                 w.Names[target].TypeId != ReflectionInfo)
@@ -3922,6 +3977,15 @@ export namespace luna::native
         {
             item.Init = w.Position;
             InferBound(w, type);
+            if ((item.Flags & Immediate) && item.Kind == Global && w.Shapes[type].Kind == PointerType)
+            {
+                Id start = w.Position;
+                Id source = Qualified(w);
+                w.Position = start;
+                if (Kind(w) == String || MetaFunction(w, source) ||
+                    (w.Names[source].Kind == Constant && StaticTarget(w, w.Names[source].Value)))
+                    item.Kind = Constant;
+            }
             if (item.Kind == Constant)
             {
                 if (type == Auto)
