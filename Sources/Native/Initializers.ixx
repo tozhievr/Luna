@@ -8,11 +8,52 @@ export import Native.Statements;
 
 export namespace luna::native
 {
+    // A contract belongs to its declaration, even when a definition is
+    // supplied by another unit. Check predicates without emitting a call.
+    auto CheckContracts(Workspace& w) noexcept -> void
+    {
+        Id count = w.Functions;
+        for (Id i = 1; i <= count && !w.Status; ++i)
+        {
+            const auto& fn = w.Routines[i];
+            const auto& decl = w.Names[fn.SymbolId];
+            if (!fn.Contracts || !w.Files[decl.ModuleId].Input || fn.ContractFirst ||
+                Abbreviated(w, fn.SymbolId)) continue;
+            w.Current = i;
+            w.File = decl.ModuleId;
+            w.Position = fn.Contracts;
+            w.Nodes = 0;
+            w.Frame = 0;
+            Id scope = NewScope(w, decl.Scope);
+            w.Self = fn.Owner ? Declare(w, scope, 0, Local, PointerTo(w, fn.Owner), 0) : 0;
+            for (Id j = 0; j < fn.Count && !w.Status; ++j)
+            {
+                const auto& arg = w.Arguments[fn.First + j];
+                if (!arg.Name) continue;
+                Id id = Declare(w, scope, arg.Name, Local, arg.TypeId, 0);
+                w.Names[id].ObjectCv = arg.ObjectCv;
+                w.Names[id].PointedCv = arg.PointedCv;
+            }
+            for (Id phase = 0; phase < 2 && !w.Status; ++phase)
+            {
+                w.Position = fn.Contracts;
+                Id result = 0;
+                while (Predicate(w, phase == 1, result))
+                {
+                    w.ScopeId = NewScope(w, scope);
+                    if (result) Declare(w, w.ScopeId, result, Local, decl.TypeId, ReadOnly);
+                    ContractExpression(w);
+                }
+            }
+        }
+    }
+
     // Parse namespace initializers even for unreferenced objects. Emission
     // remains lazy, but a malformed initializer is always a source error.
     auto CheckGlobals(Workspace& w) noexcept -> bool
     {
         Id last = w.Symbols;
+        CheckContracts(w);
         for (Id id = 1; id <= last && !w.Status; ++id)
         {
             auto& item = w.Names[id];

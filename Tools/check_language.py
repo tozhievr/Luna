@@ -1287,6 +1287,20 @@ def check(folder, driver):
     rejects('const double& f(const int& i){return i;}')
     accepts('const int& f(const int& i){return i;}')
 
+    program("""constexpr int f(int n){ contract_assert(n>0); return n+1; }
+        static_assert(f(41)==42); int main(){return f(41);}""")
+    program('int main(){contract_assert(false);return 42;}', status=-SIGILL)
+    rejects('constexpr int f(){contract_assert(false); return 1;} static_assert(f());')
+    rejects('struct X{};void f(X x) pre(x);')
+    rejects('void f(int x) pre(++x>1);')
+    rejects('void f(int x) pre(++[:^^x:]>0);')
+    accepts('void f(int x) pre([:^^x:]>0);')
+    rejects('int f(int a) post(r: r > unknown);')
+
+    program("""unsigned long long f(unsigned long long a, unsigned long long b)
+        pre(a>b){return a+b;}
+        int main(){return f(1,2);}""", status=-SIGILL)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

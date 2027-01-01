@@ -637,6 +637,27 @@ export namespace luna::native
 
     // A failed predicate terminates execution. Save the result across calls
     // in postconditions and resolve names outside the function body's locals.
+    auto ContractExpression(Workspace& w) noexcept -> Id
+    {
+        bool saved = w.Predicate;
+        w.Predicate = true;
+        Id value = Truth(w, Expression(w, 1));
+        w.Predicate = saved;
+        if (w.Tree[value].TypeId == VoidType) Fail(w, "contract requires a boolean condition");
+        Need(w, ')');
+        return value;
+    }
+
+    auto ContractCheck(Workspace& w) noexcept -> void
+    {
+        Id valid = LabelId(w);
+        Generate(w, ContractExpression(w));
+        FinishExpression(w, true);
+        Branch(w, valid, true);
+        Emit(w, 0x0b0f, 2);
+        Here(w, valid);
+    }
+
     auto Contracts(Workspace& w, bool post) noexcept -> void
     {
         const auto& fn = w.Routines[w.Current];
@@ -661,13 +682,7 @@ export namespace luna::native
                 Id local = Declare(w, w.ScopeId, name, Local, type, ReadOnly);
                 w.Names[local].Offset = slot;
             }
-            Id valid = LabelId(w);
-            Generate(w, Truth(w, Expression(w, 1)));
-            Need(w, ')');
-            FinishExpression(w, true);
-            Branch(w, valid, true);
-            Emit(w, 0x0b0f, 2);
-            Here(w, valid);
+            ContractCheck(w);
         }
         if (slot) FrameLoad(w, ULong, slot);
         w.Position = resume;
@@ -1202,6 +1217,12 @@ export namespace luna::native
         {
             NamedTarget(w, true);
             if (Kind(w) != '}') Statement(w);
+        }
+        else if (Eat(w, "contract_assert"))
+        {
+            Need(w, '(');
+            ContractCheck(w);
+            Need(w, ';');
         }
         else if (Eat(w, "try")) Try(w);
         else if (Eat(w, "throw")) Throw(w);

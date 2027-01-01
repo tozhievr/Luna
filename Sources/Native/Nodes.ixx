@@ -90,7 +90,13 @@ export namespace luna::native
     {
         const auto& node = w.Tree[value];
         Id cv = w.Shapes[Plain(w, node.TypeId)].Cv;
-        if (node.Op == VariableNode) cv |= w.Names[node.Left].ObjectCv;
+        if (node.Op == VariableNode)
+        {
+            const auto& object = w.Names[node.Left];
+            cv |= object.ObjectCv;
+            if (w.Predicate && object.Kind == Local && w.Shapes[object.TypeId].Kind != ReferenceType)
+                cv |= 1;
+        }
         if (node.Op == IndirectNode) cv |= PointedQualifiers(w, node.Left);
         if (node.Op == MemberNode)
         {

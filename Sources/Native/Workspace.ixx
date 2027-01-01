@@ -413,6 +413,7 @@ export namespace luna::native
         Id ScopeId;
         Id Current;
         Id ParameterScope;
+        bool Predicate;
         Id Self;
         Id Result;
         Id Frame;

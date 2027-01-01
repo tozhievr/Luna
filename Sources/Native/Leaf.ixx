@@ -431,7 +431,7 @@ export namespace luna::native
     {
         const auto& p = w.Leaf;
         if (!w.DirectLeaves || w.Status || !p.Result || p.Phase == LeafRejected || !fn.Body ||
-            fn.Count != 2 || fn.Owner || fn.PackName || fn.ObjectName || (fn.Flags & MsAbi)
+            fn.Count != 2 || fn.Owner || fn.PackName || fn.ObjectName || fn.Contracts || (fn.Flags & MsAbi)
             || MachineType(w, w.Names[fn.SymbolId].TypeId) != ULong || w.SiteCount || w.Active.Handle
             || w.CodeSize > ImageLimit - 4096 || w.Nodes > 128 || w.LabelCount < labels) return;
         // Restrict the control flow to constructs recorded by the statement parser.

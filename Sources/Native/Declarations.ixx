@@ -987,6 +987,13 @@ export namespace luna::native
                     run = !run;
                 }
             }
+            else if (Eat(w, "contract_assert"))
+            {
+                Need(w, '(');
+                if (!ConstExpr(w, 2)) Fail(w, "constant contract assertion failed");
+                Need(w, ')');
+                Need(w, ';');
+            }
             else if (Eat(w, "using")) Using(w, 0);
             else
             {
