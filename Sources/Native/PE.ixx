@@ -4,6 +4,7 @@
 */
 
 export import Native.ELF;
+export import Native.COFF;
 
 export namespace luna::native
 {
@@ -90,10 +91,5 @@ export namespace luna::native
         if (w.DataSize || w.ZeroSize)
             PeSection(w, slot, ".data", ro, (rw - ro) + w.ZeroSize, rw - ro, 0xc0000040);
         return rw;
-    }
-
-    auto CoffObject(Workspace& w) noexcept -> Id
-    {
-        return ElfObject(w);
     }
 }

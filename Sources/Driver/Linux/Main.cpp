@@ -122,7 +122,8 @@ namespace luna::native
             Report(w);
             return 1;
         }
-        Id bytes = object ? ElfObject(w) : target == 1 ? PeImage(w) : target == 2 ? MachImage(w) : LinuxImage(w);
+        Id bytes = object ? (target == 1 ? CoffObject(w) : ElfObject(w))
+            : target == 1 ? PeImage(w) : target == 2 ? MachImage(w) : LinuxImage(w);
         if (w.Status)
         {
             Report(w);
