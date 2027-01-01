@@ -4485,9 +4485,28 @@ export namespace luna::native
             Fail(w, "invalid enum base");
             return;
         }
-        Id type = NewType(w, EnumType, w.Shapes[base].Size, w.Shapes[base].Align);
-        w.Shapes[type].Base = base;
-        if (name) w.Shapes[type].Declaration = Declare(w, w.ScopeId, name, Alias, type, flags);
+        Id old = name ? Find(w, w.ScopeId, name) : 0;
+        Id type = w.Names[old].TypeId;
+        if (old && w.Names[old].Scope == w.ScopeId)
+        {
+            const auto& existing = w.Shapes[type];
+            if (existing.Kind != EnumType || existing.Base != base ||
+                scoped != ((existing.Flags & ScopedEnum) != 0) || (existing.Scope && Kind(w) == '{'))
+                Fail(w, "conflicting enumeration declaration");
+        }
+        else
+        {
+            type = NewType(w, EnumType, w.Shapes[base].Size, w.Shapes[base].Align);
+            w.Shapes[type].Base = base;
+            if (name) w.Shapes[type].Declaration = Declare(w, w.ScopeId, name, Alias, type, flags);
+        }
+        if (Take(w, ';'))
+        {
+            if (!name || (!fixed && !scoped)) Fail(w, "opaque enum needs a name and fixed underlying type");
+            if (scoped) w.Shapes[type].Flags |= ScopedEnum;
+            return;
+        }
+        w.Shapes[type].Flags &= ~ScopedEnum;
         Id parent = w.ScopeId;
         w.ScopeId = NewScope(w, parent);
         w.Shapes[type].Scope = w.ScopeId;

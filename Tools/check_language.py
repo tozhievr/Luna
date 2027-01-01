@@ -1514,6 +1514,8 @@ def check(folder, driver):
         static_assert(make().a[1]==2);int main(){auto r=make();return r.a[0]+r.a[1];}""")
 
     accepts("typedef struct {int i;} Pair; constexpr Pair p{42}; static_assert(p.i==42);")
+    accepts("enum class Token:int; Token next(); enum class Token:int{end}; Token next(){return Token::end;}")
+    rejects("enum class T:int;enum class T:unsigned{ok};")
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
