@@ -1359,6 +1359,16 @@ def check(folder, driver):
         static_assert(*p==42 && q-p==1);
         int main(){return q-p==1?*p:0;}""")
 
+    program("""int test(int n){int* a=new int[n]{40,2};int r=a[0]+a[1];
+        if(n>2)r+=a[2]; delete[] a;return r;}
+        int main(){return test(2)==42?test(3):1;}""")
+    rejects('void f(){auto p=new int[1]{1,2};}')
+
+    program("""struct X{int a,b;}; int main(){
+        int n=3;auto p=new X[n]{{11,12},{9,10}};
+        int r=p[0].a+p[0].b+p[1].a+p[1].b+p[2].b;delete[] p;return r;
+    }""")
+    program('int main(){int n=2;auto p=new int[n]{40,2,3};delete[] p;return 1;}', status=-SIGILL)
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -9,6 +9,7 @@ export import Native.Operands;
 export namespace luna::native
 {
     auto Generate(Workspace& w, Id id) noexcept -> void;
+    auto TakeElement(Workspace& w, Id type, Id& next) noexcept -> Id;
     auto Initialize(Workspace& w, Id type, Id init, bool zero, bool base = false) noexcept -> void;
 
     auto PrepareAwaiter(Workspace& w, Id local, Id init) noexcept -> void
@@ -98,12 +99,22 @@ export namespace luna::native
             Generate(w, node.Third);
             Emit(w, 0x858948, 3);
             Emit(w, 0u - node.Slot, 4);
+            Id invalid = 0;
+            if (w.Tree[node.Right].Third)
+            {
+                invalid = LabelId(w);
+                Emit(w, 0x3d48, 2); // cmp rax, explicit element count
+                Emit(w, w.Tree[node.Right].Third, 4);
+                Emit(w, 0x820f, 2);
+                Relative(w, invalid);
+            }
             Emit(w, 0xb948, 2);
             Emit(w, (~0ull - node.Value) / bytes, 8);
             Emit(w, 0xc83948, 3); // cmp rax,rcx
             Id valid = LabelId(w);
             Emit(w, 0x860f, 2);
             Relative(w, valid);
+            if (invalid) Here(w, invalid);
             if (w.Routines[w.Tree[node.Left].Left].Flags & NoThrow)
             {
                 LoadValue(w, 0);
@@ -138,16 +149,39 @@ export namespace luna::native
                 Emit(w, 0x840f, 2);
                 Relative(w, end);
                 Push(w);
+                // Construct the explicit prefix in source order, then
+                // value-initialize the remainder using the saved bound.
+                Id clause = w.Tree[node.Right].Left;
+                Id done = clause ? LabelId(w) : 0;
+                while (clause && !w.Status)
+                {
+                    Id value = clause;
+                    if (w.Tree[node.Right].Flags & Braced) value = TakeElement(w, type, clause);
+                    else clause = w.Tree[value].Next;
+                    w.Tree[value].Next = 0;
+                    Push(w);
+                    Initialize(w, type, value, true);
+                    Pop(w, 0);
+                    Offset(w, bytes);
+                    Emit(w, 0x8dff48, 3);
+                    Emit(w, 0u - node.Slot, 4);
+                }
+                if (done)
+                {
+                    Emit(w, 0x840f, 2);
+                    Relative(w, done);
+                }
                 Id next = LabelId(w);
                 Here(w, next);
                 Push(w);
-                Initialize(w, type, node.Right, true);
+                Initialize(w, type, 0, true);
                 Pop(w, 0);
                 Offset(w, bytes);
                 Emit(w, 0x8dff48, 3); // dec qword [rbp-count]
                 Emit(w, 0u - node.Slot, 4);
                 Emit(w, 0x850f, 2);
                 Relative(w, next);
+                if (done) Here(w, done);
                 Pop(w, 0);
             }
         }

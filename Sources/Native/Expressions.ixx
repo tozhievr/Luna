@@ -678,9 +678,17 @@ export namespace luna::native
             bool braces = Kind(w) == '{';
             ++w.Position;
             Id list = Arguments(w, braces ? '}' : ')');
-            if (count && list) return Fail(w, "array initializer requires a fixed bound");
             init = Make(w, ListNode, type, list);
             if (braces) w.Tree[init].Flags |= Braced;
+            if (count && list)
+            {
+                Id length = 0;
+                for (Id next = list; next && !w.Status; ++length)
+                    next = braces ? CheckElement(w, type, next) : w.Tree[next].Next;
+                if (w.Tree[count].Op == ImmediateNode && w.Tree[count].Value < length)
+                    return Fail(w, "too many array new initializers");
+                w.Tree[init].Third = length;
+            }
         }
         Id pointer = PointerTo(w, type);
         if (placement && !w.Tree[placement].Next &&
