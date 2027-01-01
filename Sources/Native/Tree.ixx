@@ -292,7 +292,7 @@ export namespace luna::native
         Decimal(w, type);
     }
 
-    auto Select(Workspace& w, Id symbol, Id args, bool required = true) noexcept -> Id
+    auto Select(Workspace& w, Id symbol, Id args, bool required = true, Id receiver = 0) noexcept -> Id
     {
         const auto& decl = w.Names[symbol];
         Id best = 0;
@@ -309,6 +309,15 @@ export namespace luna::native
             if (fn.Count < arity || (arity < fn.Count && !w.Arguments[fn.First + arity].Init))
                 continue;
             Id rank = fn.Body ? 0 : 1;
+            if (receiver && fn.Owner && !(fn.Flags & Static))
+            {
+                Id object = w.Shapes[Decay(w, w.Tree[receiver].TypeId)].Base;
+                if (w.Shapes[object].Cv & 1)
+                {
+                    if (!(fn.Flags & ReadOnly)) continue;
+                }
+                else if (fn.Flags & ReadOnly) rank += 2;
+            }
             Id value = args;
             Id i = 0;
             for (; i < fn.Count; ++i)

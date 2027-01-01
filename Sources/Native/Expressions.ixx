@@ -149,14 +149,14 @@ export namespace luna::native
             const auto& item = w.Names[symbol];
             Id owner = w.Routines[item.Offset].Owner;
             Id origin = w.Routines[item.Offset].Origin;
-            if (origin && !Select(w, symbol, args, false))
+            if (origin && !Select(w, symbol, args, false, receiver))
                 symbol = Find(w, w.Names[origin].Scope, item.Name);
-            else if (owner && w.Shapes[owner].Scope != item.Scope && !Select(w, symbol, args, false))
+            else if (owner && w.Shapes[owner].Scope != item.Scope && !Select(w, symbol, args, false, receiver))
                 symbol = Find(w, w.Shapes[owner].Scope, item.Name);
         }
         if (symbol && !target)
         {
-            Id existing = Select(w, symbol, args, false);
+            Id existing = Select(w, symbol, args, false, receiver);
             if (!existing)
             {
                 Id generic = BestTemplate(w, symbol, args);
@@ -181,7 +181,7 @@ export namespace luna::native
             }
         }
         Id signature = w.Tree[target].TypeId;
-        Id index = target ? w.Shapes[signature].Count : Select(w, symbol, args);
+        Id index = target ? w.Shapes[signature].Count : Select(w, symbol, args, true, receiver);
         if (!index) return 0;
         const auto& fn = w.Routines[index];
         const auto& entry = w.Names[fn.SymbolId];
