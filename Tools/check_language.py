@@ -299,6 +299,10 @@ def check(folder, driver):
     program("""struct A{int x;}; struct L : A {}; struct R : A {}; struct D : L, R {};
     int main(){try{throw D{};}catch(A& a){return 1;}catch(...){return 42;}}""")
 
+    execute(folder, driver, '--color=never', '--check', '-e', 'int main(){return 0;}')
+    plain = execute(folder, driver, '--color=never', '--check', '-e', 'int main(){return 1+;}', status=1)
+    assert plain.stderr and b'\x1b[' not in plain.stderr
+
     print('Native language checks passed')
 
 

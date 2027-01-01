@@ -35,7 +35,7 @@ export namespace luna::native
     auto Usage(Workspace& w) noexcept -> int
     {
         Say(w, "usage: luna [--target=linux|windows|macos|nextos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp ...]] [-o output]\n");
-        Say(w, "       luna [--std=26|29] [--stdlib-dir=dir|--stdlib=none] --check module.ixx\n");
+        Say(w, "       luna [--std=26|29] [--stdlib-dir=dir|--stdlib=none] [--color=never] --check module.ixx\n");
         Say(w, "       luna --target=nextos [--entry=name] [--vela-package=id] [--vela-page=4096|16384] [--vela-publisher=hex] main.cpp [-o app.vela]\n");
         Say(w, "       luna [--check|--emit=exe] -e source [-o output]\n");
         Say(w, "       luna [--std=26|29] --emit=bmi [--bmi-thin] module.ixx [-o module.bmi]\n");
@@ -134,6 +134,8 @@ export namespace luna::native
                 Usage(w);
                 return 0;
             }
+            // Native diagnostics are plain text on every host.
+            else if (EqualOption(option, "--color=never")) continue;
             else if (EqualOption(option, "-fsyntax-only")) job.Check = true;
             else if (EqualOption(option, "--check"))
             {
