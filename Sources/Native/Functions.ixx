@@ -251,12 +251,12 @@ export namespace luna::native
         return !w.Status;
     }
 
-    auto Program(Workspace& w) noexcept -> bool
+    auto Program(Workspace& w, Id start = ObjectStart) noexcept -> bool
     {
         w.InitLabel = LabelId(w);
         if (w.Options & ObjectFile)
         {
-            w.CodeSize = ObjectStart;
+            w.CodeSize = start;
             for (Id i = 1; i <= w.Functions; ++i)
             {
                 const auto& fn = w.Routines[i];

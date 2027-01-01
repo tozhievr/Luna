@@ -10,14 +10,15 @@ export namespace luna::native
 {
     constexpr Id LinuxBase = 0x400000;
 
-    // Only for Linux programs. SEAL libraries cannot import these services.
+    // Linux executables and objects that explicitly opt in. The symbols
+    // stay local so different module providers can be linked together.
     // Linux expects argument four in R10. Negative errno is returned unchanged.
     auto LinuxRuntime(Workspace& w) noexcept -> void
     {
         for (Id i = 1; i <= w.Functions; ++i)
         {
             auto& fn = w.Routines[i];
-            if (fn.Body || !(fn.Flags & External) || (fn.Flags & MsAbi)) continue;
+            if (fn.Body || bitcode.Bound[i] || !(fn.Flags & External) || (fn.Flags & MsAbi)) continue;
             const auto& symbol = w.Names[fn.SymbolId];
             if (symbol.TypeId != CLong && symbol.TypeId != Long) continue;
             Id name = symbol.Name;
@@ -50,6 +51,13 @@ export namespace luna::native
             Emit(w, number, 4);
             Emit(w, 0xc3050f, 3);
         }
+    }
+
+    auto LinuxObject(Workspace& w, bool runtime) noexcept -> bool
+    {
+        w.CodeSize = ObjectStart;
+        if (runtime) LinuxRuntime(w);
+        return !w.Status && Program(w, w.CodeSize);
     }
 
     auto LinuxProgram(Workspace& w) noexcept -> bool

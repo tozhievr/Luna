@@ -18,6 +18,7 @@ export namespace luna::native
         Id Target;
         bool Object;
         bool Check;
+        bool Runtime;
     };
 
     auto EqualOption(const char* value, const char* key) noexcept -> bool
@@ -30,7 +31,7 @@ export namespace luna::native
     {
         Say(w, "usage: luna [--target=linux|windows|macos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp ...]] [-o output]\n");
         Say(w, "       luna [--std=26|29] --emit=bmi [--bmi-thin] module.ixx [-o module.bmi]\n");
-        Say(w, "       luna [--std=26|29] [-fmodule-file=Name=path.bmi]... [--check|--emit=obj] [--npabi] main.cpp [-o output]\n");
+        Say(w, "       luna [--std=26|29] [-fmodule-file=Name=path.bmi]... [--check|--emit=obj] [--npabi] [--runtime=linux] main.cpp [-o output]\n");
         return 64;
     }
 
@@ -61,6 +62,7 @@ export namespace luna::native
             else if (EqualOption(option, "--std=26") || EqualOption(option, "-std=c++26")) archives.Draft = false;
             else if (EqualOption(option, "--std=29") || EqualOption(option, "-std=c++29")) archives.Draft = true;
             else if (EqualOption(option, "--emit=bmi")) archives.Emit = true;
+            else if (EqualOption(option, "--runtime=linux")) job.Runtime = true;
             else if (EqualOption(option, "--npabi")) w.Options |= AbiInfo;
             else if (EqualOption(option, "--bmi-thin")) archives.Thin = true;
             else if (n >= 14 && Same(option, "-fmodule-file=", 14))
@@ -110,6 +112,7 @@ export namespace luna::native
         if (job.Target == 2) w.Options |= DarwinHost;
         archives.Platform = job.Target;
         if (!job.Count) job.Object = true;
+        if (job.Runtime && (!job.Object || job.Target != 0 || job.Check)) return Usage(w);
         if ((w.Options & AbiInfo) && (!job.Object || job.Target == 2 || job.Check)) return Usage(w);
         if (job.Object) w.Options |= ObjectFile;
         for (Id i = 0; i < job.Count; ++i)
