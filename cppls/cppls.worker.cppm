@@ -496,8 +496,8 @@ export namespace cppls::worker
         {
             DiagList out;
             out.items.push_back({0, 0, 3, "analysis.limited",
-                russian ? "Большой объём исходников. Доступны лексическая проверка и навигация. Для полной проверки запустите lunac --check."
-                        : "Large source graph. Lexical diagnostics and navigation are available. Run lunac --check for full analysis."});
+                russian ? "Большой объём исходников. Доступны лексическая проверка и навигация. Проверьте файл командой luna --check."
+                        : "Large source graph. Lexical diagnostics and navigation are available. Check the file with luna --check."});
             auto broker = light::diagnostics::DiagnosticMessageBroker::Create({
                 .sinks = {[&](light::diagnostics::DiagnosticEvent const& ev)
                 {
