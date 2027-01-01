@@ -30,15 +30,16 @@ namespace luna::io_detail
     inline int g_fenv_round = 0;
     inline unsigned long long g_rand_state = 1ull;
 
-    struct atexit_entry
+    inline constexpr std::size_t max_atexit = 32u;
+
+    struct exit_registry
     {
-        void (*fn)() = nullptr;
+        luna::conc_detail::static_mutex gate;
+        std::size_t count;
+        void (*callbacks[max_atexit])();
     };
 
-    inline constexpr std::size_t max_atexit = 32u;
-    inline atexit_entry g_atexit_table[max_atexit];
-    inline std::size_t g_atexit_count = 0u;
-    inline std::mutex g_atexit_mtx;
+    extern "C" inline exit_registry luna_exit_handlers{};
 
     inline void (*g_sig_handlers[32])(int) =
     {
@@ -47,21 +48,23 @@ namespace luna::io_detail
 
     inline void run_atexit_handlers() noexcept
     {
-        std::size_t cnt = 0u;
+        auto& registry = luna_exit_handlers;
+        for (;;)
         {
-            std::lock_guard<std::mutex> lg(g_atexit_mtx);
-            cnt = g_atexit_count;
-            g_atexit_count = 0u;
-        }
-        while (cnt > 0u)
-        {
-            --cnt;
-            if (g_atexit_table[cnt].fn)
+            void (*callback)() = nullptr;
             {
-                g_atexit_table[cnt].fn();
+                std::lock_guard<luna::conc_detail::static_mutex> hold(registry.gate);
+                if (registry.count == 0u) return;
+                callback = registry.callbacks[--registry.count];
             }
+            callback();
         }
     }
+
+    struct exit_scope
+    {
+        ~exit_scope() { run_atexit_handlers(); }
+    };
 
     template <typename char_t>
     [[nodiscard]] constexpr auto cstr_len_t(char_t const* s) noexcept -> std::size_t
@@ -1340,12 +1343,11 @@ export namespace std
         {
             return 1;
         }
-        lock_guard<mutex> lg(luna::io_detail::g_atexit_mtx);
-        if (luna::io_detail::g_atexit_count >= luna::io_detail::max_atexit)
-        {
-            return 1;
-        }
-        luna::io_detail::g_atexit_table[luna::io_detail::g_atexit_count++].fn = func;
+        static luna::io_detail::exit_scope cleanup;
+        auto& registry = luna::io_detail::luna_exit_handlers;
+        lock_guard<luna::conc_detail::static_mutex> hold(registry.gate);
+        if (registry.count >= luna::io_detail::max_atexit) return 1;
+        registry.callbacks[registry.count++] = func;
         return 0;
     }
 
@@ -1354,14 +1356,12 @@ export namespace std
         luna::io_detail::run_atexit_handlers();
         (void)detail::console_output.flush();
         luna::pal::process_exit(status);
-        luna::pal::process_abort();
     }
 
     // lint:ignore-next-line style.uppercase-id reason="ISO C standard identifier"
     [[noreturn]] inline void _Exit(int status) noexcept
     {
         luna::pal::process_exit(status);
-        luna::pal::process_abort();
     }
 
     [[noreturn]] inline void abort() noexcept

@@ -420,7 +420,26 @@ int main()
 }
 """
 
+ATEXIT = r"""import std;
+
+void first() { std::print("1"); }
+void next() { std::print("3"); }
+void second()
+{
+    std::print("2");
+    std::atexit(next);
+}
+
+int main()
+{
+    if (std::atexit(first) || std::atexit(second)) return 1;
+    std::print("0");
+    return 0;
+}
+"""
+
 CASES = (
+    ('AtExit', ATEXIT, b"", b"0231"),
     ('Mixed', MIXED, b"", b"plain\nABC\n\n\n{42} last"),
     ('FlushFile', FLUSHFILE, b"", b""),
     ('Format', FORMAT, b"", b""),

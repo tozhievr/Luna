@@ -107,7 +107,7 @@ int main()
     TERMINATE
 }
 '''
-    cases = (('std::exit(42);', b'started complete\n'), ('std::_Exit(42);', b''))
+    cases = (('return 42;', b'started complete\n'), ('std::exit(42);', b'started complete\n'), ('std::_Exit(42);', b''))
     for terminate, expected in cases:
         exe = folder / 'exit'
         out = folder / 'out'
