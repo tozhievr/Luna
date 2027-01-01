@@ -11,7 +11,8 @@ export namespace luna::native
     constexpr Word WindowsBase = 0x140000000ull;
     constexpr Id WindowsHeader = 4096;
 
-    auto PeSection(Workspace& w, Id index, const char* name, Id rva, Id virtualSize, Id rawSize, Id flags) noexcept -> void
+    auto PeSection(Workspace& w, Id index, const char* name, Id rva, Id virtualSize,
+                   Id rawSize, Id flags, Id fileOffset = 0) noexcept -> void
     {
         Byte* header = w.Image + 0x188 + index * 40;
         Id n = Length(name);
@@ -19,8 +20,38 @@ export namespace luna::native
         Little(header + 8, virtualSize, 4);
         Little(header + 12, rva, 4);
         Little(header + 16, rawSize, 4);
-        Little(header + 20, rva, 4);
+        Little(header + 20, fileOffset ? fileOffset : rva, 4);
         Little(header + 36, flags, 4);
+    }
+
+    // Encode IMAGE_REL_BASED_DIR64 entries by page. The last word of
+    // an odd-sized block is an ABSOLUTE no-op for DWORD alignment.
+    auto PeRelocations(Workspace& w, const Id* base, Id first, Id end) noexcept -> Id
+    {
+        Id cursor = end;
+        for (Id page = first / 4096; page < end / 4096; ++page)
+        {
+            Id count = w.PePages[page];
+            if (!count) continue;
+            Id size = Align(8 + count * 2, 4);
+            if (size > ImageLimit - cursor) return Limit(w, "Windows relocation table too large");
+            Little(w.Image + cursor, page * 4096, 4);
+            Little(w.Image + cursor + 4, size, 4);
+            w.PePages[page] = cursor + 8;
+            cursor += size;
+            if (count & 1) Little(w.Image + cursor - 2, 0, 2);
+        }
+        if (cursor == end) return 0;
+        for (Id i = 0; i < w.Fixups; ++i)
+        {
+            const auto& ref = w.References[i];
+            if (!ref.Section) continue;
+            Id site = base[ref.Section] + ref.Site;
+            Id& next = w.PePages[site / 4096];
+            Little(w.Image + next, 0xa000 | (site & 4095), 2);
+            next += 2;
+        }
+        return cursor - end;
     }
 
     auto PeImage(Workspace& w) noexcept -> Id
@@ -49,11 +80,17 @@ export namespace luna::native
                 if (ref.Section != DataSection && ref.Section != ConstSection)
                     return Fail(w, "invalid data relocation");
                 Id site = base[ref.Section] + ref.Site;
+                if (site < text || site > rw - 8) return Fail(w, "Windows relocation outside data");
+                ++w.PePages[site / 4096];
                 Word address = WindowsBase + static_cast<Word>(target) + static_cast<int>(ref.Addend);
                 Little(w.Image + site, address, 8);
             }
             else Little(w.Image + ref.Site, target + ref.Addend - ref.Site - 4, 4);
         }
+        Id relocations = PeRelocations(w, base, text, rw);
+        if (w.Status) return 0;
+        Id aligned = Align(relocations, 4096);
+        if (image + aligned < image) return Limit(w, "Windows relocation address overflow");
         for (Id i = 0; i < WindowsHeader; ++i) w.Image[i] = 0;
         w.Image[0] = 'M';
         w.Image[1] = 'Z';
@@ -61,12 +98,12 @@ export namespace luna::native
         Little(w.Image + 0x80, 0x00004550, 4);
         Little(w.Image + 0x84, 0x8664, 2);
         Id sections = 1 + (w.ReadOnlySize ? 1 : 0) + ((w.DataSize || w.ZeroSize) ? 1 : 0);
-        Little(w.Image + 0x86, sections, 2);
+        Little(w.Image + 0x86, sections + (relocations ? 1 : 0), 2);
         Little(w.Image + 0x94, 0xf0, 2);
         Little(w.Image + 0x96, 0x22, 2);
         Little(w.Image + 0x98, 0x20b, 2);
         Little(w.Image + 0x9c, text - WindowsHeader, 4);
-        Little(w.Image + 0xa0, (ro - text) + (rw - ro), 4);
+        Little(w.Image + 0xa0, rw - text + aligned, 4);
         Little(w.Image + 0xa4, w.ZeroSize, 4);
         Little(w.Image + 0xa8, w.Entry, 4);
         Little(w.Image + 0xac, 0x1000, 4);
@@ -75,7 +112,7 @@ export namespace luna::native
         Little(w.Image + 0xbc, 0x1000, 4);
         Little(w.Image + 0xc0, 6, 2);
         Little(w.Image + 0xc8, 6, 2);
-        Little(w.Image + 0xd0, image, 4);
+        Little(w.Image + 0xd0, image + aligned, 4);
         Little(w.Image + 0xd4, WindowsHeader, 4);
         Little(w.Image + 0xdc, 3, 2);
         Little(w.Image + 0xde, 0x8160, 2);
@@ -90,6 +127,12 @@ export namespace luna::native
             PeSection(w, slot++, ".rdata", text, w.ReadOnlySize, Align(w.ReadOnlySize, 4096), 0x40000040);
         if (w.DataSize || w.ZeroSize)
             PeSection(w, slot, ".data", ro, (rw - ro) + w.ZeroSize, rw - ro, 0xc0000040);
-        return rw;
+        if (relocations)
+        {
+            Little(w.Image + 0x130, image, 4);
+            Little(w.Image + 0x134, relocations, 4);
+            PeSection(w, sections, ".reloc", image, relocations, aligned, 0x42000040, rw);
+        }
+        return rw + aligned;
     }
 }

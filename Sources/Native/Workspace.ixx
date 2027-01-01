@@ -392,6 +392,7 @@ export namespace luna::native
         Id DestructionCount;
         Id Destructions[TypeLimit];
         Id Compiled;
+        Id PePages[ImageLimit / 4096];
         Id JumpCount;
         Id JumpObjects;
         Id Barriers;

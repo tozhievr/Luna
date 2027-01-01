@@ -1,6 +1,7 @@
 """Exercise standalone Native compilation, runtime and cross-target layout."""
 from argparse import ArgumentParser
 from pathlib import Path
+from struct import unpack_from
 from tempfile import TemporaryDirectory
 
 from .check_linux import ROOT, execute
@@ -179,6 +180,38 @@ int fail(){n=42;return 1;}
 int main(){std::set_terminate(handler);throw fail();}"""
 
 
+def check_pe(image):
+    """Check loader fixups for a table that covers two different pages."""
+    pe, = unpack_from('<I', image, 0x3C)
+    assert image[pe:pe + 4] == b'PE\0\0'
+    sections, = unpack_from('<H', image, pe + 6)
+    optional = pe + 24
+    base, = unpack_from('<Q', image, optional + 24)
+    rva, length = unpack_from('<II', image, optional + 112 + 5 * 8)
+    section = optional + 240 + (sections - 1) * 40
+    assert image[section:section + 6] == b'.reloc'
+    size, address, raw, offset = unpack_from('<4I', image, section + 8)
+    assert (address, size) == (rva, length) and rva > offset and offset + raw == len(image)
+    end = offset + length
+    locations = []
+    while offset < end:
+        page, block = unpack_from('<II', image, offset)
+        assert page % 4096 == 0 and block >= 12 and block % 4 == 0
+        for i in range(offset + 8, offset + block, 2):
+            entry, = unpack_from('<H', image, i)
+            if not entry:
+                assert i + 2 == offset + block
+                continue
+            assert entry >> 12 == 10
+            site = page + (entry & 4095)
+            pointer, = unpack_from('<Q', image, site)
+            assert base + 4096 <= pointer < base + site
+            locations.append(site)
+        offset += block
+    assert offset == end and len(locations) == 521
+    assert locations == list(range(locations[0], locations[0] + 521 * 8, 8))
+
+
 def check(folder, driver, all_modules):
     def run(*args):
         return execute(folder, driver, '-I', ROOT / 'SDK/Linux', '-I', ROOT / 'SDK/Luna',
@@ -205,6 +238,12 @@ def check(folder, driver, all_modules):
     for level, bits in [([], 128), (['-march=x86-64-v3'], 256), (['-march=x86-64-v4'], 512)]:
         (folder / 'Vector.cpp').write_text(f'static_assert(__luna_vector_bits() == {bits});')
         run(*level, '--check', 'Vector.cpp')
+    methods = ''.join(f'virtual int f{i}(){{return {i};}}' for i in range(521))
+    (folder / 'Methods.cpp').write_text(
+        'char zero[7137]; struct A {' + methods + '};'
+        'int main(){A x; A* p=&x; zero[7136]=1; return p->f520()==520?0:1;}')
+    run('--target=windows', 'Methods.cpp', '-o', 'Methods.exe')
+    check_pe((folder / 'Methods.exe').read_bytes())
     (folder / 'Memory.cpp').write_text(MEMORY)
     program('Memory.cpp')
     (folder / 'Letters.cpp').write_text(LETTERS)
