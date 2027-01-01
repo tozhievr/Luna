@@ -36,6 +36,15 @@ export namespace luna::native
         return static_cast<Byte>(0xc0 | (reg << 3) | source);
     }
 
+    auto RealAddress(Workspace& w, Id type, Id width, Id reg, Id base, Id group) noexcept -> void
+    {
+        One(w, static_cast<Byte>((group ? 0x44 : 0x04) | (reg << 3)));
+        One(w, static_cast<Byte>((type == Double ? 0xc8 : 0x88) | (base & 7)));
+        if (!group) return;
+        Id displacement = width ? width / 8 : type == Double ? 8 : 4;
+        One(w, static_cast<Byte>(width == 512 ? group : group * displacement));
+    }
+
     // RCX is the element index, RDX the exclusive bound and RAX the
     // destination. Input pointers occupy R8, R9 and R11. Use only XMM0..5
     // so the same loop is valid for the System V and Windows x64 ABIs.
@@ -54,10 +63,7 @@ export namespace luna::native
             One(w, 0x0f);
         }
         One(w, store ? 0x11 : 0x10);
-        One(w, static_cast<Byte>(0x44 | (reg << 3)));
-        One(w, static_cast<Byte>((type == Double ? 0xc8 : 0x88) | (base & 7)));
-        Id displacement = width ? width / 8 : type == Double ? 8 : 4;
-        One(w, static_cast<Byte>(width == 512 ? group : group * displacement));
+        RealAddress(w, type, width, reg, base, group);
     }
 
     auto RealInvariant(Workspace& w, const RealInput& input, Id type, Id width, Id reg) noexcept -> void
@@ -101,19 +107,23 @@ export namespace luna::native
         }
     }
 
-    auto RealBinary(Workspace& w, Id type, Id width, Id op, Id dest, Id left, Id right) noexcept -> void
+    auto RealBinary(Workspace& w, Id type, Id width, Id op, Id dest, Id left, Id right,
+                    Id group = 0) noexcept -> void
     {
         bool single = type == Float;
+        bool memory = right >= 8;
         if (width == 512)
         {
-            Emit(w, 0xf162, 2);
+            Emit(w, memory ? 0xd162 : 0xf162, 2);
             One(w, static_cast<Byte>((single ? 0x7c : 0xfd) - left * 8));
             One(w, 0x48);
         }
         else if (width == 256)
         {
-            One(w, 0xc5);
-            One(w, static_cast<Byte>((single ? 0xfc : 0xfd) - left * 8));
+            if (memory) Emit(w, 0xc1c4, 2);
+            else One(w, 0xc5);
+            Id prefix = memory ? 0x7c : 0xfc;
+            One(w, static_cast<Byte>(prefix + (single ? 0 : 1) - left * 8));
         }
         else
         {
@@ -124,32 +134,47 @@ export namespace luna::native
             }
             if (!width) One(w, single ? 0xf3 : 0xf2);
             else if (!single) One(w, 0x66);
+            if (memory) One(w, 0x41);
             One(w, 0x0f);
         }
         One(w, op == '+' ? 0x58 : op == '-' ? 0x5c : op == '*' ? 0x59 : 0x5e);
-        One(w, VectorRegister(dest, right));
+        if (memory) RealAddress(w, type, width, dest, right, group);
+        else One(w, VectorRegister(dest, right));
     }
 
-    auto RealMultiplyAdd(Workspace& w, const RealLoop& plan, Id width, Id dest, Id second, Id third) noexcept -> void
+    auto RealMultiplyAdd(Workspace& w, const RealLoop& plan, Id width, Id dest, Id second, Id third,
+                         Id group) noexcept -> void
     {
-        Emit(w, width == 512 ? 0xf262 : 0xe2c4, 2);
+        bool memory = third >= 8;
+        Id prefixMap = width == 512 ? 0xf262 : 0xe2c4;
+        Emit(w, memory ? prefixMap - 0x2000 : prefixMap, 2);
         Id prefix = plan.TypeId == Float ? 0x79 : 0xf9;
         One(w, static_cast<Byte>(prefix + (width >= 256 ? 4 : 0) - second * 8));
         if (width == 512) One(w, 0x48);
         Id code = plan.ProductFirst ? (plan.Op == '-' ? 0xaa : 0xa8) : (plan.Op == '-' ? 0xbc : 0xb8);
         One(w, static_cast<Byte>(width ? code : code + 1));
-        One(w, VectorRegister(dest, third));
+        if (memory) RealAddress(w, plan.TypeId, width, dest, third, group);
+        else One(w, VectorRegister(dest, third));
+    }
+
+    // Memory operands share the scale and displacement of an explicit
+    // load. Legacy packed SSE arithmetic requires 16-byte alignment.
+    auto LastOperand(const RealLoop& plan, Id width) noexcept -> Id
+    {
+        Id last = plan.Count - 1;
+        if (!plan.Inputs[last].Array) return last + 3;
+        return width == 128 && !plan.Fused ? last : InputRegister(last);
     }
 
     auto MapGroup(Workspace& w, const RealLoop& plan, Id width, Id group) noexcept -> void
     {
+        Id last = LastOperand(plan, width);
         for (Id i = 0; i < plan.Count; ++i)
-            if (plan.Inputs[i].Array)
+            if (plan.Inputs[i].Array && (i + 1 != plan.Count || last < 8))
                 RealMemory(w, plan.TypeId, width, i, InputRegister(i), group, false);
         Id a = plan.Inputs[0].Array ? 0 : 3;
         Id b = plan.Inputs[1].Array ? 1 : 4;
-        Id c = plan.Inputs[2].Array ? 2 : 5;
-        if (plan.Count == 2) RealBinary(w, plan.TypeId, width, plan.Op, 0, a, b);
+        if (plan.Count == 2) RealBinary(w, plan.TypeId, width, plan.Op, 0, a, last, group);
         else if (plan.Fused)
         {
             if (a)
@@ -158,16 +183,16 @@ export namespace luna::native
                 else if (width == 256) Emit(w, 0xc328fcc5, 4);
                 else Emit(w, 0xc3280f, 3); // movaps xmm0,xmm3
             }
-            RealMultiplyAdd(w, plan, width, 0, b, c);
+            RealMultiplyAdd(w, plan, width, 0, b, last, group);
         }
         else if (plan.ProductFirst)
         {
             RealBinary(w, plan.TypeId, width, '*', 0, a, b);
-            RealBinary(w, plan.TypeId, width, plan.Op, 0, 0, c);
+            RealBinary(w, plan.TypeId, width, plan.Op, 0, 0, last, group);
         }
         else
         {
-            RealBinary(w, plan.TypeId, width, '*', 1, b, c);
+            RealBinary(w, plan.TypeId, width, '*', 1, b, last, group);
             RealBinary(w, plan.TypeId, width, plan.Op, 0, a, 1);
         }
         RealMemory(w, plan.TypeId, width, 0, 0, group, true);
@@ -175,16 +200,16 @@ export namespace luna::native
 
     auto AccumulateGroup(Workspace& w, const RealLoop& plan, Id width, Id group, Id sum) noexcept -> void
     {
+        Id last = LastOperand(plan, width);
         for (Id i = 1; i < plan.Count; ++i)
-            if (plan.Inputs[i].Array)
+            if (plan.Inputs[i].Array && (i + 1 != plan.Count || last < 8))
                 RealMemory(w, plan.TypeId, width, i, InputRegister(i), group, false);
         Id a = plan.Inputs[1].Array ? 1 : 4;
-        Id b = plan.Inputs[2].Array ? 2 : 5;
-        if (plan.Count == 2) RealBinary(w, plan.TypeId, width, plan.Op, sum, sum, a);
-        else if (plan.Fused) RealMultiplyAdd(w, plan, width, sum, a, b);
+        if (plan.Count == 2) RealBinary(w, plan.TypeId, width, plan.Op, sum, sum, last, group);
+        else if (plan.Fused) RealMultiplyAdd(w, plan, width, sum, a, last, group);
         else
         {
-            RealBinary(w, plan.TypeId, width, '*', 1, a, b);
+            RealBinary(w, plan.TypeId, width, '*', 1, a, last, group);
             RealBinary(w, plan.TypeId, width, plan.Op, sum, sum, 1);
         }
     }
