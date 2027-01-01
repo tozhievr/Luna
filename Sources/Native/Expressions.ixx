@@ -1223,6 +1223,7 @@ export namespace luna::native
             Need(w, ')');
             return Make(w, TrapNode, VoidType, breakpoint ? 1 : 0);
         }
+        if (At(w, "noexcept")) return Value(w, Boolean, ConstAtom(w));
         if (At(w, "__builtin_offsetof")) return Value(w, ULong, ConstAtom(w));
         if (At(w, "sizeof") && w.Stream[w.Position + 1].Kind == Dots)
             return Value(w, ULong, PackSize(w));

@@ -1659,6 +1659,15 @@ def check(folder, driver):
         static_assert(Call<F,false> && !Call<F,true> && Call<G,true> && !Flag<int>);""")
     rejects("template<class T> concept C=requires(T t){{t+t} noexcept(false);};static_assert(C<int>);",26)
 
+    accepts("""template<class T>void f()noexcept(sizeof(T)==1);
+        static_assert(noexcept(f<char>()) && !noexcept(f<int>()));""")
+    program("""int n;
+        int f(int x)noexcept{n+=x;return x;} int g();
+        static_assert(noexcept(f(1)) && !noexcept(g()) && noexcept(1/0));
+        int main(){return noexcept(f(2))?42+n:0;}""")
+    accepts("""struct A{int call()noexcept;int bad();};A a;
+        static_assert(noexcept(a.call()) && !noexcept(a.bad()));""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

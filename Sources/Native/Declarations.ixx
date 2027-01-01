@@ -254,7 +254,7 @@ export namespace luna::native
     auto RequiredBinary(Workspace& w, Id op, Id left, Id right, bool* safe = nullptr) noexcept -> Id;
     auto RequiredCall(Workspace& w, Id type, Id symbol = 0, bool* safe = nullptr) noexcept -> Id;
     auto RequiredSource(Workspace& w) noexcept -> Id;
-    auto Unevaluated(Workspace& w, Id minimum) noexcept -> Id;
+    auto Unevaluated(Workspace& w, Id minimum, bool* safe = nullptr) noexcept -> Id;
 
     auto Splice(Workspace& w) noexcept -> bool
     {
@@ -450,7 +450,7 @@ export namespace luna::native
 
     // Determine expression types without executing the operands. In
     // particular, decltype(a{} / b{}) does not divide by zero.
-    auto Unevaluated(Workspace& w, Id minimum) noexcept -> Id
+    auto Unevaluated(Workspace& w, Id minimum, bool* safe) noexcept -> Id
     {
         Id type = 0;
         Id kind = Kind(w);
@@ -464,7 +464,7 @@ export namespace luna::native
         else if (Take(w, '('))
         {
             Id start = w.Position;
-            type = Unevaluated(w, 3);
+            type = Unevaluated(w, 3, safe);
             if (w.Position == start + 1 && w.Stream[start].Kind == Identifier && type &&
                 !Is(w, start, "true") && !Is(w, start, "false"))
                 type = ReferenceTo(w, Plain(w, type));
@@ -472,16 +472,42 @@ export namespace luna::native
         }
         else if (Take(w, '+') || Take(w, '-') || Take(w, '!') || Take(w, '~'))
         {
-            Id operand = Unevaluated(w, 13);
+            Id operand = Unevaluated(w, 13, safe);
             if (!operand) return 0;
             type = kind == '!' ? Boolean : Common(w, operand, Int);
         }
         else
         {
             Id id = Qualified(w);
+            if (safe && w.Names[id].Kind == GenericFunction && Kind(w) == '<') id = Specialize(w, id);
             if (id) type = w.Names[id].TypeId;
             else type = BaseType(w, true);
-            if (Kind(w) == '{' || Kind(w) == '(') Group(w);
+            if (safe && Kind(w) == '(' && w.Names[id].Kind == Routine)
+                type = RequiredCall(w, 0, id, safe);
+            else if (safe && Kind(w) == '(' && w.Shapes[Plain(w, type)].Kind == RecordType &&
+                w.Names[id].Kind != Alias)
+            {
+                Id owner = Plain(w, type);
+                Id method = Find(w, w.Shapes[owner].Scope, OperatorBase + '(');
+                type = method ? RequiredCall(w, owner, method, safe) : 0;
+            }
+            else if (Kind(w) == '{' || Kind(w) == '(')
+            {
+                Group(w);
+                if (safe && w.Shapes[type].Kind == RecordType)
+                {
+                    Complete(w, type);
+                    Id init = w.Shapes[type].Constructor;
+                    if (init && !(w.Routines[init].Flags & NoThrow)) *safe = false;
+                }
+            }
+            while (safe && type && (Kind(w) == '.' || Kind(w) == Arrow))
+            {
+                type = Plain(w, type);
+                if (Take(w, Arrow)) type = w.Shapes[type].Base;
+                else Need(w, '.');
+                type = RequiredCall(w, type, 0, safe);
+            }
         }
         while (type && !w.Status)
         {
@@ -489,8 +515,8 @@ export namespace luna::native
             Id level = Precedence(op);
             if (level < minimum) break;
             ++w.Position;
-            Id rhs = Unevaluated(w, level + 1);
-            type = RequiredBinary(w, op, type, rhs);
+            Id rhs = Unevaluated(w, level + 1, safe);
+            type = RequiredBinary(w, op, type, rhs, safe);
         }
         return type;
     }
@@ -4242,6 +4268,16 @@ export namespace luna::native
             Need(w, ')');
             return value;
         }
+        if (Eat(w, "noexcept"))
+        {
+            Need(w, '(');
+            bool safe = true;
+            Id type = Unevaluated(w, 3, &safe);
+            if (!type) return Fail(w, "invalid operand of noexcept");
+            Need(w, ')');
+            if (resultType) *resultType = Boolean;
+            return safe;
+        }
         if (At(w, "sizeof") && w.Stream[w.Position + 1].Kind == Dots) return PackSize(w);
         if (At(w, "sizeof") || At(w, "alignof"))
         {
@@ -5392,7 +5428,19 @@ export namespace luna::native
                 Need(w, ')');
                 flags |= NoThrow;
             }
-            else Group(w);
+            else
+            {
+                Id start = w.Position + 1;
+                bool literal = w.Stream[start].Kind == Literal || Is(w, start, "sizeof") || Is(w, start, "alignof");
+                Id binding = w.Stream[start].Kind == Identifier ? Lookup(w, w.ScopeId, w.Stream[start].Link) : 0;
+                if (literal || (w.Names[binding].Kind == Constant && w.Stream[start + 1].Kind == ')'))
+                {
+                    ++w.Position;
+                    if (ConstCondition(w)) flags |= NoThrow;
+                    Need(w, ')');
+                }
+                else Group(w);
+            }
         }
         if (Take(w, Arrow))
         {
