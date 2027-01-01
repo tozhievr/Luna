@@ -1,0 +1,182 @@
+/*
+    Luna - C++ Compiler
+    MIT Licensed Component
+*/
+
+export import Native.Version;
+export import Native.Host;
+export import Native.ArchiveWriter;
+
+export namespace luna::native
+{
+    struct Invocation
+    {
+        const char* Inputs[ModuleLimit];
+        const char* Output;
+        char DefaultName[224];
+        Id Count;
+        Id Target;
+        bool Object;
+        bool Check;
+    };
+
+    auto EqualOption(const char* value, const char* key) noexcept -> bool
+    {
+        Id n = Length(value);
+        return Length(key) == n && Same(value, key, n);
+    }
+
+    auto Usage(Workspace& w) noexcept -> int
+    {
+        Say(w, "usage: luna [--target=linux|windows|macos] [-O0..-O3] [-march=x86-64-v3|-march=x86-64-v4] [-I modules]... [-c|-fsyntax-only] [main.cpp [unit.cpp ...]] [-o output]\n");
+        Say(w, "       luna [--std=26|29] --emit=bmi [--bmi-thin] module.ixx [-o module.bmi]\n");
+        Say(w, "       luna [--std=26|29] [-fmodule-file=Name=path.bmi]... [--check|--emit=obj] main.cpp [-o output]\n");
+        return 64;
+    }
+
+    auto MissingOption(Workspace& w, const char* value) noexcept -> int
+    {
+        Say(w, "invalid argument: ");
+        Say(w, value);
+        Say(w, "\n");
+        return Usage(w);
+    }
+
+    auto ParseCommand(Workspace& w, Invocation& job, Id host, int argc, char** argv) noexcept -> int
+    {
+        job.Target = host;
+        w.DirectLeaves = true;
+        w.Optimization = 3;
+        for (int i = 1; i < argc; ++i)
+        {
+            const char* option = argv[i];
+            Id n = Length(option);
+            if (n == 3 && option[0] == '-' && option[1] == 'O'
+                && option[2] >= '0' && option[2] <= '3') w.Optimization = option[2] - '0';
+            else if (EqualOption(option, "-march=x86-64-v3")) w.VectorBits = 256;
+            else if (EqualOption(option, "-march=x86-64-v4")) w.VectorBits = 512;
+            else if (EqualOption(option, "--target=linux")) job.Target = 0;
+            else if (EqualOption(option, "--target=windows") || EqualOption(option, "--target=win64")) job.Target = 1;
+            else if (EqualOption(option, "--target=macos") || EqualOption(option, "--target=darwin")) job.Target = 2;
+            else if (EqualOption(option, "--std=26") || EqualOption(option, "-std=c++26")) archives.Draft = false;
+            else if (EqualOption(option, "--std=29") || EqualOption(option, "-std=c++29")) archives.Draft = true;
+            else if (EqualOption(option, "--emit=bmi")) archives.Emit = true;
+            else if (EqualOption(option, "--bmi-thin")) archives.Thin = true;
+            else if (n >= 14 && Same(option, "-fmodule-file=", 14))
+            {
+                if (!ArchiveMapping(w, option + 14))
+                {
+                    Report(w);
+                    return 1;
+                }
+            }
+            else if ((n >= 2 && Same(option, "-I", 2)) || (n >= 14 && Same(option, "-fmodule-path=", 14)))
+            {
+                if (moduleRootCount == ModuleLimit) return Usage(w);
+                const char* root = option + (option[1] == 'I' ? 2 : 14);
+                if (n == 2 && i + 1 < argc) root = argv[++i];
+                if (!root[0]) return MissingOption(w, option);
+                moduleRoots[moduleRootCount++] = root;
+            }
+            else if (EqualOption(option, "--version") || EqualOption(option, "-V"))
+            {
+                Say(w, CompilerVersion());
+                Say(w, host == 0 ? " / Linux x86-64 / ELF64\n" :
+                    host == 1 ? " / Windows x86-64 / PE32+\n" : " / macOS x86-64 / Mach-O\n");
+                return 0;
+            }
+            else if (EqualOption(option, "--help") || EqualOption(option, "-h"))
+            {
+                Usage(w);
+                return 0;
+            }
+            else if (EqualOption(option, "-fsyntax-only") || EqualOption(option, "--check")) job.Check = true;
+            else if (EqualOption(option, "-c") || EqualOption(option, "--emit=obj")) job.Object = true;
+            else if (EqualOption(option, "-o") && i + 1 < argc && !job.Output) job.Output = argv[++i];
+            else if (option[0] == '-' || job.Count == ModuleLimit - 1) return MissingOption(w, option);
+            else job.Inputs[job.Count++] = option;
+        }
+        if (host != 0 && job.Target != host) return Usage(w);
+        if (archives.Thin && !archives.Emit) return Usage(w);
+        if (archives.Emit && (job.Count != 1 || job.Object || job.Check)) return Usage(w);
+        if (job.Count > 1 && job.Object) return Usage(w);
+        if (job.Target == 1) w.Options |= MsAbiHost | WindowsHost;
+        if (job.Target == 2) w.Options |= DarwinHost;
+        archives.Platform = job.Target;
+        if (!job.Count) job.Object = true;
+        if (job.Object) w.Options |= ObjectFile;
+        for (Id i = 0; i < job.Count; ++i)
+            if (!InterfaceSource(job.Inputs[i], Length(job.Inputs[i]))) return MissingOption(w, job.Inputs[i]);
+        if (!job.Output && job.Count)
+        {
+            if (job.Object || archives.Emit)
+            {
+                Id n = Length(job.Inputs[0]) - 3;
+                for (Id i = 0; i < n; ++i) job.DefaultName[i] = job.Inputs[0][i];
+                const char* ext = archives.Emit ? "bmi" : job.Target == 1 ? "obj" : "o";
+                for (Id i = 0; i <= Length(ext); ++i) job.DefaultName[n + i] = ext[i];
+                job.Output = job.DefaultName;
+            }
+            else job.Output = job.Target == 1 ? "a.exe" : "a.out";
+        }
+        outputPath = job.Output;
+        return -1;
+    }
+
+    auto PrepareCommand(Workspace& w, Invocation& job, Id host, int argc, char** argv) noexcept -> int
+    {
+        int result = ParseCommand(w, job, host, argc, argv);
+        if (result >= 0) return result;
+        if (!job.Count)
+        {
+            Id source = ModuleId(w, nullptr, 0);
+            Visit(w, source, false);
+        }
+        for (Id unit = 0; unit < job.Count && !w.Status; ++unit)
+        {
+            const char* path = job.Inputs[unit];
+            Id length = Length(path);
+            w.RootLength = 0;
+            for (Id i = 0; i < length; ++i)
+            {
+                w.Root[i] = path[i];
+                if (path[i] == '/' || path[i] == '\\') w.RootLength = i + 1;
+            }
+            if (archives.Emit) InterfaceRoot(w, path, length);
+            Id source = ModuleId(w, path, length);
+            if (!source) break;
+            if (w.Files[source].State)
+            {
+                Fail(w, "duplicate translation unit");
+                break;
+            }
+            Visit(w, source, false, archives.Emit);
+        }
+        if (w.Status || !Index(w))
+        {
+            Report(w);
+            return 1;
+        }
+        if (archives.Emit) return PublishInterface(w, job.Output);
+        if (job.Check) return 0;
+        if (job.Object && job.Count)
+        {
+            Id entry = EntryPoint(w, "main", 0);
+            if (!entry) entry = EntryPoint(w, "main", 2);
+            if (entry) w.Routines[entry].Flags |= External;
+        }
+        return -1;
+    }
+
+    auto FinishCommand(Workspace& w, const Invocation& job, bool ready, Id bytes) noexcept -> int
+    {
+        if (!ready || w.Status)
+        {
+            Report(w);
+            return ready ? 2 : 1;
+        }
+        if (SaveOutput(w, job.Output, bytes, !job.Object)) return 0;
+        Say(w, "cannot write output\n");
+        return 3;
+    }
+}
