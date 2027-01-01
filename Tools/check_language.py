@@ -915,6 +915,19 @@ def check(folder, driver):
     """)
     rejects("import std.meta; int main(){template for(constexpr auto x : 17) {}}")
 
+    program("""
+        import std.meta;
+        using namespace std::meta;
+        constexpr auto r = reflect_constant(40);
+        static_assert(is_value(r) && !is_type(r) && type_of(r) == ^^int);
+        static_assert(r == reflect_constant(20 + 20) && r != reflect_constant(40u));
+        static_assert(extract<int>(r) == 40 && [:r:] == 40);
+        static_assert(extract<double>(reflect_constant(1.25)) == 1.25);
+        int main(){ return [:r:] + extract<int>(reflect_constant<int>(2u)); }
+    """)
+    rejects("import std.meta; using namespace std::meta; static_assert(extract<int>(^^int));")
+    rejects("import std.meta; using namespace std::meta; static_assert(extract<int>(reflect_constant(1u)));")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

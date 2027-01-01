@@ -68,6 +68,7 @@ export namespace luna::native
     constexpr Id Enqueued = 64;
     constexpr Id MsAbi = 128;
     constexpr Id Inline = 256;
+    constexpr Id Immediate = 512;
     constexpr Id PrivateMember = 8388608;
     constexpr Id ProtectedMember = 16777216;
     constexpr Id FinalMember = 33554432;

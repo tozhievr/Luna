@@ -15,6 +15,30 @@ export namespace luna::native
     constexpr Id ReflectedBase = 0x20000000;
     constexpr Id ReflectedSecondary = 0x21000000;
     constexpr Id ReflectedParameter = 0x30000000;
+    constexpr Id ReflectedConstant = 0x40000000;
+
+    // Anonymous constant symbols carry both bits and type. Interning keeps
+    // repeated reflection and template specialization identities stable.
+    auto ConstantSymbol(Workspace& w, Id type, Word value) noexcept -> Id
+    {
+        for (Id i = w.Buckets[Hash(0, 0)]; i; i = w.Names[i].Next)
+        {
+            const auto& item = w.Names[i];
+            if (!item.Name && !item.Scope && item.Kind == Constant && item.TypeId == type &&
+                item.Value == value) return i;
+        }
+        Id id = Declare(w, 0, 0, Constant, type, Immediate);
+        w.Names[id].Value = value;
+        return id;
+    }
+
+    auto ReflectedValue(Workspace& w, Word info) noexcept -> Id
+    {
+        if (info <= ReflectedConstant || info - ReflectedConstant > w.Symbols) return 0;
+        Id id = static_cast<Id>(info - ReflectedConstant);
+        const auto& item = w.Names[id];
+        return !item.Name && !item.Scope && item.Kind == Constant ? id : 0;
+    }
 
     auto ReflectedType(Workspace& w, Word info) noexcept -> Id
     {
@@ -73,7 +97,11 @@ export namespace luna::native
     auto MetaFunction(Workspace& w, Id id) noexcept -> bool
     {
         const auto& item = w.Names[id];
-        if (item.Kind != Routine || w.Routines[item.Offset].Body) return false;
+        if (item.Kind == GenericFunction)
+        {
+            if (!Is(w, item.Name, "reflect_constant") && !Is(w, item.Name, "extract")) return false;
+        }
+        else if (item.Kind != Routine || w.Routines[item.Offset].Body) return false;
         const auto& scope = w.Regions[item.Scope];
         const auto& parent = w.Regions[scope.Parent];
         if (scope.Parent == 1 && Is(w, scope.Owner, "std") && Is(w, item.Name, "define_static_array"))
@@ -267,6 +295,10 @@ export namespace luna::native
         Id flags = method ? w.Routines[item.Offset].Flags : item.Flags;
         Id genericId = w.Shapes[Unqualified(w, type)].Generic;
         handled = true;
+        Id constant = ReflectedValue(w, info);
+        if (Is(w, name, "is_value")) return constant != 0;
+        if (Is(w, name, "is_object")) return variable && w.Shapes[item.TypeId].Kind != ReferenceType;
+        if (constant && Is(w, name, "type_of")) return ReflectType(w, w.Names[constant].TypeId);
         if (info > ReflectedParameter && info - ReflectedParameter <= w.Parameters)
         {
             const auto& parameter = w.Arguments[info - ReflectedParameter];

@@ -21,7 +21,6 @@ export namespace luna::native
     constexpr Id OperatorBase = TokenLimit + 1;
     constexpr Id ConversionBase = OperatorBase + 4096;
     constexpr Id LiteralBase = ConversionBase + TypeLimit;
-    constexpr Id Immediate = 512;
     auto Complete(Workspace& w, Id type) noexcept -> void;
     auto Instantiate(Workspace& w, Id index, const Word* keys, bool probe = false) noexcept -> Id;
     auto Specialize(Workspace& w, Id symbol, Id supplied = 0) noexcept -> Id;
@@ -227,6 +226,8 @@ export namespace luna::native
     auto SpliceName(Workspace& w, Id owner = 0) noexcept -> Id
     {
         Word value = SpliceValue(w);
+        Id constant = ReflectedValue(w, value);
+        if (constant && !owner) return constant;
         if (value <= ReflectedName || value - ReflectedName > w.Symbols)
             return Fail(w, "expected a declaration in splice");
         Id symbol = static_cast<Id>(value - ReflectedName);
@@ -2441,10 +2442,40 @@ export namespace luna::native
         return CurrentAccess;
     }
 
+    auto MetaConstant(Workspace& w, Id name, Id* resultType) noexcept -> Word
+    {
+        Id target = 0;
+        if (Take(w, '<'))
+        {
+            target = TypeName(w);
+            if (!target) return Fail(w, "expected a type argument");
+            Need(w, '>');
+        }
+        Need(w, '(');
+        Id type = 0;
+        Word value = ConstExpr(w, 2, false, &type);
+        Need(w, ')');
+        if (Is(w, name, "extract"))
+        {
+            Id constant = type == ReflectionInfo ? ReflectedValue(w, value) : 0;
+            if (!constant || !target || w.Names[constant].TypeId != target)
+                return Fail(w, "extraction requires a reflected constant of the requested type");
+            if (resultType) *resultType = target;
+            return w.Names[constant].Value;
+        }
+        if (!target) target = Unqualified(w, type);
+        if (!target || target == Auto || target == VoidType || w.Shapes[target].Size > 8 ||
+            !StructuralType(w, target) || w.Shapes[target].Kind == ReferenceType)
+            return Fail(w, "unsupported reflected constant type");
+        if (resultType) *resultType = ReflectionInfo;
+        return ReflectedConstant + ConstantSymbol(w, target, ConstantCast(w, value, type, target));
+    }
+
     auto MetaCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
     {
         const auto& function = w.Names[id];
         Id name = function.Name;
+        if (function.Kind == GenericFunction) return MetaConstant(w, name, resultType);
         if (resultType) *resultType = function.TypeId;
         Need(w, '(');
         Id argument = 0;
@@ -2928,7 +2959,7 @@ export namespace luna::native
             return ConstantCast(w, operand, source, type);
         }
         Id id = Splice(w) ? SpliceName(w) : Qualified(w);
-        if (MetaFunction(w, id) && Kind(w) == '(') return MetaCall(w, id, resultType);
+        if (MetaFunction(w, id) && (Kind(w) == '(' || Kind(w) == '<')) return MetaCall(w, id, resultType);
         if (!id && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '(')
         {
             Id start = w.Position;
