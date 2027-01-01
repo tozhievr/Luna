@@ -1488,6 +1488,20 @@ def check(folder, driver):
     rejects('struct A; void f(A* p){delete p;} struct A{~A();};')
     accepts('struct A{~A();}; void f(A* p){delete p;}')
 
+    program("""template<int N>struct Text{char data[N];};
+        template<unsigned long N> consteval auto copy(const char (&s)[N]){
+            Text<N-1> r{};for(unsigned i=0;i<N-1;++i) r.data[i]=s[i];return r;
+        }
+        int main(){constexpr auto text=copy("Luna Moon!");
+            return text.data[4]==' ' && text.data[9]=='!' ? 42:0;}""")
+
+    accepts("""template<int N> struct Buffer{char bytes[N];};
+        template<unsigned long N>consteval auto buffer(const char (&str)[N]){
+            Buffer<N> b{};for(unsigned i=0;i<N;++i)b.bytes[i]=str[i];return b;
+        }
+        static_assert(buffer("0123456789").bytes[9]=='9');
+        static_assert(buffer("xyz").bytes[3]==0);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

@@ -147,16 +147,55 @@ export namespace luna::native
         return Make(w, FunctionNode, type, w.Names[match].Offset);
     }
 
+    auto MaterializeConstant(Workspace& w, Id type, Word value) noexcept -> Id
+    {
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind != RecordType && shape.Kind != ArrayType) return Value(w, type, value);
+        Id first = 0;
+        Id last = 0;
+        if (shape.Kind == ArrayType)
+        {
+            Id storage = PointerObject(w, value);
+            if (!storage) return Fail(w, "invalid constant array result");
+            for (Id i = 0; i < shape.Count && !w.Status; ++i)
+            {
+                const auto& part = w.Names[w.Names[storage].Offset + i];
+                AppendNode(w, first, last, MaterializeConstant(w, shape.Base, part.Value));
+            }
+        }
+        else
+        {
+            bool stored = StoredRecord(w, type);
+            for (Id id = shape.First; id && !w.Status; id = w.Names[id].Member)
+            {
+                const auto& field = w.Names[id];
+                Word bits = stored ? w.Names[StoredField(w, value, id)].Value :
+                    NarrowField(w, field, value >> (8 * field.Offset + field.BitShift));
+                AppendNode(w, first, last, MaterializeConstant(w, field.TypeId, bits));
+            }
+        }
+        Id result = Make(w, ListNode, type, first);
+        w.Tree[result].Slot = FrameSpace(w, type);
+        return result;
+    }
+
     auto ImmediateCall(Workspace& w, const Function& fn, Id args) noexcept -> Id
     {
         Word words[ArgumentLimit]{};
         Id count = 0;
         for (Id arg = args; arg && !w.Status; arg = w.Tree[arg].Next)
         {
-            if (count >= fn.Count || !ConstantNumber(w, arg, words[count]))
-                return Fail(w, "immediate function needs constant arguments");
+            if (count >= fn.Count) return Fail(w, "too many immediate arguments");
             Id type = Plain(w, w.Arguments[fn.First + count].TypeId);
-            words[count] = ConstantCast(w, words[count], w.Tree[arg].TypeId, type);
+            const auto& node = w.Tree[arg];
+            if (node.Op == StringNode && w.Shapes[type].Kind == ArrayType)
+                words[count] = ConstantText(w, node.Left, node.Right, node.TypeId);
+            else
+            {
+                if (!ConstantNumber(w, arg, words[count]))
+                    return Fail(w, "immediate function needs constant arguments");
+                words[count] = ConstantCast(w, words[count], node.TypeId, type);
+            }
             ++count;
         }
         Id before = w.LiveAllocations;
@@ -171,7 +210,7 @@ export namespace luna::native
             w.Names[id].Value = value;
             return Variable(w, id);
         }
-        return Value(w, result, value);
+        return MaterializeConstant(w, result, value);
     }
 
     auto Call(Workspace& w, Id symbol, Id receiver, Id args, Id target = 0) noexcept -> Id

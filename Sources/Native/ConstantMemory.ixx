@@ -139,4 +139,53 @@ export namespace luna::native
             --w.LiveAllocations;
         }
     }
+
+    auto ConstantText(Workspace& w, Id start, Id end, Id type) noexcept -> Id
+    {
+        const auto& shape = w.Shapes[type];
+        Id id = Declare(w, w.ScopeId, 0, Constant, type, Immediate);
+        if (!ConstantStorage(w, id, shape.Count, shape.Base, true)) return 0;
+        Id first = StaticWords(w, shape.Count);
+        if (w.Status) return 0;
+        StringUnits(w, start, end, shape.Base, nullptr, w.StaticData + first);
+        for (Id i = 0; i < shape.Count; ++i)
+            w.Names[w.Names[id].Offset + i].Value = w.StaticData[first + i];
+        w.StaticWords = first;
+        w.Names[id].Value = ObjectPointer(id);
+        return id;
+    }
+
+    auto StoredRecord(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& shape = w.Shapes[type];
+        if (shape.Kind != RecordType) return false;
+        if (shape.Size > 8) return true;
+        for (Id i = shape.First; i; i = w.Names[i].Member)
+        {
+            Id kind = w.Shapes[w.Names[i].TypeId].Kind;
+            if (kind == ArrayType || kind == RecordType) return true;
+        }
+        return false;
+    }
+
+    auto StoredField(Workspace& w, Word object, Id field) noexcept -> Id
+    {
+        Id storage = PointerObject(w, object);
+        for (Id id = w.Names[storage].Offset; id; id = w.Names[id].Member)
+            if (w.Names[id].Previous == field) return id;
+        return Fail(w, "constant subobject not found");
+    }
+
+    // Aggregate results are values. Their subobjects live in the caller
+    // even after the producing function's parameter scope has ended.
+    auto TransferScope(Workspace& w, Id storage, Id scope) noexcept -> void
+    {
+        w.Names[storage].Scope = scope;
+        for (Id i = w.Names[storage].Offset; i; i = w.Names[i].Member)
+        {
+            auto& child = w.Names[i];
+            child.Scope = scope;
+            if (StoredRecord(w, child.TypeId)) TransferScope(w, PointerObject(w, child.Value), scope);
+        }
+    }
 }

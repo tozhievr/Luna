@@ -635,6 +635,17 @@ export namespace luna::native
         bool prefix = Take(w, PlusPlus) || Take(w, MinusMinus);
         bool indirect = Take(w, '*');
         Id id = Qualified(w);
+        while (Take(w, '.'))
+        {
+            const auto& object = w.Names[id];
+            Id member = Find(w, w.Shapes[object.TypeId].Scope, Name(w));
+            if (!StoredRecord(w, object.TypeId))
+            {
+                Fail(w, "expected a stored constant record");
+                return;
+            }
+            id = StoredField(w, object.Value, member);
+        }
         if (indirect || Kind(w) == '[')
         {
             Word pointer = w.Names[id].Value;
@@ -1483,7 +1494,10 @@ export namespace luna::native
             if (w.Shapes[Plain(w, arg.TypeId)].Kind == ArrayType)
             {
                 Id alias = Declare(w, w.ScopeId, arg.Name, ObjectAlias, Plain(w, arg.TypeId), 0);
-                w.Names[alias].Offset = static_cast<Id>(args[i]);
+                Id target = PointerObject(w, args[i]);
+                if (!target && args[i] <= w.Symbols) target = static_cast<Id>(args[i]);
+                if (!target) return Fail(w, "invalid constant array argument");
+                w.Names[alias].Offset = target;
                 continue;
             }
             Id param = Declare(w, w.ScopeId, arg.Name, Constant, arg.TypeId, 0);
@@ -1522,6 +1536,11 @@ export namespace luna::native
         --w.ConstantFrames;
         if (w.Shapes[item.TypeId].Kind == PointerType && PointerObject(w, value))
             ConstantLifetime(w, PointerObject(w, value));
+        if (StoredRecord(w, item.TypeId) && PointerObject(w, value))
+        {
+            TransferScope(w, PointerObject(w, value), scope);
+            return value;
+        }
         return Truncate(w, value, item.TypeId);
     }
 
@@ -1600,6 +1619,22 @@ export namespace luna::native
                 types[count] = type;
                 args[count] = source;
             }
+            else if (Kind(w) == String)
+            {
+                Id element = 0;
+                Id length = StringLength(w, &element);
+                if (Kind(w) == ')' || Kind(w) == ',')
+                {
+                    Id array = ArrayOf(w, element, length);
+                    types[count] = array;
+                    args[count] = ObjectPointer(ConstantText(w, saved, w.Position, array));
+                }
+                else
+                {
+                    w.Position = saved;
+                    args[count] = ConstExpr(w, 2, false, &types[count]);
+                }
+            }
             else args[count] = ConstExpr(w, 2, false, &types[count]);
             ++count;
             if (!Take(w, ',')) break;
@@ -1625,6 +1660,9 @@ export namespace luna::native
                 Id expected = Unqualified(w, Plain(w, w.Arguments[fn.First + j].TypeId));
                 Id actual = Unqualified(w, types[j]);
                 if (expected == actual) continue;
+                if (w.Shapes[actual].Kind == ArrayType && (expected == Decay(w, actual) ||
+                    (w.Shapes[expected].Kind == ArrayType && w.Shapes[expected].Base == w.Shapes[actual].Base &&
+                     w.Shapes[expected].Count == w.Shapes[actual].Count))) continue;
                 if (w.Shapes[expected].Kind == ArrayType || w.Shapes[actual].Kind == ArrayType ||
                     w.Shapes[expected].Kind == RecordType || w.Shapes[actual].Kind == RecordType)
                 {
@@ -2564,9 +2602,43 @@ export namespace luna::native
         Complete(w, type);
         bool record = shape.Kind == RecordType && shape.Size && !shape.Base && !shape.Constructor &&
             !shape.DispatchCount && !(shape.Flags & UnionType);
-        if ((!record && shape.Kind != ArrayType) || shape.Size > 8)
-            return Fail(w, "expected a small aggregate in constant evaluation");
+        if (!record && shape.Kind != ArrayType)
+            return Fail(w, "expected an aggregate in constant evaluation");
         Need(w, '{');
+        if (StoredRecord(w, type))
+        {
+            Id object = Declare(w, w.ScopeId, 0, Constant, type, 0);
+            Id last = 0;
+            for (Id field = shape.First; field && !w.Status; field = w.Names[field].Member)
+            {
+                Id member = w.Names[field].TypeId;
+                Id part = Declare(w, w.ScopeId, 0, Constant, member, 0);
+                if (last) w.Names[last].Member = part;
+                else w.Names[object].Offset = part;
+                last = part;
+                auto& item = w.Names[part];
+                item.Previous = field;
+                const auto& element = w.Shapes[member];
+                if (element.Kind == ArrayType)
+                {
+                    item.Value = ObjectPointer(part);
+                    if (Kind(w) == '}') ConstantStorage(w, part, element.Count, element.Base, true);
+                    else
+                    {
+                        InitializeStorage(w, part, element.Count, element.Base);
+                        if (Kind(w) != '}') Need(w, ',');
+                    }
+                }
+                else if (element.Kind == RecordType)
+                {
+                    item.Value = ConstAggregate(w, member);
+                    if (Kind(w) != '}') Need(w, ',');
+                }
+                else item.Value = ConstElement(w, member, field);
+            }
+            Need(w, '}');
+            return ObjectPointer(object);
+        }
         Word object = 0;
         for (Id field = w.Shapes[type].First; field && !w.Status; field = w.Names[field].Member)
             object = PutConstantField(w, field, object, ConstElement(w, w.Names[field].TypeId, field));
@@ -2943,8 +3015,7 @@ export namespace luna::native
         {
             Complete(w, type);
             const auto& shape = w.Shapes[type];
-            if (shape.Kind != RecordType || shape.Size > 8)
-                return Fail(w, "expected small constant object");
+            if (shape.Kind != RecordType) return Fail(w, "expected constant object");
             Id member = Take(w, '*') ? ConstIndirectMember(w, type) :
                 Splice(w) ? SpliceName(w, type) : Find(w, shape.Scope, Name(w));
             if (!CheckAccess(w, member)) return 0;
@@ -2954,6 +3025,11 @@ export namespace luna::native
                 value = ConstCall(w, member, value);
                 type = w.Names[member].TypeId;
                 continue;
+            }
+            if (StoredRecord(w, type) && field.Kind == Field)
+            {
+                Id child = StoredField(w, value, member);
+                return ConstField(w, field.TypeId, w.Names[child].Value, resultType);
             }
             if (field.Kind != Field || field.Offset >= 8)
                 return Fail(w, "expected a constant data member");
