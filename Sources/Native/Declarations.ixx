@@ -2208,6 +2208,37 @@ export namespace luna::native
 
     // A later constraint may refer to members that only exist when its
     // predecessor succeeds. Never instantiate it just to find its end.
+    // A constraint can contain several qualified template-ids, including
+    // a trailing member such as traits<T>::value. Use the same boundary
+    // when recording the template and when skipping a short-circuit branch.
+    auto SkipConstraintName(Workspace& w) noexcept -> void
+    {
+        Take(w, Qualify);
+        do
+        {
+            Eat(w, "template");
+            Name(w);
+            if (!Take(w, '<')) continue;
+            Id depth = 1;
+            while (depth && Kind(w) && !w.Status)
+            {
+                if (Take(w, '<')) ++depth;
+                else if (Take(w, '>')) --depth;
+                else if (Take(w, ShiftRight))
+                {
+                    if (depth < 2)
+                    {
+                        Fail(w, "invalid constraint arguments");
+                        return;
+                    }
+                    depth -= 2;
+                }
+                else Group(w);
+            }
+        }
+        while (Take(w, Qualify));
+    }
+
     auto Constraints(Workspace& w) noexcept -> bool
     {
         bool result = false;
@@ -2227,23 +2258,7 @@ export namespace luna::native
                 else if (Kind(w) == '(') Group(w);
                 else
                 {
-                    Name(w);
-                    while (Take(w, Qualify)) Name(w);
-                    if (Take(w, '<'))
-                    {
-                        Id depth = 1;
-                        while (depth && Kind(w))
-                        {
-                            if (Take(w, '<')) ++depth;
-                            else if (Take(w, '>')) --depth;
-                            else if (Take(w, ShiftRight))
-                            {
-                                if (depth < 2) return Fail(w, "invalid constraint arguments");
-                                depth -= 2;
-                            }
-                            else Group(w);
-                        }
-                    }
+                    SkipConstraintName(w);
                 }
             }
             if (Take(w, Both)) continue;
@@ -7453,23 +7468,7 @@ export namespace luna::native
                 else if (Kind(w) == '(') Group(w);
                 else
                 {
-                    Name(w);
-                    while (Take(w, Qualify)) Name(w);
-                    if (Take(w, '<'))
-                    {
-                        Id depth = 1;
-                        while (depth && Kind(w))
-                        {
-                            if (Take(w, '<')) ++depth;
-                            else if (Take(w, '>')) --depth;
-                            else if (Take(w, ShiftRight))
-                            {
-                                if (depth < 2) Fail(w, "invalid type list in constraint");
-                                depth -= 2;
-                            }
-                            else Group(w);
-                        }
-                    }
+                    SkipConstraintName(w);
                 }
             }
             while (Take(w, Both) || Take(w, Either));

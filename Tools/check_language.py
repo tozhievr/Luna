@@ -2062,6 +2062,16 @@ def check(folder, driver):
         int main() { return family::select<int, long>() + family::select(); }
     """)
 
+    program("""
+        template<class T> struct Has { static constexpr bool value = requires { typename T::tag; }; };
+        template<class T> struct Traits { static constexpr int n = 0; };
+        template<class T> requires Has<T>::value struct Traits<T> { static constexpr int n = 42; };
+        template<class T> requires (!Has<T>::value) struct Traits<T> { static constexpr int n = 3; };
+        struct X { using tag = int; };
+        static_assert(Traits<int>::n == 3);
+        int main() { return Traits<X>::n; }
+    """)
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
