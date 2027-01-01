@@ -71,6 +71,8 @@ export namespace std::meta
     consteval bool is_private(info);
     consteval bool is_accessible(info, access_context);
     consteval bool has_default_member_initializer(info);
+    consteval bool has_default_argument(info);
+    consteval bool is_special_member_function(info);
     consteval bool has_identifier(info);
     consteval bool has_template_arguments(info);
     consteval bool has_parent(info);

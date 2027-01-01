@@ -12,6 +12,9 @@ export namespace luna::native
     // Zero is invalid, one denotes the global namespace. The remaining
     // ranges distinguish types from named declarations in the workspace.
     constexpr Id ReflectedName = 0x10000000;
+    constexpr Id ReflectedBase = 0x20000000;
+    constexpr Id ReflectedSecondary = 0x21000000;
+    constexpr Id ReflectedParameter = 0x30000000;
 
     auto ReflectedType(Workspace& w, Word info) noexcept -> Id
     {
@@ -262,6 +265,19 @@ export namespace luna::native
         Id flags = method ? w.Routines[item.Offset].Flags : item.Flags;
         Id genericId = w.Shapes[Unqualified(w, type)].Generic;
         handled = true;
+        if (info > ReflectedParameter && info - ReflectedParameter <= w.Parameters)
+        {
+            const auto& parameter = w.Arguments[info - ReflectedParameter];
+            if (Is(w, name, "type_of")) return ReflectType(w, parameter.TypeId);
+            if (Is(w, name, "has_identifier")) return parameter.Name != 0;
+            if (Is(w, name, "has_default_argument")) return parameter.Init != 0;
+        }
+        bool primary = info > ReflectedBase && info - ReflectedBase <= w.Types;
+        bool secondary = info > ReflectedSecondary && info - ReflectedSecondary <= w.Symbols;
+        if (Is(w, name, "is_base")) return primary || secondary;
+        if (Is(w, name, "type_of") && primary) return ReflectType(w, w.Shapes[info - ReflectedBase].Base);
+        if (Is(w, name, "type_of") && secondary)
+            return ReflectType(w, w.Names[info - ReflectedSecondary].TypeId);
         if (Is(w, name, "is_namespace_alias")) return kind == Namespace && item.Previous;
         if (Is(w, name, "is_namespace")) return info == 1 || kind == Namespace;
         if (Is(w, name, "is_variable")) return variable;
@@ -278,6 +294,16 @@ export namespace luna::native
         if (Is(w, name, "is_mutable_member")) return kind == Field && (flags & MutableMember);
         if (Is(w, name, "is_class_member")) return member;
         if (Is(w, name, "is_namespace_member")) return !owner && ReflectScope(w, item.Scope);
+        if (Is(w, name, "is_special_member_function"))
+        {
+            if (!method || !member) return false;
+            if (flags & Destructor) return true;
+            const auto& fn = w.Routines[item.Offset];
+            if ((flags & Constructor) && (!fn.Count || w.Arguments[fn.First].Init)) return true;
+            if (!(flags & Constructor) && item.Name != TokenLimit + 1 + '=') return false;
+            return fn.Count && Unqualified(w, Plain(w, w.Arguments[fn.First].TypeId)) == owner &&
+                   (fn.Count == 1 || w.Arguments[fn.First + 1].Init);
+        }
         if (Is(w, name, "is_constructor")) return method && (flags & Constructor);
         if (Is(w, name, "is_destructor")) return method && (flags & Destructor);
         if (Is(w, name, "is_conversion_function")) return method && item.Name > TokenLimit + 4096;
@@ -327,5 +353,125 @@ export namespace luna::native
         }
         handled = false;
         return 0;
+    }
+
+    auto CanAccess(Workspace& w, Id symbol) noexcept -> bool
+    {
+        const auto& member = w.Names[symbol];
+        if (!(member.Flags & (PrivateMember | ProtectedMember))) return true;
+        const auto& owner = w.Regions[member.Scope];
+        if (!owner.Record) return true;
+        for (Id scope = w.ScopeId; scope; scope = w.Regions[scope].Parent)
+        {
+            Id record = w.Regions[scope].Record;
+            if (!record) continue;
+            if (record == owner.Record) return true;
+            for (Id grant = owner.FirstFriend; grant; grant = w.Names[grant].Member)
+                if (w.Names[grant].TypeId == record) return true;
+            if (member.Flags & ProtectedMember)
+                for (Id base = w.Shapes[record].Base; base; base = w.Shapes[base].Base)
+                    if (base == owner.Record) return true;
+        }
+        return false;
+    }
+
+    constexpr Id CurrentAccess = 0;
+    constexpr Id UncheckedAccess = 1;
+    constexpr Id PublicAccess = 2;
+
+    auto MetaAccess(Workspace& w, Id id, Id access) noexcept -> bool
+    {
+        if (access == UncheckedAccess) return true;
+        if (access == PublicAccess) return !(w.Names[id].Flags & (PrivateMember | ProtectedMember));
+        return CanAccess(w, id);
+    }
+
+    auto MetaSpan(Workspace& w, Id type) noexcept -> bool
+    {
+        const auto& scope = w.Regions[w.Shapes[type].Scope];
+        const auto& parent = w.Regions[scope.Parent];
+        return Is(w, scope.Owner, "info_span") && Is(w, parent.Owner, "meta") &&
+               Is(w, w.Regions[parent.Parent].Owner, "std");
+    }
+
+    auto AppendReflection(Workspace& w, Id value) noexcept -> void
+    {
+        if (w.ReflectionCount >= SymbolLimit)
+        {
+            Limit(w, "reflection range storage exhausted");
+            return;
+        }
+        w.Reflections[w.ReflectionCount++] = value;
+    }
+
+    // A span refers to a contiguous slice of the immutable reflection pool.
+    // Nested queries may append more slices without moving previous ones.
+    auto MetaRange(Workspace& w, Id name, Word info, Id type, Id access) noexcept -> Word
+    {
+        Id first = w.ReflectionCount;
+        Id symbol = ReflectedSymbol(w, info);
+        const auto& item = w.Names[symbol];
+        const auto& shape = w.Shapes[type];
+        if (Is(w, name, "parameters_of"))
+        {
+            if (item.Kind != Routine) return Fail(w, "expected a reflected function");
+            const auto& fn = w.Routines[item.Offset];
+            for (Id i = 0; i < fn.Count; ++i) AppendReflection(w, ReflectedParameter + fn.First + i);
+        }
+        else if (Is(w, name, "enumerators_of"))
+        {
+            if (shape.Kind != EnumType) return Fail(w, "expected a reflected enum");
+            for (Id id = shape.First; id; id = w.Names[id].Member)
+                AppendReflection(w, ReflectedName + id);
+        }
+        else if (Is(w, name, "template_arguments_of"))
+        {
+            if (!shape.Generic) return Fail(w, "expected a template specialization");
+            const auto& instance = w.Instances[shape.Generic];
+            const auto& pattern = w.Patterns[instance.PatternId];
+            for (Id i = 0; i < pattern.Count; ++i)
+            {
+                if (pattern.Types[i] || pattern.Templates[i] || pattern.Pack == i + 1)
+                    return Fail(w, "expected a type template argument");
+                AppendReflection(w, ReflectType(w, static_cast<Id>(instance.Keys[i])));
+            }
+        }
+        else if (shape.Kind != RecordType) return Fail(w, "expected a reflected class");
+        else if (Is(w, name, "bases_of"))
+        {
+            if (shape.Base && (shape.PublicBase || access == UncheckedAccess ||
+                (access == CurrentAccess && w.Regions[w.ScopeId].Record == type)))
+                AppendReflection(w, ReflectedBase + type);
+            for (Id id = shape.First; id && (w.Names[id].Flags & SecondaryBase); id = w.Names[id].Member)
+                if (MetaAccess(w, id, access)) AppendReflection(w, ReflectedSecondary + id);
+        }
+        else
+        {
+            bool all = Is(w, name, "members_of");
+            bool fields = Is(w, name, "nonstatic_data_members_of");
+            bool statics = Is(w, name, "static_data_members_of");
+            bool methods = Is(w, name, "member_functions_of");
+            for (Id id = 1; id <= w.Symbols && !w.Status; ++id)
+            {
+                const auto& entry = w.Names[id];
+                if (entry.Scope != shape.Scope || !entry.Name || !MetaAccess(w, id, access)) continue;
+                if (entry.Kind == Alias && entry.TypeId == type) continue;
+                if (!all && !(fields && entry.Kind == Field) && !(methods && entry.Kind == Routine) &&
+                    !(statics && (entry.Kind == Constant || entry.Kind == Global) && (entry.Flags & Static)))
+                    continue;
+                if (entry.Kind == Alias && w.Shapes[entry.TypeId].Declaration == id)
+                    AppendReflection(w, ReflectType(w, entry.TypeId));
+                else AppendReflection(w, ReflectedName + id);
+            }
+        }
+        return (static_cast<Word>(first) << 32) | (w.ReflectionCount - first);
+    }
+
+    auto MetaElement(Workspace& w, Word range, Word index) noexcept -> Id
+    {
+        Word first = range >> 32;
+        if (index >= static_cast<Id>(range) || first + index >= w.ReflectionCount)
+            return Fail(w, "reflection index out of range");
+        return w.Reflections[first + index];
     }
 }

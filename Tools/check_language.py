@@ -455,6 +455,24 @@ def check(folder, driver):
     static_assert(!is_structural_type(^^S) && is_structural_type(^^ns::Box<int>));""")
     rejects('import std.meta; struct S{}; constexpr auto r=std::meta::template_of(^^S);')
 
+    accepts("""import std.meta; using namespace std::meta;
+    enum class E { z=6, a=5 };
+    struct Base { int x; };
+    struct Child : Base { static int g; private: int secret; public: double n; };
+    void f(int x, long y=4);
+    constexpr auto params = parameters_of(^^f);
+    static_assert(params.size()==2 && has_default_argument(params[1]));
+    static_assert(type_of(params[1])==^^long);
+    static_assert(enumerators_of(^^E)[0]==^^E::z);
+    static_assert(nonstatic_data_members_of(^^Child).size()==1);
+    static_assert(nonstatic_data_members_of(^^Child, access_context::unchecked()).size()==2);
+    static_assert(static_data_members_of(^^Child)[0]==^^Child::g);
+    static_assert(type_of(bases_of(^^Child)[0])==^^Base);
+    static_assert(offset_of(^^Child::n).bytes == 8);
+    static_assert(offset_of(^^Child::n).total_bits() == 64);
+    """)
+    rejects('import std.meta; void f(); constexpr auto r=std::meta::parameters_of(^^f)[0];')
+
     print('Native language checks passed')
 
 

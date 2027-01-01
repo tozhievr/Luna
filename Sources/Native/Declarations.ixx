@@ -40,26 +40,6 @@ export namespace luna::native
         scope.FirstFriend = grant;
     }
 
-    auto CanAccess(Workspace& w, Id symbol) noexcept -> bool
-    {
-        const auto& member = w.Names[symbol];
-        if (!(member.Flags & (PrivateMember | ProtectedMember))) return true;
-        const auto& owner = w.Regions[member.Scope];
-        if (!owner.Record) return true;
-        for (Id scope = w.ScopeId; scope; scope = w.Regions[scope].Parent)
-        {
-            Id record = w.Regions[scope].Record;
-            if (!record) continue;
-            if (record == owner.Record) return true;
-            for (Id grant = owner.FirstFriend; grant; grant = w.Names[grant].Member)
-                if (w.Names[grant].TypeId == record) return true;
-            if (member.Flags & ProtectedMember)
-                for (Id base = w.Shapes[record].Base; base; base = w.Shapes[base].Base)
-                    if (base == owner.Record) return true;
-        }
-        return false;
-    }
-
     auto CheckAccess(Workspace& w, Id symbol) noexcept -> bool
     {
         return CanAccess(w, symbol) || Fail(w, "member is inaccessible in this context");
@@ -701,7 +681,7 @@ export namespace luna::native
             {
                 if (method && Kind(w) == '*' && Is(w, w.Position + 1, "this") &&
                     w.Stream[w.Position + 2].Kind == ';') w.Position += 2;
-                else result = ConstExpr(w, 2);
+                else result = ConstExpr(w, 2, false, &w.ConstantReturn);
                 Need(w, ';');
                 w.ScopeId = outer;
                 return true;
@@ -958,7 +938,11 @@ export namespace luna::native
         w.Position = fn.Body;
         Id fuel = 1000000;
         Word value = 0;
+        Id previous = w.ConstantReturn;
+        w.ConstantReturn = 0;
         if (!ConstBlock(w, value, fuel)) Fail(w, "constant function is missing a return");
+        if (item.TypeId == Auto && w.ConstantReturn) w.Names[id].TypeId = w.ConstantReturn;
+        w.ConstantReturn = previous;
         ConstContracts(w, fn, true, value);
         w.Position = resume;
         w.ScopeId = scope;
@@ -1790,8 +1774,29 @@ export namespace luna::native
         return value;
     }
 
+    auto MetaSubscript(Workspace& w, Id type, Word range, Id* resultType) noexcept -> Word
+    {
+        if (Take(w, '['))
+        {
+            Word index = ConstExpr(w, 2);
+            Need(w, ']');
+            if (resultType) *resultType = ReflectionInfo;
+            return MetaElement(w, range, index);
+        }
+        if (Take(w, '.'))
+        {
+            if (!Eat(w, "size")) return Fail(w, "unknown reflection range property");
+            if (Take(w, '(')) Need(w, ')');
+            if (resultType) *resultType = ULong;
+            return static_cast<Id>(range);
+        }
+        if (resultType) *resultType = type;
+        return range;
+    }
+
     auto ConstField(Workspace& w, Id type, Word value, Id* resultType) noexcept -> Word
     {
+        if (MetaSpan(w, type)) return MetaSubscript(w, type, value, resultType);
         while (Take(w, '.') && !w.Status)
         {
             Complete(w, type);
@@ -1894,6 +1899,22 @@ export namespace luna::native
 
     auto VirtualMethod(Workspace& w, Id type, Id slot) noexcept -> Id;
 
+    auto MetaContext(Workspace& w) noexcept -> Id
+    {
+        Id id = Qualified(w);
+        const auto& method = w.Names[id];
+        const auto& owner = w.Regions[method.Scope];
+        if (method.Kind != Routine || !Is(w, owner.Owner, "access_context") ||
+            !Is(w, w.Regions[owner.Parent].Owner, "meta"))
+            return Fail(w, "expected a reflection access context");
+        Need(w, '(');
+        Need(w, ')');
+        if (Is(w, method.Name, "unchecked")) return UncheckedAccess;
+        if (Is(w, method.Name, "unprivileged")) return PublicAccess;
+        if (!Is(w, method.Name, "current")) return Fail(w, "invalid reflection access context");
+        return CurrentAccess;
+    }
+
     auto MetaCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
     {
         const auto& function = w.Names[id];
@@ -1902,9 +1923,32 @@ export namespace luna::native
         Need(w, '(');
         Id argument = 0;
         Word info = ConstExpr(w, 2, false, &argument);
+        Id access = CurrentAccess;
+        if (w.Routines[function.Offset].Count > 1 && Take(w, ',')) access = MetaContext(w);
         Need(w, ')');
         if (argument != ReflectionInfo || !info) return Fail(w, "expected a reflection");
         Id type = ReflectedType(w, info);
+        if (MetaSpan(w, function.TypeId))
+        {
+            type = Unqualified(w, type);
+            Complete(w, type);
+            Word range = MetaRange(w, name, info, type, access);
+            return MetaSubscript(w, function.TypeId, range, resultType);
+        }
+        if (Is(w, name, "is_accessible")) return MetaAccess(w, ReflectedSymbol(w, info), access);
+        if (Is(w, name, "offset_of"))
+        {
+            const auto& member = w.Names[ReflectedSymbol(w, info)];
+            if (member.Kind != Field) return Fail(w, "expected a data member");
+            Need(w, '.');
+            if (resultType) *resultType = Long;
+            if (Eat(w, "bytes")) return member.Offset;
+            if (Eat(w, "bits")) return 0;
+            if (!Eat(w, "total_bits")) return Fail(w, "expected a member offset property");
+            Need(w, '(');
+            Need(w, ')');
+            return member.Offset * 8;
+        }
         if (Is(w, name, "is_type")) return type != 0;
         if (Is(w, name, "is_type_alias")) return type && info > ReflectedName;
         bool handled = false;
@@ -3193,7 +3237,7 @@ export namespace luna::native
                 bool braces = Take(w, '{');
                 Id source = Int;
                 Word value = Kind(w) == '}' ? 0 : ConstExpr(w, 2, false, &source);
-                if (type == Auto && (Floating(source) || source == ReflectionInfo ||
+                if (type == Auto && (Floating(source) || source == ReflectionInfo || MetaSpan(w, source) ||
                     w.Shapes[source].Kind == PointerType)) item.TypeId = source;
                 item.Value = ConstantCast(w, value, source, type);
                 if (braces) Need(w, '}');

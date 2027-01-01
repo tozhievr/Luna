@@ -420,6 +420,9 @@ export namespace luna::native
         Id Initializers[SymbolLimit];
         Id EmittedSymbols;
         Id Recursion;
+        Id ConstantReturn;
+        Id ReflectionCount;
+        Id Reflections[SymbolLimit];
         Id InitializationDepth;
         Id PatternCount;
         Id InstanceCount;
