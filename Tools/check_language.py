@@ -1690,6 +1690,10 @@ def check(folder, driver):
         static_assert(g(3)==42);int main(){return g(3);}""")
     program("""template<int N>struct X{friend constexpr int get(X){return N;}};
         static_assert(get(X<42>{})==42);int main(){return get(X<42>{});}""")
+    accepts("""template<class T>constexpr int tag(T){return 0;}
+        template<class T>constexpr int tag(T*){return 1;}
+        static_assert(tag((int*)nullptr)==1);""")
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

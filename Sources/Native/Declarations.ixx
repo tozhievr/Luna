@@ -4320,7 +4320,23 @@ export namespace luna::native
         {
             FoldPlan plan{};
             if (ReadFold(w, plan)) return ConstFold(w, plan, resultType);
-            ++w.Position;
+            Id end = w.Stream[w.Position].Link;
+            Id start = ++w.Position;
+            if (w.Stream[end - 1].Kind == '*')
+            {
+                Id target = TypeName(w);
+                if (target && w.Position == end && w.Shapes[target].Kind == PointerType)
+                {
+                    ++w.Position;
+                    Id source = 0;
+                    Word value = ConstAtom(w, &source);
+                    if (value && w.Shapes[source].Kind != PointerType)
+                        return Fail(w, "non-null integer cast to a constant pointer");
+                    if (resultType) *resultType = target;
+                    return value;
+                }
+                w.Position = start;
+            }
             Word value = ConstExpr(w, 2, false, resultType);
             while (Take(w, ',')) value = ConstExpr(w, 2, false, resultType);
             Need(w, ')');
