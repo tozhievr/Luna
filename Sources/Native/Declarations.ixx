@@ -1065,10 +1065,32 @@ export namespace luna::native
 
     auto NarrowField(Workspace& w, const Symbol& field, Word value) noexcept -> Word;
 
+    auto LiteralMessage(Workspace& w, Id start, Id end) noexcept -> void
+    {
+        Id count = StringUnits(w, start, end, Char);
+        Id first = StaticWords(w, count);
+        if (w.Status || !count) return;
+        StringUnits(w, start, end, Char, nullptr, w.StaticData + first);
+        MessageText(w, first, count - 1);
+    }
+
+    auto DeletedCall(Workspace& w, const Function& fn) noexcept -> Id
+    {
+        if (fn.DeleteToken && w.Stream[fn.DeleteToken + 1].Kind == '(')
+        {
+            Id start = fn.DeleteToken + 2;
+            Id end = start;
+            while (w.Stream[end].Kind == String) ++end;
+            LiteralMessage(w, start, end);
+        }
+        return Fail(w, "use of deleted function");
+    }
+
     auto ConstInvoke(Workspace& w, Id id, Word* args, Id count, Word receiver = 0) noexcept -> Word
     {
         const auto& item = w.Names[id];
         const auto& fn = w.Routines[item.Offset];
+        if (fn.Flags & Deleted) return DeletedCall(w, fn);
         if (!fn.Body || !(fn.Flags & Immediate))
             return Fail(w, "constant evaluation requires a constexpr definition");
         if (++w.Recursion > 128) return Limit(w, "constant call depth exceeded");
@@ -1225,7 +1247,7 @@ export namespace luna::native
         for (Id i = 0; i < size && !w.Status; ++i)
         {
             const auto& fn = w.Routines[w.Names[choices[i]].Offset];
-            if ((fn.Flags & Deleted) || (count > fn.Count && !(fn.Flags & Variadic)) ||
+            if (((fn.Flags & Deleted) && !fn.DeleteToken) || (count > fn.Count && !(fn.Flags & Variadic)) ||
                 (count < fn.Count && !w.Arguments[fn.First + count].Init)) continue;
             Id rank = count > fn.Count ? 1024 : 0;
             if (!fn.Body) ++rank;
@@ -4196,7 +4218,16 @@ export namespace luna::native
                     Fail(w, "invalid defaulted postfix operator");
                 fn.Flags |= Defaulted;
             }
-            else if (Eat(w, "delete")) fn.Flags |= Deleted;
+            else if (Eat(w, "delete"))
+            {
+                fn.Flags |= Deleted;
+                fn.DeleteToken = w.Position - 1;
+                if (Take(w, '('))
+                {
+                    UnevaluatedString(w);
+                    Need(w, ')');
+                }
+            }
             else if ((fn.Flags & Virtual) && Take(w, Literal)) fn.Flags |= Pure;
             else Fail(w, "unsupported function specifier");
             Need(w, ';');
@@ -4862,11 +4893,7 @@ export namespace luna::native
         {
             Id start = w.Position;
             if (!UnevaluatedString(w) || !display) return;
-            Id count = StringUnits(w, start, w.Position, Char);
-            Id first = StaticWords(w, count);
-            if (w.Status) return;
-            StringUnits(w, start, w.Position, Char, nullptr, w.StaticData + first);
-            MessageText(w, first, count - 1);
+            LiteralMessage(w, start, w.Position);
             return;
         }
         Id type = 0;

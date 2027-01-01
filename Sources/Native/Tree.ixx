@@ -306,7 +306,7 @@ export namespace luna::native
             if (item.Scope != decl.Scope || item.Name != decl.Name || item.Kind != Routine
                 || (id != symbol && !Visible(w, id))) continue;
             const auto& fn = w.Routines[item.Offset];
-            if (fn.Flags & Deleted) continue;
+            if ((fn.Flags & Deleted) && !fn.DeleteToken) continue;
             if ((fn.Count < arity && !(fn.Flags & Variadic)) ||
                 (arity < fn.Count && !w.Arguments[fn.First + arity].Init)) continue;
             Id rank = fn.Body ? 0 : 1;
@@ -394,6 +394,8 @@ export namespace luna::native
             best = item.Offset;
             score = rank;
         }
+        if (best && (w.Routines[best].Flags & Deleted))
+            return required ? DeletedCall(w, w.Routines[best]) : 0;
         if (!best && required && !w.Status)
         {
             Id record = w.Regions[decl.Scope].Record;

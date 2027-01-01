@@ -1212,6 +1212,15 @@ def check(folder, driver):
     rejects(message + 'static_assert(true,Message{512});')
     rejects('struct M{}; static_assert(true,M{});')
 
+    deleted = 'void f(long); void f(int)=delete("use " "long");'
+    accepts(deleted + ' void g(){f(1L);}')
+    error = execute(folder, driver, '--std=26', '--check', '-e',
+                    deleted + ' void g(){f(1);}', status=1)
+    assert b'use of deleted function (use long)' in error.stderr, error.stderr
+    rejects('void f(int)=delete; void f(long); void g(){f(1);}')
+    rejects('constexpr int f(int)=delete; constexpr int f(long){return 1;} static_assert(f(1));')
+    rejects('void f()=delete(123);')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():

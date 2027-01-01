@@ -202,6 +202,7 @@ export namespace luna::native
         Id Body;
         Id Contracts;
         Id ContractFirst;
+        Id DeleteToken;
         Id Origin;
         Id InstanceId;
         bool ExplicitDeclaration;
