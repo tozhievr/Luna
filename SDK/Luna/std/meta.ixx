@@ -108,6 +108,8 @@ export namespace std::meta
     consteval bool is_polymorphic_type(info);
     consteval bool is_abstract_type(info);
     consteval bool is_aggregate_type(info);
+    consteval bool is_complete_type(info);
+    consteval bool has_virtual_destructor(info);
 
     consteval info type_of(info);
     consteval info dealias(info);
@@ -129,6 +131,8 @@ export namespace std::meta
     consteval info remove_cvref(info);
     consteval info decay(info);
     consteval info underlying_type(info);
+    consteval info make_signed(info);
+    consteval info make_unsigned(info);
 
     consteval const char* identifier_of(info);
     consteval const char* display_string_of(info);

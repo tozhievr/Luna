@@ -1887,6 +1887,49 @@ export namespace luna::native
         return false;
     }
 
+    auto VirtualMethod(Workspace& w, Id type, Id slot) noexcept -> Id;
+
+    auto MetaCall(Workspace& w, Id id, Id* resultType) noexcept -> Word
+    {
+        const auto& function = w.Names[id];
+        Id name = function.Name;
+        if (resultType) *resultType = function.TypeId;
+        Need(w, '(');
+        Id argument = 0;
+        Word info = ConstExpr(w, 2, false, &argument);
+        Need(w, ')');
+        if (argument != ReflectionInfo || !info) return Fail(w, "expected a reflection");
+        Id type = ReflectedType(w, info);
+        if (Is(w, name, "is_type")) return type != 0;
+        if (Is(w, name, "is_type_alias")) return type && info > ReflectedName;
+        if (function.TypeId == ReflectionInfo)
+            return ReflectType(w, MetaTransform(w, name, type));
+        if (!type) return Fail(w, "expected a reflected type");
+        Id plain = Unqualified(w, type);
+        Complete(w, plain);
+        const auto& shape = w.Shapes[plain];
+        if (Is(w, name, "is_standard_layout_type")) return StandardLayout(w, type);
+        if (Is(w, name, "is_trivially_copyable_type"))
+            return shape.Kind != FunctionType && TrivialCopy(w, plain);
+        if (Is(w, name, "is_abstract_type"))
+        {
+            for (Id slot = 1; slot <= shape.DispatchCount; ++slot)
+                if (w.Routines[VirtualMethod(w, plain, slot)].Flags & Pure) return true;
+            return false;
+        }
+        if (Is(w, name, "size_of") || Is(w, name, "alignment_of") || Is(w, name, "bit_size_of"))
+        {
+            Id target = Unqualified(w, Plain(w, type));
+            Complete(w, target);
+            const auto& object = w.Shapes[target];
+            if (!object.Size || object.Kind == FunctionType) return Fail(w, "expected a complete object type");
+            if (Is(w, name, "alignment_of")) return object.Align;
+            if (Is(w, name, "bit_size_of")) return object.Size * 8;
+            return object.Size;
+        }
+        return MetaPredicate(w, name, type);
+    }
+
     auto ConstAtom(Workspace& w, Id* resultType = nullptr) noexcept -> Word;
 
     auto ConstFold(Workspace& w, const FoldPlan& plan, Id* resultType) noexcept -> Word
@@ -2267,6 +2310,7 @@ export namespace luna::native
             return ConstantCast(w, operand, source, type);
         }
         Id id = Qualified(w);
+        if (MetaFunction(w, id) && Kind(w) == '(') return MetaCall(w, id, resultType);
         if (!id && Kind(w) == Identifier && w.Stream[w.Position + 1].Kind == '(')
         {
             Id start = w.Position;
@@ -2540,6 +2584,7 @@ export namespace luna::native
         }
         Id type = NewType(w, EnumType, w.Shapes[base].Size, w.Shapes[base].Align);
         w.Shapes[type].Base = base;
+        if (scoped) w.Shapes[type].Flags |= ScopedEnum;
         if (name) w.Shapes[type].Declaration = Declare(w, w.ScopeId, name, Alias, type, flags);
         Id parent = w.ScopeId;
         w.ScopeId = NewScope(w, parent);

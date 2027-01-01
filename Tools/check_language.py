@@ -7,17 +7,19 @@ from .check_linux import ROOT, execute
 
 
 def check(folder, driver):
+    sdk = '--stdlib-dir=' + str(ROOT / 'SDK/Luna')
+
     def accepts(source, revision=29):
-        return execute(folder, driver, f'--std={revision}', '--check', '-e', source)
+        return execute(folder, driver, sdk, f'--std={revision}', '--check', '-e', source)
 
     def rejects(source, revision=29):
-        error = execute(folder, driver, f'--std={revision}', '--check', '-e', source, status=1)
+        error = execute(folder, driver, sdk, f'--std={revision}', '--check', '-e', source, status=1)
         assert error.stderr and not error.stdout, (source, error)
 
     def program(source, status=42, revision=29):
         accepts(source, revision)
         for level in (0, 3):
-            execute(folder, driver, f'--std={revision}', f'-O{level}', '-e', source, '-o', 'sample')
+            execute(folder, driver, sdk, f'--std={revision}', f'-O{level}', '-e', source, '-o', 'sample')
             execute(folder, folder / 'sample', status=status)
 
     program("static_assert(0o17 == 15); int main(){return 0O5'2u;}")
@@ -412,6 +414,33 @@ def check(folder, driver):
     static_assert(^^int& != ^^int&&);""")
     rejects('void f(int); void f(char); constexpr auto r = ^^f;')
     rejects('int n; using Bad = [: ^^n :];')
+
+    program("""import std.meta;
+    using namespace std::meta;
+    struct S { int n; };
+    enum class E : unsigned { x };
+    using A = int[2][4];
+    using F = long(int);
+    using R = const int&;
+    static_assert(is_type_alias(^^A) && is_array_type(dealias(^^A)));
+    static_assert(is_function_type(dealias(^^F)) && is_lvalue_reference_type(dealias(^^R)));
+    static_assert(remove_extent(dealias(^^A)) == ^^int[4]);
+    static_assert(is_class_type(^^S) && size_of(^^S) == sizeof(S));
+    static_assert(is_scoped_enum_type(^^E) && underlying_type(^^E) == ^^unsigned);
+    static_assert(is_const_type(add_const(^^int)) && !is_const_type(^^int));
+    static_assert(make_unsigned(^^int) == ^^unsigned);
+    static_assert(remove_cvref(dealias(^^R)) == ^^int);
+    using T = [: remove_pointer(^^int*) :];
+    int main(){T value=42;return value;}""", revision=26)
+    rejects('import std.meta; static_assert(std::meta::is_type(8));')
+    rejects('import std.meta; static_assert(std::meta::size_of(^^void));')
+
+    accepts("""import std.meta; using namespace std::meta;
+    struct Mixed { int a; private: int b; };
+    struct Abstract { virtual int f()=0; };
+    static_assert(!is_standard_layout_type(^^Mixed));
+    static_assert(is_abstract_type(^^Abstract) && !is_standard_layout_type(^^Abstract));
+    static_assert(is_standard_layout_type(^^int) && !is_standard_layout_type(^^int&));""")
 
     print('Native language checks passed')
 

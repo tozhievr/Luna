@@ -41,6 +41,7 @@ export namespace luna::native
     constexpr Id Packed = 1;
     constexpr Id UnionType = 2;
     constexpr Id NonPublic = 4;
+    constexpr Id ScopedEnum = 8;
 
     constexpr Id ObjectAlias = 15;
     constexpr Id GenericAlias = 14;
