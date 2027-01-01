@@ -90,24 +90,6 @@ export namespace luna::native
         return offset;
     }
 
-    auto BasePosition(Workspace& w, Id type, Id base) noexcept -> Id
-    {
-        type = Unqualified(w, type);
-        base = Unqualified(w, base);
-        while (w.Shapes[type].Kind == RecordType)
-        {
-            if (type == base) return 0;
-            for (Id i = w.Shapes[type].First; i && (w.Names[i].Flags & SecondaryBase);
-                i = w.Names[i].Member)
-            {
-                Id delta = BasePosition(w, w.Names[i].TypeId, base);
-                if (delta != 0xffffffffu) return w.Names[i].Offset + delta;
-            }
-            type = w.Shapes[type].Base;
-        }
-        return 0xffffffffu;
-    }
-
     // Preserve null pointers during both upcasts and CRTP downcasts.
     // The offset is relative to the subobject owning the selected member.
     auto AdjustPointer(Workspace& w, Id pointer, Id owner) noexcept -> Id

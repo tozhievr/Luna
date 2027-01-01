@@ -4041,6 +4041,36 @@ export namespace luna::native
         return 0;
     }
 
+    auto BasePosition(Workspace& w, Id type, Id base) noexcept -> Id
+    {
+        type = Unqualified(w, type);
+        base = Unqualified(w, base);
+        while (w.Shapes[type].Kind == RecordType)
+        {
+            if (type == base) return 0;
+            for (Id i = w.Shapes[type].First; i && (w.Names[i].Flags & SecondaryBase);
+                i = w.Names[i].Member)
+            {
+                Id delta = BasePosition(w, w.Names[i].TypeId, base);
+                if (delta != 0xffffffffu) return w.Names[i].Offset + delta;
+            }
+            type = w.Shapes[type].Base;
+        }
+        return 0xffffffffu;
+    }
+
+    auto CovariantResult(Workspace& w, Id type, Id base) noexcept -> bool
+    {
+        if (type == base) return true;
+        const auto& result = w.Shapes[type];
+        const auto& parent = w.Shapes[base];
+        if (result.Kind != parent.Kind || (result.Kind != PointerType && result.Kind != ReferenceType) ||
+            RValueReference(w, type) != RValueReference(w, base)) return false;
+        if (w.Shapes[result.Base].Kind != RecordType || w.Shapes[parent.Base].Kind != RecordType)
+            return false;
+        return BasePosition(w, result.Base, parent.Base) == 0;
+    }
+
     auto Method(Workspace& w, Id owner, Id index, Id name) noexcept -> void
     {
         auto& shape = w.Shapes[owner];
@@ -4050,16 +4080,24 @@ export namespace luna::native
         {
             const auto& inherited = w.Routines[VirtualMethod(w, shape.Base, i)];
             if (w.Names[inherited.SymbolId].Name != name || fn.Count != inherited.Count
-                || ((fn.Flags ^ inherited.Flags) & ReadOnly)) continue;
+                || ((fn.Flags ^ inherited.Flags) & (ReadOnly | VolatileMember | LValueMethod | RValueMethod)))
+                continue;
             Id j = 0;
             while (j < fn.Count && SameParameter(w, w.Arguments[inherited.First + j],
                 w.Arguments[fn.First + j])) ++j;
             if (j != fn.Count) continue;
+            if (inherited.Flags & FinalMember) Fail(w, "cannot override a final method");
+            if ((inherited.Flags & NoThrow) && !(fn.Flags & (NoThrow | Destructor)))
+                Fail(w, "overriding method has a weaker exception specification");
+            if (!CovariantResult(w, w.Names[fn.SymbolId].TypeId, w.Names[inherited.SymbolId].TypeId))
+                Fail(w, "incompatible virtual result type");
             fn.VirtualSlot = i;
             fn.Flags |= Virtual;
             break;
         }
         if ((fn.Flags & Override) && !fn.VirtualSlot) Fail(w, "method does not override a base method");
+        if ((fn.Flags & FinalMember) && !(fn.Flags & Virtual))
+            Fail(w, "final requires a virtual method");
         if (!(fn.Flags & Virtual)) return;
         if (!shape.DispatchCount)
         {
@@ -4122,6 +4160,13 @@ export namespace luna::native
         if (Eat(w, "noexcept"))
         {
             if (Kind(w) != '(') flags |= NoThrow;
+            else if (!(archives.Draft && (name == OperatorBase + 2101 || name == OperatorBase + 2103)) &&
+                w.Stream[w.Position + 2].Kind == ')' &&
+                (Is(w, w.Position + 1, "true") || Is(w, w.Position + 1, "false")))
+            {
+                if (Is(w, w.Position + 1, "true")) flags |= NoThrow;
+                w.Position += 3;
+            }
             else if (archives.Draft && (name == OperatorBase + 2101 || name == OperatorBase + 2103))
             {
                 ++w.Position;
@@ -4169,8 +4214,16 @@ export namespace luna::native
                 Fail(w, "a contract result name requires a non-void postcondition");
             Group(w);
         }
-        if (Eat(w, "override")) flags |= Override;
-        if (Eat(w, "final")) flags |= FinalMember;
+        while (At(w, "override") || At(w, "final"))
+        {
+            Id spec = Eat(w, "override") ? Override : FinalMember;
+            if (spec == FinalMember) ++w.Position;
+            if (flags & spec) Fail(w, "repeated virtual specifier");
+            flags |= spec;
+        }
+        if (!fn.Owner && !(flags & ClosureBody) &&
+            (memberCv || (flags & (Virtual | Override | FinalMember | LValueMethod | RValueMethod))))
+            Fail(w, "member qualifier requires a non-static method");
         if (w.Options & MsAbiHost) flags |= MsAbi;
         if (flags & CppLinkage) flags &= ~(External | CppLinkage);
         flags |= fn.Flags & Variadic;
@@ -4680,8 +4733,8 @@ export namespace luna::native
         return !w.Status;
     }
 
-    // Defer the body of a derived type until its layout or members are
-    // needed. References to the type alone do not require its workspace.
+    // A specialization may defer its body until a layout or member is
+    // needed. Ordinary classes are checked at their definition.
     auto Complete(Workspace& w, Id type) noexcept -> void
     {
         auto& shape = w.Shapes[type];
@@ -4815,7 +4868,7 @@ export namespace luna::native
         w.ScopeId = parent;
         // Naming a class template in a using-declaration does not require
         // its members. Instantiate them on the first layout or lookup.
-        if (!shape.Base && !shape.Generic) Complete(w, type);
+        if (!shape.Generic) Complete(w, type);
         Id owner = w.Regions[parent].Record;
         if (Take(w, ';'))
         {

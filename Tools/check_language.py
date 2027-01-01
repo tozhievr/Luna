@@ -1221,6 +1221,15 @@ def check(folder, driver):
     rejects('constexpr int f(int)=delete; constexpr int f(long){return 1;} static_assert(f(1));')
     rejects('void f()=delete(123);')
 
+    virtual = 'struct Base{virtual Base* copy() const noexcept;}; '
+    accepts(virtual + 'struct D:Base{D* copy() const noexcept(true) final override;};')
+    rejects(virtual + 'struct D:Base{D* copy() const override;};')
+    rejects(virtual + 'struct D:Base{D* copy() noexcept override;};')
+    rejects(virtual + 'struct D:Base{int* copy() const noexcept override;};')
+    rejects('struct B{virtual void f() final;}; struct D:B{void f();};')
+    rejects('struct A{static int f() const;};')
+    rejects('struct A{void f() final;};')
+
     for revision, rejected in REJECTED.items():
         assert rejected <= CASES.keys()
         for name, source in CASES.items():
